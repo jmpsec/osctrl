@@ -585,7 +585,7 @@ func osctrlService() {
 	restartCh := make(chan struct{}, 1)
 	// Per-IP rate limit on /enroll. Defaults to bursts of 20 per minute,
 	// idle eviction after 10 minutes.
-	enrollLimiter := ratelimit.NewFromConfig(flagParams.RateLimits.Enroll)
+	enrollLimiter := ratelimit.NewFromConfigWithRedis(flagParams.RateLimits.Enroll, redis.Client)
 
 	// Initialize TLS handlers before router
 	log.Info().Msg("Initializing handlers")
@@ -634,7 +634,7 @@ func osctrlService() {
 		handlers.WithConfigEndpoints(flagParams.ConfigEndpoints),
 		handlers.WithDebugHTTP(flagParams.Debug),
 		handlers.WithAuditLog(auditLog),
-		handlers.WithOsctrldLimits(handlers.NewOsctrldLimits(*flagParams.RateLimits)),
+		handlers.WithOsctrldLimits(handlers.NewOsctrldLimitsWithRedis(*flagParams.RateLimits, redis.Client)),
 		handlers.WithDBHealth(dbHealth), // nil when DB health monitor disabled
 	)
 	// ///////////////////////// ALL CONTENT IS UNAUTHENTICATED FOR TLS

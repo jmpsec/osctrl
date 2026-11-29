@@ -985,6 +985,15 @@ func stopTracing() {
 	}
 }
 
+// newRateLimiter uses the shared Redis limiter when the cache is initialized.
+// Route tests build the mux without Redis, so the fallback must be explicit.
+func newRateLimiter(cfg config.YAMLConfigurationRateLimit) *ratelimit.Limiter {
+	if redis != nil {
+		return ratelimit.NewFromConfigWithRedis(cfg, redis.Client)
+	}
+	return ratelimit.NewFromConfig(cfg)
+}
+
 // registerRoutes registers every osctrl-api route on muxAPI. It is split out of
 // osctrlAPIService so tests can build the complete production route set: Go's
 // ServeMux panics at registration when two patterns conflict, which would
@@ -1014,7 +1023,7 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	// Rejections are audit-logged inside the LoginHandler / RateLimit
 	// middleware so SoC tooling sees the spray.
 	//
-	loginLimiter := ratelimit.NewFromConfig(flagParams.RateLimits.Login)
+	loginLimiter := newRateLimiter(flagParams.RateLimits.Login)
 	loginRateLimit := loginLimiter.HTTPMiddleware(ratelimit.KeyByIP, func(r *http.Request, key string) {
 		handlersApi.AuditLog.FailedLogin("", utils.GetIP(r), "rate limit exceeded")
 	})
@@ -1034,7 +1043,7 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	// React strict-mode / browser reloads easily exceed 10/min during
 	// normal use, so the preAuth budget is more permissive than the
 	// credential-spray budget on /login.
-	preAuthLimiter := ratelimit.NewFromConfig(flagParams.RateLimits.PreAuth)
+	preAuthLimiter := newRateLimiter(flagParams.RateLimits.PreAuth)
 	preAuthRateLimit := preAuthLimiter.HTTPMiddleware(ratelimit.KeyByIP, nil)
 	muxAPI.Handle("GET "+_apiPath(apiLoginPath)+"/environments", preAuthRateLimit(http.HandlerFunc(handlersApi.LoginEnvironmentsHandler)))
 	// Auth-methods discovery: the SPA polls this to decide whether to
@@ -1711,7 +1720,7 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	// by default — strict enough to prevent brute-forcing restarts,
 	// generous enough for an operator to retry after a failed restart.
 	// Rejections are audit-logged so SoC tooling sees attempted abuse.
-	restartLimiter := ratelimit.NewFromConfig(flagParams.RateLimits.ServiceConfigApply)
+	restartLimiter := newRateLimiter(flagParams.RateLimits.ServiceConfigApply)
 	restartRateLimit := restartLimiter.HTTPMiddleware(ratelimit.KeyByIP, func(r *http.Request, key string) {
 		handlersApi.AuditLog.SettingsAction("", fmt.Sprintf("service-config apply rate limit exceeded from %s", key), utils.GetIP(r))
 	})

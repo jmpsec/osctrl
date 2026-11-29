@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/ratelimit"
@@ -49,6 +50,18 @@ func NewOsctrldLimits(cfg config.YAMLConfigurationRateLimits) *OsctrldLimits {
 		authAudit: ratelimit.NewFromConfig(audit),
 		auditCap:  ratelimit.New(osctrldAuditPerHour, time.Hour, 2*time.Hour),
 	}
+}
+
+// NewOsctrldLimitsWithRedis builds the osctrld limiters shared across TLS
+// replicas through Redis. A nil client falls back to per-process memory.
+func NewOsctrldLimitsWithRedis(cfg config.YAMLConfigurationRateLimits, client *redis.Client) *OsctrldLimits {
+	l := NewOsctrldLimits(cfg)
+	l.Auth.SetRedis(client)
+	l.Traffic.SetRedis(client)
+	l.Download.SetRedis(client)
+	l.authAudit.SetRedis(client)
+	l.auditCap.SetRedis(client)
+	return l
 }
 
 // WithOsctrldLimits rate-limits the osctrld routes; nil leaves them unlimited.

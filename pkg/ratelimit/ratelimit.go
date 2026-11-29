@@ -10,8 +10,10 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
+	"github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/utils"
 	"golang.org/x/time/rate"
@@ -41,6 +43,11 @@ type Limiter struct {
 	evictAfter    time.Duration
 	lastEviction  time.Time
 	evictInterval time.Duration
+	// redis, when set, makes the limiter shared across replicas. The memory
+	// bucket remains as a fallback if Redis is temporarily unavailable.
+	redis         *redis.Client
+	redisPrefix   string
+	lastRedisWarn atomic.Int64
 }
 
 type entry struct {
@@ -71,6 +78,26 @@ func NewFromConfig(cfg config.YAMLConfigurationRateLimit) *Limiter {
 		maxBuckets = DefaultMaxBuckets
 	}
 	return newWithRetryAfter(cfg.Burst, cfg.Period, cfg.EvictAfter, maxBuckets, cfg.RetryAfter)
+}
+
+// NewFromConfigWithRedis returns a Limiter shared across replicas through
+// Redis. If client is nil it behaves exactly like NewFromConfig.
+func NewFromConfigWithRedis(cfg config.YAMLConfigurationRateLimit, client *redis.Client) *Limiter {
+	l := NewFromConfig(cfg)
+	l.SetRedis(client)
+	return l
+}
+
+// SetRedis switches the limiter to Redis-backed shared budgeting. Passing nil
+// returns it to per-process memory mode.
+func (l *Limiter) SetRedis(client *redis.Client) {
+	if l == nil {
+		return
+	}
+	l.redis = client
+	if l.redisPrefix == "" {
+		l.redisPrefix = "osctrl:ratelimit:"
+	}
 }
 
 func newWithRetryAfter(burst int, per, evictAfter time.Duration, maxBuckets, retryAfter int) *Limiter {
@@ -107,6 +134,15 @@ func newWithRetryAfter(burst int, per, evictAfter time.Duration, maxBuckets, ret
 // already at maxBuckets and the key has no existing bucket, the call
 // falls back to the shared overflow bucket so memory stays bounded.
 func (l *Limiter) Allow(key string) bool {
+	if l.redis != nil {
+		if allowed, ok := l.redisAllow(key); ok {
+			return allowed
+		}
+	}
+	return l.allowMemory(key)
+}
+
+func (l *Limiter) allowMemory(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -152,6 +188,15 @@ func (l *Limiter) bucket(key string, now time.Time, create bool) *rate.Limiter {
 // creating a bucket. A key without its own bucket is exhausted only when the
 // map is full and the shared overflow bucket is empty.
 func (l *Limiter) Exhausted(key string) bool {
+	if l.redis != nil {
+		if exhausted, ok := l.redisExhausted(key); ok {
+			return exhausted
+		}
+	}
+	return l.exhaustedMemory(key)
+}
+
+func (l *Limiter) exhaustedMemory(key string) bool {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -165,6 +210,15 @@ func (l *Limiter) Exhausted(key string) bool {
 // failures therefore never exceed the budget. check runs under the
 // limiter's lock, so it must be cheap (e.g. a secret comparison).
 func (l *Limiter) Attempt(key string, check func() bool) (allowed, valid bool) {
+	if l.redis != nil {
+		if allowed, valid, ok := l.redisAttempt(key, check); ok {
+			return allowed, valid
+		}
+	}
+	return l.attemptMemory(key, check)
+}
+
+func (l *Limiter) attemptMemory(key string, check func() bool) (allowed, valid bool) {
 	now := time.Now()
 	l.mu.Lock()
 	defer l.mu.Unlock()
