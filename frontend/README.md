@@ -56,10 +56,28 @@ Useful npm scripts:
 | `npm test` | Run Vitest once |
 | `npm run test:watch` | Run Vitest in watch mode |
 | `npm run test:e2e` | Run Playwright |
+| `npm run i18n:check` | Run translation key, ICU, placeholder, and plural checks |
+| `npm run a11y:check` | Run the axe accessibility smoke test |
 | `npm run build` | Type-check and create `frontend/dist/` |
 | `npm run preview` | Preview the production bundle |
 
 The `predev` and `prebuild` hooks copy Monaco Editor assets into the local static tree so the editor does not depend on a CDN.
+
+## Localization and accessibility
+
+Translation catalogs live under `src/i18n/locales/<language>/common.ts`. Every catalog must mirror the English key set and use the same ICU arguments.
+
+`npm run i18n:check` fails when:
+
+- a key is missing or extra
+- a value is empty
+- a message is invalid ICU
+- an English placeholder is missing or renamed
+- a plural message has no `other` clause
+- a plural category is invalid for the target language
+- a double-brace interpolation (`{{name}}`) appears
+
+`npm run a11y:check` runs axe against the login page and fails on serious or critical violations. The Playwright suite also includes an Arabic RTL smoke test that verifies the document direction and checks for horizontal overflow.
 
 ## Project Layout
 

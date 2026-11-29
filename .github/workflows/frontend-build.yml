@@ -48,6 +48,10 @@ jobs:
             echo "::error::dangerouslySetInnerHTML is forbidden — node-originating fields must be JSX-escaped"
             exit 1
           fi
+      - name: i18n checks
+        run: npm run i18n:check
+      - name: accessibility smoke test
+        run: npm run a11y:check
       - name: tests
         run: npm test
       - name: build
