@@ -1,4 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import {
+  parse,
+  TYPE,
+  type MessageFormatElement,
+} from '@formatjs/icu-messageformat-parser';
 import { useLocalStorageStub } from '$/lib/test-storage';
 import {
   getInitialLanguage,
@@ -12,6 +17,7 @@ import {
   isSupportedLanguage,
   matchLanguage,
   languageFlag,
+  localeTag,
   SUPPORTED_LANGUAGES,
 } from './locales';
 import { en } from './locales/en/common';
@@ -133,6 +139,47 @@ describe('language switching', () => {
   });
 });
 
+function walkMessages(
+  nodes: MessageFormatElement[],
+  visit: (node: MessageFormatElement) => void,
+): void {
+  for (const node of nodes) {
+    visit(node);
+    const withOptions = node as MessageFormatElement & {
+      options?: Record<string, { value: MessageFormatElement[] }>;
+    };
+    if (withOptions.options) {
+      for (const option of Object.values(withOptions.options)) {
+        walkMessages(option.value, visit);
+      }
+    }
+  }
+}
+
+function messageArgs(nodes: MessageFormatElement[]): string[] {
+  const args = new Set<string>();
+  walkMessages(nodes, (node) => {
+    if (
+      node.type !== TYPE.literal &&
+      node.type !== TYPE.pound &&
+      'value' in node &&
+      typeof node.value === 'string'
+    ) {
+      args.add(node.value);
+    }
+  });
+  return [...args].sort();
+}
+
+function parseChecked(language: string, key: string, value: string): MessageFormatElement[] {
+  expect(value, `${language} ${key} contains a double-brace interpolation`).not.toContain('{{');
+  try {
+    return parse(value, { requiresOtherClause: true });
+  } catch (error) {
+    throw new Error(`${language} ${key}: invalid ICU message: ${(error as Error).message}`);
+  }
+}
+
 describe('catalog completeness', () => {
   const englishKeys = keyPaths(en);
 
@@ -166,6 +213,62 @@ describe('catalog completeness', () => {
   ] as const)('%s catalog mirrors every English key', (_language, catalog) => {
     const paths = keyPaths(catalog);
     expect(paths.sort()).toEqual([...englishKeys].sort());
+  });
+
+  it.each([
+    ['es', es],
+    ['fr', fr],
+    ['de', de],
+    ['pt', pt],
+    ['ca', ca],
+    ['it', itCatalog],
+    ['nl', nl],
+    ['ja', ja],
+    ['ko', ko],
+    ['zh', zh],
+    ['pl', pl],
+    ['ru', ru],
+    ['fa', fa],
+    ['ar', ar],
+    ['hi', hi],
+    ['he', he],
+    ['tr', tr],
+    ['uk', uk],
+    ['el', el],
+  ] as const)('%s messages are valid ICU and preserve English arguments', (language, catalog) => {
+    const plural = new Intl.PluralRules(localeTag(language));
+    const ordinal = new Intl.PluralRules(localeTag(language), { type: 'ordinal' });
+    for (const key of englishKeys) {
+      const enValue = key
+        .split('.')
+        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)[part], en) as string;
+      const value = key
+        .split('.')
+        .reduce<unknown>((acc, part) => (acc as Record<string, unknown>)[part], catalog) as string;
+
+      const enNodes = parseChecked('en', key, enValue);
+      const nodes = parseChecked(language, key, value);
+      expect(messageArgs(nodes), `${language} ${key} placeholder mismatch`).toEqual(
+        messageArgs(enNodes),
+      );
+
+      walkMessages(nodes, (node) => {
+        if (node.type !== TYPE.plural) return;
+        expect(Object.keys(node.options), `${language} ${key} plural must have an other clause`).toContain(
+          'other',
+        );
+        const valid = new Set(
+          (node.pluralType === 'ordinal' ? ordinal : plural).resolvedOptions().pluralCategories,
+        );
+        for (const category of Object.keys(node.options)) {
+          if (category.startsWith('=')) continue;
+          expect(
+            valid.has(category as Intl.LDMLPluralRule),
+            `${language} ${key} uses invalid plural category ${category}`,
+          ).toBe(true);
+        }
+      });
+    }
   });
 
   it('has no empty translations', () => {

@@ -17,7 +17,9 @@
     "lint": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "i18n:check": "vitest run src/i18n/i18n.test.ts",
+    "a11y:check": "vitest run src/features/login/LoginPage.a11y.test.tsx"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.7.1",
@@ -61,6 +63,7 @@
     "zod": "^4"
   },
   "devDependencies": {
+    "@formatjs/icu-messageformat-parser": "^3.5.18",
     "@playwright/test": "^1",
     "@tailwindcss/vite": "^4",
     "@tanstack/react-query-devtools": "^5.101.4",
@@ -73,6 +76,7 @@
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "@vitejs/plugin-react": "^6",
+    "axe-core": "^4.14.1",
     "jsdom": "^30",
     "tailwindcss": "^4",
     "typescript": "^7",
