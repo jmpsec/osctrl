@@ -24,7 +24,7 @@ type Manager struct {
 // feature off never creates the table.
 func NewManager(db *gorm.DB) *Manager {
 	m := &Manager{DB: db}
-	if err := db.AutoMigrate(&ServiceStatus{}); err != nil {
+	if err := Migrate(db); err != nil {
 		panic(fmt.Sprintf("Failed to AutoMigrate health tables: %v", err))
 	}
 	return m

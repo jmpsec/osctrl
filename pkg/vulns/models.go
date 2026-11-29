@@ -7,6 +7,7 @@ package vulns
 import (
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -233,7 +234,7 @@ func Migrate(db *gorm.DB) error {
 		}
 		rematch = !has
 	}
-	if err := db.AutoMigrate(&NodeSoftware{}, &NodeState{}, &Advisory{}, &Alias{},
+	if err := schema.AutoMigrate(db, &NodeSoftware{}, &NodeState{}, &Advisory{}, &Alias{},
 		&Affected{}, &KEV{}, &CPEProduct{}, &Finding{}, &Escalation{}, &SyncState{}, &WorkerState{}); err != nil {
 		return err
 	}

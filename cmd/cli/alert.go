@@ -60,8 +60,8 @@ func serviceCommandsDBManager() (*servicecommands.Manager, error) {
 	}
 	if svcCmdsMgr == nil || svcCmdsConn != db.Conn {
 		// NewManager log.Fatals on a migration failure: migrate first so the
-		// failure is returned instead
-		if err := db.Conn.AutoMigrate(&servicecommands.ServiceCommand{}); err != nil {
+		// failure is returned instead.
+		if err := servicecommands.Migrate(db.Conn); err != nil {
 			return nil, fmt.Errorf("error migrating service commands table - %w", err)
 		}
 		svcCmdsMgr, svcCmdsConn = servicecommands.NewManager(db.Conn), db.Conn

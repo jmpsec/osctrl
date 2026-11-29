@@ -29,7 +29,7 @@ type Manager struct {
 // boot) but additive: existing deployments gain three empty tables.
 func NewManager(backend *gorm.DB) *Manager {
 	m := &Manager{DB: backend}
-	if err := backend.AutoMigrate(&AlertRule{}, &AlertChannel{}, &AlertHistory{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		panic(fmt.Sprintf("Failed to AutoMigrate alert tables: %v", err))
 	}
 	return m

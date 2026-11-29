@@ -38,7 +38,7 @@ type Manager struct {
 }
 
 func NewManager(db *gorm.DB, queryManager *queries.Queries) *Manager {
-	if err := db.AutoMigrate(&Session{}, &Request{}); err != nil {
+	if err := Migrate(db); err != nil {
 		panic(fmt.Sprintf("failed to migrate file explorer tables: %v", err))
 	}
 	return &Manager{DB: db, Queries: queryManager}

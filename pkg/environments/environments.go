@@ -133,17 +133,8 @@ type EnvManager struct {
 // CreateEnvironment to initialize the environment struct and tables
 func CreateEnvironment(backend *gorm.DB) *EnvManager {
 	e := &EnvManager{DB: backend}
-	// table tls_environments
-	if err := backend.AutoMigrate(&TLSEnvironment{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (tls_environments): %v", err)
-	}
-	// table environment_packages
-	if err := backend.AutoMigrate(&EnvironmentPackage{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (environment_packages): %v", err)
-	}
-	// table env_sensitive_paths
-	if err := backend.AutoMigrate(&SensitivePath{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (env_sensitive_paths): %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate environment tables: %v", err)
 	}
 	// Migrate legacy single-package fields into the new table (idempotent).
 	if err := e.MigrateLegacyPackages(); err != nil {

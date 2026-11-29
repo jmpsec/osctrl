@@ -124,8 +124,9 @@ Both long-lived backend services follow the same pattern in their `main.go`:
 1. Load flags and optionally replace them with YAML config using `viper`.
 2. Initialize structured logging.
 3. Connect to the database with retry (`backend.CreateDBManager`).
-4. Connect to Redis with retry (`cache.CreateRedisManager`).
-5. Construct core and enabled feature managers; their constructors run GORM `AutoMigrate` for owned tables.
+4. Apply pending migrations with `pkg/migrations`, then mark the primary database as schema-managed (`pkg/schema`). A migration failure aborts startup.
+5. Connect to Redis with retry (`cache.CreateRedisManager`).
+6. Construct core and enabled feature managers. Their constructors still call `schema.AutoMigrate` for unit tests and auxiliary databases, but it is a no-op for the primary database after step 4.
 6. Seed scalar settings and structured service configuration, then resolve database-backed configuration overrides.
 7. Build caches, readers/exporters, handlers, and background workers.
 8. Register routes on `http.NewServeMux()`.
@@ -496,7 +497,7 @@ The standalone process holds the configured API token in memory but stores no fl
 
 ## Persistence Model
 
-Persistence is mostly direct GORM `AutoMigrate` plus CRUD. There is no separate migration system in the current codebase.
+Persistence is direct GORM CRUD plus versioned schema migrations. `pkg/migrations` owns the ordered registry and `schema_migrations` ledger; `pkg/migrations/all` registers the domain migrations and applies feature-gated tables only when the feature is enabled. `osctrl-cli migrate --db` runs every registered migration, including feature tables, for bootstrap and maintenance; `osctrl-cli migrate --db --down` reverts the most recent migration that defines a safe inverse.
 
 Primary database models/tables:
 
@@ -602,7 +603,7 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
 ## Known Constraints
 
 - Service-config pins are per top-level field, and a nested value pins as a unit. Rows created before per-field overrides pin every field in their section until an operator releases them (the startup log names each such row); there is no automatic migration because the information needed to infer which fields were really edited no longer exists. During a rolling upgrade an older process treats any row as a whole-section override, which is exactly the old behavior. `configEndpoints`, an array section, cannot be pinned per field and is neither refreshed on boot nor patchable.
-- Schema evolution uses GORM `AutoMigrate` from manager constructors. There is no ordered, versioned migration framework or explicit rollback path, so model changes run during service startup.
+- Schema evolution uses the ordered migration registry in `pkg/migrations`. The runner acquires a database-level lock, records applied versions in `schema_migrations`, and aborts startup on failure. Existing installations are baselined by running the idempotent `AutoMigrate`-backed migrations once; `Down` is supported for future migrations that define a safe inverse, while the initial table-creation migrations are forward-only. Feature-gated tables are registered only when the feature is enabled; log tables are always registered because per-environment DB sinks can be enabled without changing the global logger type.
 - A configured SQL backend (PostgreSQL, MySQL, or SQLite) and Redis are startup dependencies for both HTTP services. Redis failures are not treated as an optional cache outage.
 - DB degraded mode is opt-in and only helps paths whose required environment/settings entries are already warm in Redis. It does not make general API CRUD or other database-backed operations available; continued TLS ingestion also depends on warm node state and the configured log sink.
 - The node-key cache, alert rule snapshots, live exporter state, and rate-limit buckets are process-local. Several refresh, retention, stats, inactive-node, and service-command workers run inside their owning service process; there is no general leader-election layer for horizontally replicated services.

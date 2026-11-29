@@ -486,8 +486,7 @@ func fetchIDPMetadata(parentCtx context.Context, metadataURL string) (*crewjam.E
 // returns them in the shape crewjam.ServiceProvider expects: a
 // *rsa.PrivateKey and a parsed *x509.Certificate.
 //
-// The key file must be RSA PKCS#1 ("-----BEGIN RSA PRIVATE KEY-----")
-// or PKCS#8 ("-----BEGIN PRIVATE KEY-----"). Both are commonly
+// The key file must be RSA PKCS#1 or PKCS#8 PEM. Both are commonly
 // produced by openssl/cert-manager/cfssl; both are accepted.
 //
 // Errors include the file path in the message so operators can find

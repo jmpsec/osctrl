@@ -25,7 +25,7 @@ func NewManager(db *gorm.DB, client *redis.Client) (*Manager, error) {
 }
 
 func newManagerWithStore(db *gorm.DB, s store) (*Manager, error) {
-	if err := db.AutoMigrate(&Override{}); err != nil {
+	if err := Migrate(db); err != nil {
 		return nil, fmt.Errorf("migrating node config overrides: %w", err)
 	}
 	m := &Manager{}

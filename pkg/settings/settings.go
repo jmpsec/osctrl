@@ -138,7 +138,7 @@ var ValidServices = map[string]struct{}{
 func NewSettings(backend *gorm.DB) *Settings {
 	s := &Settings{DB: backend}
 	// table setting_values
-	if err := backend.AutoMigrate(&SettingValue{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		log.Fatal().Msgf("Failed to AutoMigrate table (setting_values): %v", err)
 	}
 	return s

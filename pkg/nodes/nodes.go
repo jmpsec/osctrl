@@ -55,13 +55,8 @@ func CreateNodes(backend *gorm.DB) *NodeManager {
 	n := &NodeManager{
 		DB: backend,
 	}
-	// table osquery_nodes
-	if err := backend.AutoMigrate(&OsqueryNode{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (osquery_nodes): %v", err)
-	}
-	// table archive_osquery_nodes
-	if err := backend.AutoMigrate(&ArchiveOsqueryNode{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (archive_osquery_nodes): %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate node tables: %v", err)
 	}
 	// Create and initialize the cache
 	n.Cache = NewNodeCache(n)

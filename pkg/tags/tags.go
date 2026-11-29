@@ -100,13 +100,8 @@ type TagManager struct {
 // CreateTagManager to initialize the tags struct and tables
 func CreateTagManager(backend *gorm.DB) *TagManager {
 	t := &TagManager{DB: backend}
-	// table admin_tags
-	if err := backend.AutoMigrate(&AdminTag{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (admin_tags): %v", err)
-	}
-	// table tagged_nodes
-	if err := backend.AutoMigrate(&TaggedNode{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (tagged_nodes): %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate tag tables: %v", err)
 	}
 	return t
 }

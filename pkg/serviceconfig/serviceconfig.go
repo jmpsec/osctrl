@@ -121,11 +121,8 @@ var SectionRegistry = map[string][]SectionSpec{
 // service_config table.
 func NewServiceConfigManager(backend *gorm.DB) *ServiceConfigManager {
 	m := &ServiceConfigManager{DB: backend}
-	if err := backend.AutoMigrate(&ServiceConfig{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (service_config): %v", err)
-	}
-	if err := backend.AutoMigrate(&ConfigFileStatus{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (config_file_statuses): %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate service config tables: %v", err)
 	}
 	return m
 }

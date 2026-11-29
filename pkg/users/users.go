@@ -100,21 +100,8 @@ const MinJWTSecretBytes = 32
 // sign anything.
 func CreateUserManager(backend *gorm.DB) *UserManager {
 	u := &UserManager{DB: backend}
-	// table admin_users
-	if err := backend.AutoMigrate(&AdminUser{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (admin_users): %v", err)
-	}
-	// table user_permissions
-	if err := backend.AutoMigrate(&UserPermission{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (user_permissions): %v", err)
-	}
-	// table user_scope_tags
-	if err := backend.AutoMigrate(&UserScopeTag{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (user_scope_tags): %v", err)
-	}
-	// tables user_group_mappings, user_group_grants and user_idp_groups
-	if err := backend.AutoMigrate(&GroupMapping{}, &GroupGrant{}, &UserIdPGroups{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate IdP group access tables: %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate user tables: %v", err)
 	}
 	return u
 }

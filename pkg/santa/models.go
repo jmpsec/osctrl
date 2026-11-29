@@ -3,6 +3,7 @@ package santa
 import (
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"gorm.io/gorm"
 )
 
@@ -366,7 +367,7 @@ func (Vote) TableName() string { return "santa_votes" }
 // before it existed, from the deprecated BlockUSBMount.
 func Migrate(db *gorm.DB) error {
 	newHistory := !db.Migrator().HasTable(&BinaryMachine{})
-	if err := db.AutoMigrate(&EnvConfig{}, &Rule{}, &Machine{}, &Event{}, &ModeOverride{}, &Request{}, &RequestLink{}, &Vote{}, &Verdict{}, &FileAccessEvent{}, &UserGroups{}, &BinaryMachine{}, &RiskOverride{}); err != nil {
+	if err := schema.AutoMigrate(db, &EnvConfig{}, &Rule{}, &Machine{}, &Event{}, &ModeOverride{}, &Request{}, &RequestLink{}, &Vote{}, &Verdict{}, &FileAccessEvent{}, &UserGroups{}, &BinaryMachine{}, &RiskOverride{}); err != nil {
 		return err
 	}
 	if newHistory {
