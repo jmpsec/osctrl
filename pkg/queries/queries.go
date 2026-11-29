@@ -167,21 +167,8 @@ func CreateQueries(backend *gorm.DB) *Queries {
 	// var q *Queries
 	q := &Queries{DB: backend}
 
-	// table node_queries
-	if err := backend.AutoMigrate(&NodeQuery{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (node_queries): %v", err)
-	}
-	// table distributed_queries
-	if err := backend.AutoMigrate(&DistributedQuery{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (distributed_queries): %v", err)
-	}
-	// table distributed_query_targets
-	if err := backend.AutoMigrate(&DistributedQueryTarget{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (distributed_query_targets): %v", err)
-	}
-	// table saved_queries
-	if err := backend.AutoMigrate(&SavedQuery{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (saved_queries): %v", err)
+	if err := Migrate(backend); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate query tables: %v", err)
 	}
 	return q
 }

@@ -37,6 +37,8 @@ import (
 	"github.com/jmpsec/osctrl/pkg/logging"
 	"github.com/jmpsec/osctrl/pkg/logsinks"
 	"github.com/jmpsec/osctrl/pkg/mfa"
+	"github.com/jmpsec/osctrl/pkg/migrations"
+	allmigrations "github.com/jmpsec/osctrl/pkg/migrations/all"
 	"github.com/jmpsec/osctrl/pkg/nodeconfig"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/osquery"
@@ -45,6 +47,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/ratelimit"
 	"github.com/jmpsec/osctrl/pkg/santa"
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/scim"
 	"github.com/jmpsec/osctrl/pkg/servicecommands"
 	"github.com/jmpsec/osctrl/pkg/serviceconfig"
@@ -375,6 +378,14 @@ func osctrlAPIService() {
 		}
 		log.Info().Msgf("Backend NOT ready! Retrying in %d seconds...\n", flagParams.DB.ConnRetry)
 		time.Sleep(time.Duration(flagParams.DB.ConnRetry) * time.Second)
+	}
+	allmigrations.Register(flagParams)
+	if err := migrations.Run(db.Conn); err != nil {
+		log.Fatal().Err(err).Msg("Failed to run database migrations")
+	}
+	schema.MarkMigrated(db.Conn)
+	if db.Read != nil && db.Read != db.Conn {
+		schema.MarkMigrated(db.Read)
 	}
 	tracing.InstrumentDB(db.Conn)
 	if db.Read != nil && db.Read != db.Conn {

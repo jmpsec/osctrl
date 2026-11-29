@@ -74,17 +74,8 @@ func CreateLoggerDB(backend *backend.DBManager) (*LoggerDB, error) {
 		Database: backend,
 		Enabled:  true,
 	}
-	// table osquery_status_data
-	if err := backend.Conn.AutoMigrate(&OsqueryStatusData{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (osquery_status_data): %v", err)
-	}
-	// table osquery_result_data
-	if err := backend.Conn.AutoMigrate(&OsqueryResultData{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (osquery_result_data): %v", err)
-	}
-	// table osquery_query_data
-	if err := backend.Conn.AutoMigrate(&OsqueryQueryData{}); err != nil {
-		log.Fatal().Msgf("Failed to AutoMigrate table (osquery_query_data): %v", err)
+	if err := Migrate(backend.Conn); err != nil {
+		log.Fatal().Msgf("Failed to AutoMigrate osquery log tables: %v", err)
 	}
 	// Here rather than with the other tables' indexes: the log tables may live
 	// in a separate logger database, which a log-sink reload can also open.

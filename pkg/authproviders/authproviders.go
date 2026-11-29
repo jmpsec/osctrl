@@ -61,7 +61,7 @@ type AuthProviderManager struct {
 // NewAuthProviderManager initializes the manager and auto-migrates.
 func NewAuthProviderManager(backend *gorm.DB) *AuthProviderManager {
 	m := &AuthProviderManager{DB: backend}
-	if err := backend.AutoMigrate(&AuthProvider{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		log.Fatal().Msgf("Failed to AutoMigrate table (auth_providers): %v", err)
 	}
 	return m
@@ -143,7 +143,7 @@ var Registry = map[string]ProviderSpec{
 			{Name: "RequiredGroups", Label: "Required groups", Type: FieldString, Placeholder: "osctrl-admins", Help: "Comma-separated. Empty disables the gate."},
 			{Name: "JITProvision", Label: "JIT provision", Type: FieldBoolean, Default: false, Help: "Auto-create an AdminUser on first successful login."},
 			{Name: "SigningCertPEM", Label: "SP signing cert (PEM)", Type: FieldText, Placeholder: "-----BEGIN CERTIFICATE-----", Help: "Optional. Leave empty to auto-generate a self-signed keypair."},
-			{Name: "SigningKeyPEM", Label: "SP signing key (PEM)", Type: FieldPassword, Secret: true, Placeholder: "-----BEGIN RSA PRIVATE KEY-----", Help: "Optional. Leave empty to auto-generate."},
+			{Name: "SigningKeyPEM", Label: "SP signing key (PEM)", Type: FieldPassword, Secret: true, Placeholder: "Paste the PEM-encoded signing key", Help: "Optional. Leave empty to auto-generate."},
 			{Name: "ForceAuthn", Label: "Force Authn", Type: FieldBoolean, Default: true, Help: "Re-prompt for credentials even if IdP SSO cookie is alive."},
 			{Name: "RequireAssertionSigned", Label: "Require signed assertion", Type: FieldBoolean, Default: true, Help: "Must be true for production (threat S2 defense)."},
 			{Name: "ReplayWindow", Label: "Replay window (min)", Type: FieldInteger, Default: 5, Help: "Maximum clock skew on NotBefore/NotOnOrAfter checks."},

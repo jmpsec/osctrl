@@ -85,7 +85,7 @@ type LogSinksManager struct {
 // log_sinks table.
 func NewLogSinksManager(backend *gorm.DB) *LogSinksManager {
 	m := &LogSinksManager{DB: backend}
-	if err := backend.AutoMigrate(&LogSink{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		log.Fatal().Msgf("Failed to AutoMigrate table (log_sinks): %v", err)
 	}
 	return m

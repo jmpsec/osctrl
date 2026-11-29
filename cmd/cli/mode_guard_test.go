@@ -134,7 +134,7 @@ func TestOnlySettingsAddDeleteRemainDBOnly(t *testing.T) {
 		return true
 	})
 	sort.Strings(got["cliWrapperDB"])
-	if want := []string{"addSetting", "deleteSetting"}; !reflect.DeepEqual(got["cliWrapperDB"], want) {
+	if want := []string{"addSetting", "deleteSetting", "runMigrations"}; !reflect.DeepEqual(got["cliWrapperDB"], want) {
 		t.Errorf("DB-only commands = %v, want %v", got["cliWrapperDB"], want)
 	}
 	if len(got["cliWrapperAPI"]) != 0 {

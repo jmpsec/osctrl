@@ -97,7 +97,7 @@ type Manager struct {
 
 func NewManager(db *gorm.DB) *Manager {
 	m := &Manager{DB: db}
-	if err := db.AutoMigrate(&ServiceCommand{}); err != nil {
+	if err := Migrate(db); err != nil {
 		log.Fatal().Msgf("Failed to AutoMigrate table (service_commands): %v", err)
 	}
 	return m

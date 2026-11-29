@@ -68,7 +68,7 @@ type Manager struct {
 
 // NewManager migrates the table.
 func NewManager(db *gorm.DB) (*Manager, error) {
-	if err := db.AutoMigrate(&Change{}); err != nil {
+	if err := Migrate(db); err != nil {
 		return nil, err
 	}
 	return &Manager{DB: db, now: time.Now}, nil

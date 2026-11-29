@@ -31,7 +31,7 @@ type Manager struct {
 // NewManager initializes the manager and migrates the MFA tables.
 func NewManager(backend *gorm.DB) *Manager {
 	m := &Manager{DB: backend}
-	if err := backend.AutoMigrate(&TOTPEnrollment{}, &RecoveryCode{}, &Credential{}, &Challenge{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		log.Fatal().Msgf("Failed to AutoMigrate MFA tables: %v", err)
 	}
 	return m

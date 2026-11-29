@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"gorm.io/gorm"
 )
 
@@ -61,7 +62,7 @@ type CheckPatch struct {
 }
 
 func migratePostureChecks(db *gorm.DB) error {
-	return db.AutoMigrate(&PostureCheck{})
+	return schema.AutoMigrate(db, &PostureCheck{})
 }
 
 func (pm *PostureManager) SeedDefaultChecks() error {

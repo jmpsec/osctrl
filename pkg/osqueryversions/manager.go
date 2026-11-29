@@ -43,7 +43,7 @@ func (m *Manager) Replica() *Manager {
 
 // NewManager migrates the library tables and returns a manager.
 func NewManager(db *gorm.DB) (*Manager, error) {
-	if err := db.AutoMigrate(&DigestEntry{}, &EnvTarget{}, &NodePin{}, &Rollout{}); err != nil {
+	if err := Migrate(db); err != nil {
 		return nil, fmt.Errorf("migrating osquery versions: %w", err)
 	}
 	return &Manager{db: db}, nil

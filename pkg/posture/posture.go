@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
@@ -107,14 +108,21 @@ func (pm *PostureManager) Replica() *PostureManager {
 	return &PostureManager{DB: pm.ReadDB, Evidence: ev}
 }
 
+// Migrate creates the posture tables and repairs legacy indexes.
+func Migrate(db *gorm.DB) error {
+	if err := migrateNodePosture(db); err != nil {
+		return err
+	}
+	return migratePostureChecks(db)
+}
+
 // NewPostureManager creates the manager and auto-migrates the table.
 func NewPostureManager(db *gorm.DB) *PostureManager {
 	pm := &PostureManager{DB: db}
-	if err := migrateNodePosture(db); err != nil {
-		log.Fatal().Err(err).Msg("Failed to AutoMigrate table (node_posture)")
-	}
-	if err := migratePostureChecks(db); err != nil {
-		log.Fatal().Err(err).Msg("Failed to AutoMigrate table (posture_checks)")
+	if schema.ShouldAutoMigrate(db) {
+		if err := Migrate(db); err != nil {
+			log.Fatal().Err(err).Msg("Failed to AutoMigrate posture tables")
+		}
 	}
 	if err := pm.SeedDefaultChecks(); err != nil {
 		log.Fatal().Err(err).Msg("Failed to seed posture checks")
@@ -137,7 +145,7 @@ func migrateNodePosture(db *gorm.DB) error {
 				continue
 			}
 		}
-		if err := db.AutoMigrate(&NodePosture{}); err != nil {
+		if err := schema.AutoMigrate(db, &NodePosture{}); err != nil {
 			lastErr = fmt.Errorf("auto-migrate posture table: %w", err)
 			continue
 		}

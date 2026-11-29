@@ -187,7 +187,7 @@ func CreateAuditLogManager(backend *gorm.DB, service string, enabled bool) (*Aud
 		Enabled: enabled,
 	}
 	// table audit_log
-	if err := backend.AutoMigrate(&AuditLog{}); err != nil {
+	if err := Migrate(backend); err != nil {
 		return t, fmt.Errorf("failed to AutoMigrate table (audit_log): %w", err)
 	}
 	return t, nil

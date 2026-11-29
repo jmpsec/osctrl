@@ -40,7 +40,7 @@ type Manager struct {
 
 // NewManager migrates the extension tables and returns a manager.
 func NewManager(db *gorm.DB) (*Manager, error) {
-	if err := db.AutoMigrate(&Extension{}, &ExtensionFile{}, &ExtensionChunk{}, &EnvExtension{}, &NodeExtension{}, &NodeExtensionStatus{}); err != nil {
+	if err := Migrate(db); err != nil {
 		return nil, fmt.Errorf("migrating extensions: %w", err)
 	}
 	return &Manager{db: db}, nil

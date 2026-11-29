@@ -558,6 +558,17 @@ func init() {
 			Action: checkDB,
 		},
 		{
+			Name:  "migrate",
+			Usage: "Apply all pending database migrations (with --db)",
+			Flags: []cli.Flag{
+				&cli.BoolFlag{
+					Name:  "down",
+					Usage: "Revert the most recent migration that defines a Down function",
+				},
+			},
+			Action: cliWrapperDB(runMigrations),
+		},
+		{
 			Name:    "environment",
 			Aliases: []string{"env"},
 			Usage:   "Commands for TLS environment",
