@@ -393,13 +393,21 @@ func TestAlertChannelTypesHandler(t *testing.T) {
 		SecretFields []string `json:"secret_fields"`
 	}
 	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &specs))
-	require.Len(t, specs, 3)
+	require.Len(t, specs, 7)
 	for _, sp := range specs {
 		switch sp.Type {
 		case "webhook":
 			require.Equal(t, []string{"url", "secret"}, sp.SecretFields)
 		case "slack":
 			require.Equal(t, []string{"token", "signingSecret"}, sp.SecretFields)
+		case "teams":
+			require.Equal(t, []string{"url"}, sp.SecretFields)
+		case "pagerduty":
+			require.Equal(t, []string{"routingKey"}, sp.SecretFields)
+		case "opsgenie":
+			require.Equal(t, []string{"apiKey"}, sp.SecretFields)
+		case "sns":
+			require.False(t, sp.HasSecret)
 		}
 	}
 }

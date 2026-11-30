@@ -16,9 +16,13 @@ import (
 
 // Channel types.
 const (
-	ChannelWebhook = "webhook"
-	ChannelEmail   = "email"
-	ChannelSlack   = "slack"
+	ChannelWebhook   = "webhook"
+	ChannelEmail     = "email"
+	ChannelSlack     = "slack"
+	ChannelTeams     = "teams"
+	ChannelPagerDuty = "pagerduty"
+	ChannelOpsgenie  = "opsgenie"
+	ChannelSNS       = "sns"
 )
 
 // ChannelSpec describes one supported channel type.
@@ -81,6 +85,72 @@ var ChannelRegistry = map[string]ChannelSpec{
 		Decode: decodeTyped[EmailConfig](),
 		Build: func(cfg any) (ChannelSender, error) {
 			return buildEmail(*cfg.(*EmailConfig))
+		},
+	},
+	ChannelTeams: {
+		Type:         ChannelTeams,
+		Description:  "Microsoft Teams message posted through an incoming webhook",
+		HasSecret:    true,
+		SecretFields: []string{"url"},
+		Fields: []FieldSpec{
+			{Name: "url", Label: "Webhook URL", Type: FieldSecret, Required: true, Placeholder: "https://example.webhook.office.com/...", Help: "Teams incoming webhook URL. Treated as a secret: stored redacted and shown as *** after saving."},
+			{Name: "timeoutSeconds", Label: "Timeout (seconds)", Type: FieldInteger, Default: 10, Help: "Per-request timeout, including retries."},
+			{Name: "insecureSkipVerify", Label: "Skip TLS verify", Type: FieldBoolean, Default: false, Help: "Do not verify the server certificate. Avoid in production."},
+			{Name: "allowPrivateTargets", Label: "Allow private/loopback target", Type: FieldBoolean, Default: false, Help: "Required to reach localhost or an RFC1918 address. Off by default."},
+		},
+		Decode: decodeTyped[TeamsConfig](),
+		Build: func(cfg any) (ChannelSender, error) {
+			return buildTeams(*cfg.(*TeamsConfig))
+		},
+	},
+	ChannelPagerDuty: {
+		Type:         ChannelPagerDuty,
+		Description:  "PagerDuty incident through the Events API v2",
+		HasSecret:    true,
+		SecretFields: []string{"routingKey"},
+		Fields: []FieldSpec{
+			{Name: "routingKey", Label: "Routing key", Type: FieldSecret, Required: true, Help: "Events API v2 integration key. Treated as a secret."},
+			{Name: "endpoint", Label: "Endpoint", Type: FieldString, Placeholder: pagerDutyDefaultEndpoint, Help: "Override the Events API endpoint; empty uses the public PagerDuty endpoint."},
+			{Name: "severity", Label: "Severity", Type: FieldString, Default: "error", Placeholder: "critical, error, warning or info", Help: "PagerDuty payload severity."},
+			{Name: "timeoutSeconds", Label: "Timeout (seconds)", Type: FieldInteger, Default: 10},
+			{Name: "insecureSkipVerify", Label: "Skip TLS verify", Type: FieldBoolean, Default: false},
+			{Name: "allowPrivateTargets", Label: "Allow private/loopback target", Type: FieldBoolean, Default: false},
+		},
+		Decode: decodeTyped[PagerDutyConfig](),
+		Build: func(cfg any) (ChannelSender, error) {
+			return buildPagerDuty(*cfg.(*PagerDutyConfig))
+		},
+	},
+	ChannelOpsgenie: {
+		Type:         ChannelOpsgenie,
+		Description:  "Opsgenie alert through the Alert API",
+		HasSecret:    true,
+		SecretFields: []string{"apiKey"},
+		Fields: []FieldSpec{
+			{Name: "apiKey", Label: "API key", Type: FieldSecret, Required: true, Help: "Opsgenie API integration key. Treated as a secret."},
+			{Name: "endpoint", Label: "Endpoint", Type: FieldString, Placeholder: opsgenieDefaultEndpoint, Help: "Override the Alert API endpoint; empty uses the public Opsgenie endpoint."},
+			{Name: "priority", Label: "Priority", Type: FieldString, Default: "P3", Placeholder: "P1..P5"},
+			{Name: "timeoutSeconds", Label: "Timeout (seconds)", Type: FieldInteger, Default: 10},
+			{Name: "insecureSkipVerify", Label: "Skip TLS verify", Type: FieldBoolean, Default: false},
+			{Name: "allowPrivateTargets", Label: "Allow private/loopback target", Type: FieldBoolean, Default: false},
+		},
+		Decode: decodeTyped[OpsgenieConfig](),
+		Build: func(cfg any) (ChannelSender, error) {
+			return buildOpsgenie(*cfg.(*OpsgenieConfig))
+		},
+	},
+	ChannelSNS: {
+		Type:        ChannelSNS,
+		Description: "AWS SNS topic publish using the default AWS credential chain",
+		Fields: []FieldSpec{
+			{Name: "topicArn", Label: "Topic ARN", Type: FieldString, Required: true, Placeholder: "arn:aws:sns:us-east-1:123456789012:osctrl-alerts"},
+			{Name: "region", Label: "Region", Type: FieldString, Required: true, Placeholder: "us-east-1"},
+			{Name: "endpoint", Label: "Endpoint", Type: FieldString, Help: "Optional custom SNS endpoint, for example LocalStack."},
+			{Name: "allowPrivateTargets", Label: "Allow private/loopback target", Type: FieldBoolean, Default: false, Help: "Required when endpoint points at localhost or RFC1918."},
+		},
+		Decode: decodeTyped[SNSConfig](),
+		Build: func(cfg any) (ChannelSender, error) {
+			return buildSNS(*cfg.(*SNSConfig))
 		},
 	},
 	ChannelSlack: {
