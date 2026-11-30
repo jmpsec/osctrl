@@ -208,8 +208,17 @@ func TestEmailBadConfig(t *testing.T) {
 
 func TestChannelRegistryComplete(t *testing.T) {
 	types := SupportedChannelTypes()
-	if len(types) != 3 || types[0] != ChannelEmail || types[1] != ChannelSlack || types[2] != ChannelWebhook {
+	want := []string{
+		ChannelEmail, ChannelOpsgenie, ChannelPagerDuty,
+		ChannelSlack, ChannelSNS, ChannelTeams, ChannelWebhook,
+	}
+	if len(types) != len(want) {
 		t.Fatalf("registry types: %v", types)
+	}
+	for i := range want {
+		if types[i] != want[i] {
+			t.Fatalf("registry types: %v, want %v", types, want)
+		}
 	}
 	if !ValidateChannelType("WEBHOOK") || !ValidateChannelType(" email ") {
 		t.Fatal("type validation must normalize")
