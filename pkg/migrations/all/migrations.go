@@ -3,10 +3,6 @@
 package all
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
-	"fmt"
-	"reflect"
 	"sync"
 
 	"github.com/jmpsec/osctrl/pkg/alerts"
@@ -111,12 +107,12 @@ func addModels(version int64, name string, list ...any) {
 	up := func(db *gorm.DB) error {
 		return schema.AutoMigrate(db, list...)
 	}
-	migrations.Register(migrations.Migration{
-		Version:     version,
-		Name:        name,
-		Up:          up,
-		Fingerprint: modelFingerprint(list...),
-	})
+	// Use a static identity fingerprint, not a hash of the live model structs.
+	// Otherwise adding a field to a shared model would change the fingerprint
+	// of every already-applied migration that mentions it and block startup.
+	// Schema changes belong in a new migration version; the table-set test in
+	// migrations_test.go catches a model that was never registered at all.
+	addRaw(version, name, name+"-v1", up)
 }
 
 func addRaw(version int64, name, fingerprint string, up func(*gorm.DB) error) {
@@ -126,23 +122,4 @@ func addRaw(version int64, name, fingerprint string, up func(*gorm.DB) error) {
 		Up:          up,
 		Fingerprint: fingerprint,
 	})
-}
-
-func modelFingerprint(models ...any) string {
-	h := sha256.New()
-	for _, model := range models {
-		t := reflect.TypeOf(model)
-		if t == nil {
-			continue
-		}
-		if t.Kind() == reflect.Pointer {
-			t = t.Elem()
-		}
-		fmt.Fprintf(h, "%s\n", t.String())
-		for i := 0; i < t.NumField(); i++ {
-			field := t.Field(i)
-			fmt.Fprintf(h, "%s %s %s\n", field.Name, field.Type.String(), string(field.Tag))
-		}
-	}
-	return hex.EncodeToString(h.Sum(nil))
 }
