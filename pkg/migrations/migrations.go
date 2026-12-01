@@ -24,8 +24,10 @@ type Migration struct {
 	Name    string
 	Up      func(*gorm.DB) error
 	Down    func(*gorm.DB) error
-	// Fingerprint, when set, pins the schema this migration creates. Changing
-	// an already-applied migration without bumping its version is rejected.
+	// Fingerprint, when set, is a static identity for the migration, not a
+	// hash of the live Go structs it migrates. Changing an already-applied
+	// migration without bumping its version is rejected, so adding a field to
+	// a shared model must not alter it; schema changes belong in a new version.
 	Fingerprint string
 }
 
