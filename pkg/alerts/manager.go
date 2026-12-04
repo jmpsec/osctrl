@@ -278,6 +278,9 @@ func (m *Manager) RecordHistory(h AlertHistory) error {
 	if len(h.Detail) > detailMax {
 		h.Detail = truncateDetail(h.Detail)
 	}
+	if h.Outcome == "" {
+		h.Outcome = HistoryOutcomeDispatched
+	}
 	if err := m.DB.Create(&h).Error; err != nil {
 		return fmt.Errorf("record alert history: %w", err)
 	}

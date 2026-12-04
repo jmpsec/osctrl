@@ -910,6 +910,424 @@ func (h *HandlersApi) AlertHistoryHandler(w http.ResponseWriter, r *http.Request
 	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, rows)
 }
 
+// ────────────────────── silences / acknowledgements ──────────────────────
+
+// alertSilenceDTO is the JSON shape returned to clients.
+type alertSilenceDTO struct {
+	ID            uint   `json:"id"`
+	CreatedAt     string `json:"created_at"`
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Owner         string `json:"owner"`
+	Reason        string `json:"reason"`
+	StartsAt      string `json:"starts_at"`
+	EndsAt        string `json:"ends_at"`
+	Active        bool   `json:"active"`
+}
+
+func toAlertSilenceDTO(s alerts.AlertSilence, now time.Time) alertSilenceDTO {
+	return alertSilenceDTO{
+		ID:            s.ID,
+		CreatedAt:     s.CreatedAt.Format(time.RFC3339),
+		EnvironmentID: s.EnvironmentID,
+		RuleID:        s.RuleID,
+		NodeUUID:      s.NodeUUID,
+		Entity:        s.Entity,
+		Owner:         s.Owner,
+		Reason:        s.Reason,
+		StartsAt:      s.StartsAt.Format(time.RFC3339),
+		EndsAt:        s.EndsAt.Format(time.RFC3339),
+		Active:        !now.Before(s.StartsAt) && now.Before(s.EndsAt),
+	}
+}
+
+// alertAcknowledgementDTO is the JSON shape returned to clients.
+type alertAcknowledgementDTO struct {
+	ID            uint   `json:"id"`
+	CreatedAt     string `json:"created_at"`
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Owner         string `json:"owner"`
+	Note          string `json:"note,omitempty"`
+	ExpiresAt     string `json:"expires_at"`
+	Active        bool   `json:"active"`
+}
+
+func toAlertAcknowledgementDTO(a alerts.AlertAcknowledgement, now time.Time) alertAcknowledgementDTO {
+	return alertAcknowledgementDTO{
+		ID:            a.ID,
+		CreatedAt:     a.CreatedAt.Format(time.RFC3339),
+		EnvironmentID: a.EnvironmentID,
+		RuleID:        a.RuleID,
+		NodeUUID:      a.NodeUUID,
+		Entity:        a.Entity,
+		Owner:         a.Owner,
+		Note:          a.Note,
+		ExpiresAt:     a.ExpiresAt.Format(time.RFC3339),
+		Active:        now.Before(a.ExpiresAt),
+	}
+}
+
+// AlertSilencesListHandler — GET /api/v1/alerts/silences?env={id}
+//
+// @Summary List alert silences
+// @Description Returns silence / maintenance-window rows, optionally filtered by environment.
+// @Tags alerts
+// @Produce json
+// @Param env query int false "Environment ID; omit to list all"
+// @Success 200 {array} alertSilenceDTO
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/silences [get]
+func (h *HandlersApi) AlertSilencesListHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	if _, ok := h.requireAlertsRead(w, r); !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	envID, err := parseEnvFilter(r)
+	if err != nil {
+		apiErrorResponse(w, "invalid env filter", http.StatusBadRequest, err)
+		return
+	}
+	rows, err := mgr.ListSilences(envID)
+	if err != nil {
+		apiErrorResponse(w, "error listing alert silences", http.StatusInternalServerError, err)
+		return
+	}
+	now := time.Now().UTC()
+	out := make([]alertSilenceDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toAlertSilenceDTO(row, now))
+	}
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, out)
+}
+
+// AlertSilenceGetHandler — GET /api/v1/alerts/silences/{id}
+//
+// @Summary Get one alert silence
+// @Tags alerts
+// @Produce json
+// @Param id path int true "Silence ID"
+// @Success 200 {object} alertSilenceDTO
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 404 {object} types.ApiErrorResponse "Not found"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/silences/{id} [get]
+func (h *HandlersApi) AlertSilenceGetHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	if _, ok := h.requireAlertsRead(w, r); !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	id, err := parseAlertID(r, "id")
+	if err != nil {
+		apiErrorResponse(w, "invalid silence id", http.StatusBadRequest, err)
+		return
+	}
+	row, err := mgr.GetSilence(id)
+	if err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, toAlertSilenceDTO(row, time.Now().UTC()))
+}
+
+// AlertSilencesCreateHandler — POST /api/v1/alerts/silences
+//
+// @Summary Create an alert silence or maintenance window
+// @Description Creates a time-bounded suppression. environment_id=0 and rule_id=0 widen it to everything; node_uuid/entity narrow it further.
+// @Tags alerts
+// @Accept json
+// @Produce json
+// @Param request body types.AlertSilenceCreateRequest true "Request body"
+// @Success 201 {object} alertSilenceDTO
+// @Failure 400 {object} types.ApiErrorResponse "Bad request"
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/silences [post]
+func (h *HandlersApi) AlertSilencesCreateHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, h.DebugHTTPConfig.ShowBody)
+	}
+	user, ok := h.requireAlertsWrite(w, r)
+	if !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	var body types.AlertSilenceCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		apiErrorResponse(w, "error parsing request body", http.StatusBadRequest, err)
+		return
+	}
+	endsAt, err := parseAlertTime("ends_at", body.EndsAt)
+	if err != nil {
+		apiErrorResponse(w, err.Error(), http.StatusBadRequest, err)
+		return
+	}
+	var startsAt time.Time
+	if body.StartsAt != "" {
+		startsAt, err = parseAlertTime("starts_at", body.StartsAt)
+		if err != nil {
+			apiErrorResponse(w, err.Error(), http.StatusBadRequest, err)
+			return
+		}
+	}
+	owner := strings.TrimSpace(body.Owner)
+	if owner == "" {
+		owner = user
+	}
+	row, err := mgr.CreateSilence(alerts.AlertSilence{
+		EnvironmentID: body.EnvironmentID,
+		RuleID:        body.RuleID,
+		NodeUUID:      strings.TrimSpace(body.NodeUUID),
+		Entity:        strings.TrimSpace(body.Entity),
+		Owner:         owner,
+		Reason:        body.Reason,
+		StartsAt:      startsAt,
+		EndsAt:        endsAt,
+	})
+	if err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	h.AuditLog.SettingsAction(user, fmt.Sprintf("created alert silence %d (env %d, rule %d)", row.ID, row.EnvironmentID, row.RuleID), strings.Split(r.RemoteAddr, ":")[0])
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusCreated, toAlertSilenceDTO(row, time.Now().UTC()))
+}
+
+// AlertSilencesDeleteHandler — DELETE /api/v1/alerts/silences/{id}
+//
+// @Summary Revoke an alert silence
+// @Description Soft-deletes the silence, keeping the row for audit.
+// @Tags alerts
+// @Produce json
+// @Param id path int true "Silence ID"
+// @Success 200 {object} types.ApiGenericResponse
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 404 {object} types.ApiErrorResponse "Not found"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/silences/{id} [delete]
+func (h *HandlersApi) AlertSilencesDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	user, ok := h.requireAlertsWrite(w, r)
+	if !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	id, err := parseAlertID(r, "id")
+	if err != nil {
+		apiErrorResponse(w, "invalid silence id", http.StatusBadRequest, err)
+		return
+	}
+	if err := mgr.DeleteSilence(id); err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	h.AuditLog.SettingsAction(user, fmt.Sprintf("revoked alert silence %d", id), strings.Split(r.RemoteAddr, ":")[0])
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, types.ApiGenericResponse{Message: "Silence revoked"})
+}
+
+// AlertAcknowledgementsListHandler — GET /api/v1/alerts/acknowledgements?env={id}
+//
+// @Summary List alert acknowledgements
+// @Tags alerts
+// @Produce json
+// @Param env query int false "Environment ID; omit to list all"
+// @Success 200 {array} alertAcknowledgementDTO
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/acknowledgements [get]
+func (h *HandlersApi) AlertAcknowledgementsListHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	if _, ok := h.requireAlertsRead(w, r); !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	envID, err := parseEnvFilter(r)
+	if err != nil {
+		apiErrorResponse(w, "invalid env filter", http.StatusBadRequest, err)
+		return
+	}
+	rows, err := mgr.ListAcknowledgements(envID)
+	if err != nil {
+		apiErrorResponse(w, "error listing alert acknowledgements", http.StatusInternalServerError, err)
+		return
+	}
+	now := time.Now().UTC()
+	out := make([]alertAcknowledgementDTO, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, toAlertAcknowledgementDTO(row, now))
+	}
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, out)
+}
+
+// AlertAcknowledgementGetHandler — GET /api/v1/alerts/acknowledgements/{id}
+//
+// @Summary Get one alert acknowledgement
+// @Tags alerts
+// @Produce json
+// @Param id path int true "Acknowledgement ID"
+// @Success 200 {object} alertAcknowledgementDTO
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 404 {object} types.ApiErrorResponse "Not found"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/acknowledgements/{id} [get]
+func (h *HandlersApi) AlertAcknowledgementGetHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	if _, ok := h.requireAlertsRead(w, r); !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	id, err := parseAlertID(r, "id")
+	if err != nil {
+		apiErrorResponse(w, "invalid acknowledgement id", http.StatusBadRequest, err)
+		return
+	}
+	row, err := mgr.GetAcknowledgement(id)
+	if err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, toAlertAcknowledgementDTO(row, time.Now().UTC()))
+}
+
+// AlertAcknowledgementsCreateHandler — POST /api/v1/alerts/acknowledgements
+//
+// @Summary Acknowledge an alert
+// @Description Records operator ownership of one rule (optionally narrowed by node/entity) and suppresses repeat notifications until expires_at.
+// @Tags alerts
+// @Accept json
+// @Produce json
+// @Param request body types.AlertAcknowledgementCreateRequest true "Request body"
+// @Success 201 {object} alertAcknowledgementDTO
+// @Failure 400 {object} types.ApiErrorResponse "Bad request"
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/acknowledgements [post]
+func (h *HandlersApi) AlertAcknowledgementsCreateHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, h.DebugHTTPConfig.ShowBody)
+	}
+	user, ok := h.requireAlertsWrite(w, r)
+	if !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	var body types.AlertAcknowledgementCreateRequest
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		apiErrorResponse(w, "error parsing request body", http.StatusBadRequest, err)
+		return
+	}
+	expiresAt, err := parseAlertTime("expires_at", body.ExpiresAt)
+	if err != nil {
+		apiErrorResponse(w, err.Error(), http.StatusBadRequest, err)
+		return
+	}
+	row, err := mgr.CreateAcknowledgement(alerts.AlertAcknowledgement{
+		EnvironmentID: body.EnvironmentID,
+		RuleID:        body.RuleID,
+		NodeUUID:      strings.TrimSpace(body.NodeUUID),
+		Entity:        strings.TrimSpace(body.Entity),
+		Owner:         user,
+		Note:          body.Note,
+		ExpiresAt:     expiresAt,
+	})
+	if err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	h.AuditLog.SettingsAction(user, fmt.Sprintf("acknowledged alert rule %d (env %d, ack %d)", row.RuleID, row.EnvironmentID, row.ID), strings.Split(r.RemoteAddr, ":")[0])
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusCreated, toAlertAcknowledgementDTO(row, time.Now().UTC()))
+}
+
+// AlertAcknowledgementsDeleteHandler — DELETE /api/v1/alerts/acknowledgements/{id}
+//
+// @Summary Clear an alert acknowledgement
+// @Description Soft-deletes the acknowledgement, keeping the row for audit.
+// @Tags alerts
+// @Produce json
+// @Param id path int true "Acknowledgement ID"
+// @Success 200 {object} types.ApiGenericResponse
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 404 {object} types.ApiErrorResponse "Not found"
+// @Failure 503 {object} types.ApiErrorResponse "Alerts disabled"
+// @Security ApiKeyAuth
+// @Router /api/v1/alerts/acknowledgements/{id} [delete]
+func (h *HandlersApi) AlertAcknowledgementsDeleteHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	user, ok := h.requireAlertsWrite(w, r)
+	if !ok {
+		return
+	}
+	mgr, ok := h.alertsMgr(w)
+	if !ok {
+		return
+	}
+	id, err := parseAlertID(r, "id")
+	if err != nil {
+		apiErrorResponse(w, "invalid acknowledgement id", http.StatusBadRequest, err)
+		return
+	}
+	if err := mgr.DeleteAcknowledgement(id); err != nil {
+		respondAlertsErr(w, err)
+		return
+	}
+	h.AuditLog.SettingsAction(user, fmt.Sprintf("cleared alert acknowledgement %d", id), strings.Split(r.RemoteAddr, ":")[0])
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, types.ApiGenericResponse{Message: "Acknowledgement cleared"})
+}
+
 // AlertsApplyHandler — POST /api/v1/alerts/apply
 //
 // @Summary Apply alert changes (hot reload)
@@ -967,6 +1385,19 @@ func parseAlertID(r *http.Request, name string) (uint, error) {
 	return uint(n), nil
 }
 
+// parseAlertTime decodes an RFC3339 timestamp from a request body.
+func parseAlertTime(field, raw string) (time.Time, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return time.Time{}, fmt.Errorf("%s is required", field)
+	}
+	t, err := time.Parse(time.RFC3339, trimmed)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("invalid %s: must be RFC3339", field)
+	}
+	return t.UTC(), nil
+}
+
 // vulnRuleAllowed refuses vulnerability rules on a deployment without
 // vulnerability monitoring: such a rule could never fire.
 func (h *HandlersApi) vulnRuleAllowed(w http.ResponseWriter, source string) bool {
@@ -979,14 +1410,16 @@ func (h *HandlersApi) vulnRuleAllowed(w http.ResponseWriter, source string) bool
 
 func respondAlertsErr(w http.ResponseWriter, err error) {
 	switch {
-	case errors.Is(err, alerts.ErrRuleNotFound), errors.Is(err, alerts.ErrChannelNotFound):
+	case errors.Is(err, alerts.ErrRuleNotFound), errors.Is(err, alerts.ErrChannelNotFound),
+		errors.Is(err, alerts.ErrSilenceNotFound), errors.Is(err, alerts.ErrAcknowledgementNotFound):
 		apiErrorResponse(w, "not found", http.StatusNotFound, err)
 	case errors.Is(err, alerts.ErrRuleExists), errors.Is(err, alerts.ErrChannelExists):
 		apiErrorResponse(w, "already exists", http.StatusConflict, err)
 	// Echo the reason: "invalid value" told the operator nothing about
 	// which field the registry rejected, or why a channel test refused to
 	// build. These endpoints are admin-only.
-	case errors.Is(err, alerts.ErrInvalidSource), errors.Is(err, alerts.ErrInvalidChannelType), errors.Is(err, alerts.ErrInvalidChannelConfig):
+	case errors.Is(err, alerts.ErrInvalidSource), errors.Is(err, alerts.ErrInvalidChannelType), errors.Is(err, alerts.ErrInvalidChannelConfig),
+		errors.Is(err, alerts.ErrInvalidSilence), errors.Is(err, alerts.ErrInvalidAcknowledgement):
 		apiErrorResponse(w, err.Error(), http.StatusBadRequest, err)
 	// Rule validation failures are operator input, not server faults —
 	// they used to fall through to the 500 below, which told the SPA

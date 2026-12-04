@@ -34,6 +34,7 @@ const (
 	ChangeFiles        = "files"
 	ChangeRules        = "rules"
 	ChangeChannels     = "channels"
+	ChangeSuppressions = "suppressions"
 	ChangeHistory      = "history"
 	ChangeActivity     = "activity"
 	maxConnections     = 1000
@@ -66,7 +67,7 @@ func (h Hint) Valid() bool {
 		(h.Topic == Queries && h.Change == ChangeResults) ||
 		(h.Topic == Carves && (h.Change == ChangeResults || h.Change == ChangeFiles)) ||
 		((h.Topic == Console || h.Topic == FileExplorer) && (h.Change == ChangeMetadata || h.Change == ChangeResults)) ||
-		(h.Topic == Alerts && (h.Change == ChangeRules || h.Change == ChangeChannels || h.Change == ChangeHistory)) ||
+		(h.Topic == Alerts && (h.Change == ChangeRules || h.Change == ChangeChannels || h.Change == ChangeSuppressions || h.Change == ChangeHistory)) ||
 		(h.Topic == ServiceCommands && (h.Change == "pending" || h.Change == "consumed" || h.Change == "recovered" || h.Change == "expired")) ||
 		(h.Topic == Fleet && h.Change == ChangeActivity)
 	validTopic := h.Topic == Queries || h.Topic == Carves || h.Topic == Console || h.Topic == FileExplorer || h.Topic == Alerts || h.Topic == ServiceCommands || h.Topic == Fleet

@@ -1846,6 +1846,30 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 			"GET "+_apiPath(apiAlertsPath)+"/history",
 			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertHistoryHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 		muxAPI.Handle(
+			"GET "+_apiPath(apiAlertsPath)+"/silences",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertSilencesListHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"POST "+_apiPath(apiAlertsPath)+"/silences",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertSilencesCreateHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath(apiAlertsPath)+"/silences/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertSilenceGetHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"DELETE "+_apiPath(apiAlertsPath)+"/silences/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertSilencesDeleteHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath(apiAlertsPath)+"/acknowledgements",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertAcknowledgementsListHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"POST "+_apiPath(apiAlertsPath)+"/acknowledgements",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertAcknowledgementsCreateHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath(apiAlertsPath)+"/acknowledgements/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertAcknowledgementGetHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"DELETE "+_apiPath(apiAlertsPath)+"/acknowledgements/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.AlertAcknowledgementsDeleteHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
 			"POST "+_apiPath(apiAlertsPath)+"/apply",
 			restartRateLimit(handlerAuthCheck(http.HandlerFunc(handlersApi.AlertsApplyHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret)))
 	}

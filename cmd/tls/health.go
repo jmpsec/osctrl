@@ -44,6 +44,8 @@ func buildHealthPayload(w *alerts.Worker, eventStats eventStatsProvider, process
 			Matched:       snap.Matched,
 			Dispatched:    snap.Dispatched,
 			Collapsed:     snap.Collapsed,
+			Acknowledged:  snap.Acknowledged,
+			Silenced:      snap.Silenced,
 			Dropped:       snap.Dropped,
 			Failed:        snap.Failed,
 		}

@@ -125,6 +125,15 @@ type AlertChannel struct {
 // TableName overrides the default table name.
 func (AlertChannel) TableName() string { return "alert_channels" }
 
+// Outcomes recorded on alert_history rows. A dispatched row is a real
+// notification; the other two record a hit that an operator workflow
+// suppressed, so the acknowledgement/silence leaves a visible trail.
+const (
+	HistoryOutcomeDispatched   = "dispatched"
+	HistoryOutcomeAcknowledged = "acknowledged"
+	HistoryOutcomeSilenced     = "silenced"
+)
+
 // AlertHistory records every notification the system sent, for the
 // "recent alerts" view and for auditing. Written only by the dispatch
 // worker (off the hot path); reads happen through the management API.
@@ -144,10 +153,54 @@ type AlertHistory struct {
 	Entity string `gorm:"size:256" json:"entity"`
 	// Detail is the rendered match context (bounded at match time).
 	Detail string `gorm:"type:text" json:"detail"`
+	// Outcome is HistoryOutcomeDispatched for a delivered notification, or
+	// HistoryOutcomeAcknowledged / HistoryOutcomeSilenced for a hit that a
+	// workflow suppressed before any channel was contacted.
+	Outcome string `gorm:"size:32;index;default:dispatched" json:"outcome"`
+	// SuppressedBy names the acknowledgement or silence owner, so the
+	// history view shows who muted the alert.
+	SuppressedBy string `gorm:"size:128" json:"suppressed_by,omitempty"`
 }
 
 // TableName overrides the default table name.
 func (AlertHistory) TableName() string { return "alert_history" }
+
+// AlertSilence suppresses matching notifications during a time window.
+// It is also the maintenance-window mechanism: starts_at/ends_at define the
+// window, and the scope columns narrow which hits it covers. Empty scope
+// fields widen the match, so RuleID=0 covers every rule and NodeUUID="" every
+// node.
+type AlertSilence struct {
+	gorm.Model
+	EnvironmentID uint      `gorm:"index" json:"environment_id"`
+	RuleID        uint      `gorm:"index" json:"rule_id"`
+	NodeUUID      string    `gorm:"size:64;index" json:"node_uuid"`
+	Entity        string    `gorm:"size:256" json:"entity"`
+	Owner         string    `gorm:"size:128;not null" json:"owner"`
+	Reason        string    `gorm:"type:text" json:"reason"`
+	StartsAt      time.Time `gorm:"not null" json:"starts_at"`
+	EndsAt        time.Time `gorm:"not null;index" json:"ends_at"`
+}
+
+// TableName overrides the default table name.
+func (AlertSilence) TableName() string { return "alert_silences" }
+
+// AlertAcknowledgement records that an operator took ownership of one alert
+// (a rule, optionally narrowed by node/entity) and suppresses repeat
+// notifications until expires_at. Rows are retained after expiry for audit.
+type AlertAcknowledgement struct {
+	gorm.Model
+	EnvironmentID uint      `gorm:"index" json:"environment_id"`
+	RuleID        uint      `gorm:"index;not null" json:"rule_id"`
+	NodeUUID      string    `gorm:"size:64;index" json:"node_uuid"`
+	Entity        string    `gorm:"size:256" json:"entity"`
+	Owner         string    `gorm:"size:128;not null" json:"owner"`
+	Note          string    `gorm:"type:text" json:"note"`
+	ExpiresAt     time.Time `gorm:"not null;index" json:"expires_at"`
+}
+
+// TableName overrides the default table name.
+func (AlertAcknowledgement) TableName() string { return "alert_acknowledgements" }
 
 // osquery status-log severities (matching osquery's internal levels):
 // 0=INFO, 1=WARNING, 2=ERROR. Used by the status-log matcher filter.
