@@ -49,7 +49,7 @@ Main runtime components:
 - `osctrl-mcp`: standalone stdio adapter from MCP tool calls to authenticated `osctrl-api` requests; it has no database connection or listening socket.
 - Hosted MCP: optional HTTP transport inside `osctrl-api`, disabled by default and using the caller's existing API identity.
 - Database: source of truth for fleet inventory, users and permissions, distributed work, console/file-explorer sessions, configuration, posture, alerts, and audit records. Osquery logs are database-backed only when a DB log sink is configured.
-- Redis: shared environment/settings caching, empty-query dispatch caching, node activity rollups, alert cooldown/deduplication, and inactive-node transition state.
+- Redis: shared environment/settings caching, empty-query dispatch caching, node activity rollups, alert cooldown/deduplication, and inactive-node transition state. Acknowledgements, silences, and maintenance windows are database rows, not Redis state, so a change made through one API replica applies to every TLS replica immediately.
 - Process-local state: node-key cache, immutable alert-rule snapshots, live log exporters and counters, request rate-limit buckets, and background workers.
 
 ## Repository Areas
@@ -569,6 +569,8 @@ Feature-owned tables are migrated only when their manager is initialized. In par
   - `pkg/alerts.AlertRule` -> `alert_rules`
   - `pkg/alerts.AlertChannel` -> `alert_channels`
   - `pkg/alerts.AlertHistory` -> `alert_history`
+  - `pkg/alerts.AlertSilence` -> `alert_silences`
+  - `pkg/alerts.AlertAcknowledgement` -> `alert_acknowledgements`
 - Logs:
   - `pkg/logging.OsqueryStatusData` -> `osquery_status_data`
   - `pkg/logging.OsqueryResultData` -> `osquery_result_data`
@@ -612,6 +614,7 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
 - Authentication is centralized in route wrappers, but environment authorization remains a handler-by-handler `CheckPermissions` responsibility. There is no declarative policy layer to prevent permission drift between related endpoints.
 - Scalar-setting changes do not explicitly invalidate `osctrl-tls`'s Redis settings entry, so cached TLS settings change after its cache TTL. Inactivity thresholds bypass this cache. Environment mutations through `osctrl-api` invalidate the shared Redis environment cache (`osctrl:tls:environment:<uuid>`) immediately, but `osctrl-cli --db` edits (environment update/add/delete, config edits, rotate/extend/expire actions, new-flags) have no Redis connection and cannot: `osctrl-api` and `osctrl-tls` may serve the old environment until the entry expires (5 minutes, 60 while the database health monitor reports degraded). Use API-mode CLI commands for immediate effect.
 - Retention is feature-specific: activity rollups expire in Redis and alert history is pruned daily when alerting is enabled, but osquery log rows, distributed-query/carve records, and console/file-explorer rows have no uniform background retention policy. Query expiration changes lifecycle state rather than deleting rows.
+- Alert acknowledgements, silences, and maintenance windows are evaluated by each dispatch worker against the primary database before the Redis cooldown claim, so a muted hit neither contacts a channel nor consumes the cooldown window another alert needs. Scope is environment, rule, node, and entity; tag-scoped windows are not implemented. A suppressed hit is recorded in `alert_history` with `outcome=acknowledged|silenced` at most once per suppression/rule/entity per cooldown window, and the suppression rows themselves are soft-deleted rather than removed, so expiry and revocation stay auditable.
 - Relationships mostly use indexed numeric IDs, UUIDs, or names without database foreign-key constraints. External routes also mix environment names/UUIDs, node UUIDs/names, and numeric configuration IDs, which matters when integrating or troubleshooting.
 - SAML assertion replay protection uses a per-process TTL cache. In a multi-replica API deployment, the same assertion can be presented once to each replica within its validity window unless a shared replay layer is added.
 - Graceful shutdown is limited. `osctrl-api` closes event streams and drains HTTP requests for config restart, SIGINT, or SIGTERM. `osctrl-tls` exits for its restart command and has no general OS-signal drain path.

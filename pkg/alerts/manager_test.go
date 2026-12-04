@@ -19,7 +19,7 @@ func newTestManager(t *testing.T) *Manager {
 	if err != nil {
 		t.Fatalf("open db: %v", err)
 	}
-	if err := db.AutoMigrate(&AlertRule{}, &AlertChannel{}, &AlertHistory{}); err != nil {
+	if err := Migrate(db); err != nil {
 		t.Fatalf("automigrate: %v", err)
 	}
 	t.Cleanup(func() {

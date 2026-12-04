@@ -72,6 +72,182 @@ paths:
       summary: API root liveness check
       tags:
         - system
+  /api/v1/alerts/acknowledgements:
+    get:
+      parameters:
+        - description: Environment ID; omit to list all
+          in: query
+          name: env
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/handlers.alertAcknowledgementDTO"
+                type: array
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List alert acknowledgements
+      tags:
+        - alerts
+    post:
+      description: Records operator ownership of one rule (optionally narrowed by
+        node/entity) and suppresses repeat notifications until expires_at.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/types.AlertAcknowledgementCreateRequest"
+        description: Request body
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/handlers.alertAcknowledgementDTO"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Acknowledge an alert
+      tags:
+        - alerts
+  "/api/v1/alerts/acknowledgements/{id}":
+    delete:
+      description: Soft-deletes the acknowledgement, keeping the row for audit.
+      parameters:
+        - description: Acknowledgement ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiGenericResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Clear an alert acknowledgement
+      tags:
+        - alerts
+    get:
+      parameters:
+        - description: Acknowledgement ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/handlers.alertAcknowledgementDTO"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Get one alert acknowledgement
+      tags:
+        - alerts
   /api/v1/alerts/apply:
     post:
       description: Queues a reload-alerts service command for osctrl-tls. The TLS
@@ -727,6 +903,184 @@ paths:
       security:
         - ApiKeyAuth: []
       summary: Update an alert rule
+      tags:
+        - alerts
+  /api/v1/alerts/silences:
+    get:
+      description: Returns silence / maintenance-window rows, optionally filtered by
+        environment.
+      parameters:
+        - description: Environment ID; omit to list all
+          in: query
+          name: env
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/handlers.alertSilenceDTO"
+                type: array
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List alert silences
+      tags:
+        - alerts
+    post:
+      description: Creates a time-bounded suppression. environment_id=0 and rule_id=0
+        widen it to everything; node_uuid/entity narrow it further.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/types.AlertSilenceCreateRequest"
+        description: Request body
+        required: true
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/handlers.alertSilenceDTO"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Create an alert silence or maintenance window
+      tags:
+        - alerts
+  "/api/v1/alerts/silences/{id}":
+    delete:
+      description: Soft-deletes the silence, keeping the row for audit.
+      parameters:
+        - description: Silence ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiGenericResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Revoke an alert silence
+      tags:
+        - alerts
+    get:
+      parameters:
+        - description: Silence ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/handlers.alertSilenceDTO"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "503":
+          description: Alerts disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Get one alert silence
       tags:
         - alerts
   "/api/v1/all-queries/{env}":
@@ -14745,12 +15099,23 @@ components:
           type: integer
         node_uuid:
           type: string
+        outcome:
+          description: |-
+            Outcome is HistoryOutcomeDispatched for a delivered notification, or
+            HistoryOutcomeAcknowledged / HistoryOutcomeSilenced for a hit that a
+            workflow suppressed before any channel was contacted.
+          type: string
         rule_id:
           description: |-
             RuleID / ChannelID are denormalized as uint rather than FKs so
             deleting a rule or channel does not cascade-delete history.
           type: integer
         rule_name:
+          type: string
+        suppressed_by:
+          description: |-
+            SuppressedBy names the acknowledgement or silence owner, so the
+            history view shows who muted the alert.
           type: string
       type: object
     carves.CarveSample:
@@ -15923,6 +16288,29 @@ components:
         total:
           type: integer
       type: object
+    handlers.alertAcknowledgementDTO:
+      properties:
+        active:
+          type: boolean
+        created_at:
+          type: string
+        entity:
+          type: string
+        environment_id:
+          type: integer
+        expires_at:
+          type: string
+        id:
+          type: integer
+        node_uuid:
+          type: string
+        note:
+          type: string
+        owner:
+          type: string
+        rule_id:
+          type: integer
+      type: object
     handlers.alertChannelDTO:
       properties:
         config:
@@ -15979,6 +16367,31 @@ components:
         updated_at:
           type: string
         vuln_min_severity:
+          type: string
+      type: object
+    handlers.alertSilenceDTO:
+      properties:
+        active:
+          type: boolean
+        created_at:
+          type: string
+        ends_at:
+          type: string
+        entity:
+          type: string
+        environment_id:
+          type: integer
+        id:
+          type: integer
+        node_uuid:
+          type: string
+        owner:
+          type: string
+        reason:
+          type: string
+        rule_id:
+          type: integer
+        starts_at:
           type: string
       type: object
     handlers.healthStatusResponse:
@@ -17245,6 +17658,21 @@ components:
         uuid:
           type: string
       type: object
+    types.AlertAcknowledgementCreateRequest:
+      properties:
+        entity:
+          type: string
+        environment_id:
+          type: integer
+        expires_at:
+          type: string
+        node_uuid:
+          type: string
+        note:
+          type: string
+        rule_id:
+          type: integer
+      type: object
     types.AlertChannelCreateRequest:
       properties:
         config:
@@ -17337,6 +17765,25 @@ components:
           description: |-
             VulnMinSeverity is the threshold of a "vuln_finding" rule: kev,
             critical, high, medium, low or any.
+          type: string
+      type: object
+    types.AlertSilenceCreateRequest:
+      properties:
+        ends_at:
+          type: string
+        entity:
+          type: string
+        environment_id:
+          type: integer
+        node_uuid:
+          type: string
+        owner:
+          type: string
+        reason:
+          type: string
+        rule_id:
+          type: integer
+        starts_at:
           type: string
       type: object
     types.ApiActionsRequest:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/jmpsec/osctrl/pkg/tracing"
 	"github.com/rs/zerolog/log"
@@ -37,6 +38,9 @@ type WorkerMetrics struct {
 	Dispatched atomic.Uint64
 	// Collapsed counts hits suppressed by the cooldown gate.
 	Collapsed atomic.Uint64
+	// Acknowledged and Silenced count hits muted by each workflow.
+	Acknowledged atomic.Uint64
+	Silenced     atomic.Uint64
 	// Failed counts sink errors.
 	Failed atomic.Uint64
 }
@@ -58,6 +62,8 @@ type WorkerSnapshot struct {
 	Matched       uint64
 	Dispatched    uint64
 	Collapsed     uint64
+	Acknowledged  uint64
+	Silenced      uint64
 	Dropped       uint64
 	Failed        uint64
 }
@@ -73,6 +79,8 @@ func (w *Worker) MetricsSnapshot() WorkerSnapshot {
 		Matched:       w.metrics.Matched.Load(),
 		Dispatched:    w.metrics.Dispatched.Load(),
 		Collapsed:     w.metrics.Collapsed.Load(),
+		Acknowledged:  w.metrics.Acknowledged.Load(),
+		Silenced:      w.metrics.Silenced.Load(),
 		Dropped:       w.metrics.Dropped.Load(),
 		Failed:        w.metrics.Failed.Load(),
 	}
@@ -83,6 +91,12 @@ func (w *Worker) MetricsSnapshot() WorkerSnapshot {
 type claimGate interface {
 	Claim(ctx context.Context, h Hit) (bool, error)
 	Release(ctx context.Context, h Hit)
+}
+
+// suppressionAuditGate rate-limits suppressed-hit history rows so a silenced
+// flood does not turn into a history flood. *State implements it.
+type suppressionAuditGate interface {
+	ClaimSuppressionAudit(ctx context.Context, h Hit, suppressionID uint) (bool, error)
 }
 
 // Worker is the dispatch pipeline behind the matcher.
@@ -103,6 +117,8 @@ type Worker struct {
 	// syncFlush, when true, dispatches synchronously in Enqueue (test
 	// mode) so integration tests can assert outcomes without sleeps.
 	syncFlush bool
+	// now is overridable in tests for silence/acknowledgement expiry.
+	now func() time.Time
 }
 
 // Worker defaults tuned for the ingest goroutine's non-blocking
@@ -133,6 +149,7 @@ func NewWorker(store *Store, state claimGate, manager *Manager, sink DispatchSin
 		workers:         workers,
 		stop:            make(chan struct{}),
 		sinkSelfRecords: sink != nil && isSelfRecordingSink(sink),
+		now:             time.Now,
 	}
 	for i := 0; i < workers; i++ {
 		w.wg.Add(1)
@@ -158,6 +175,7 @@ func NewSyncWorker(store *Store, state claimGate, manager *Manager, sink Dispatc
 		queue:     make(chan Hit, 16),
 		workers:   0,
 		syncFlush: true,
+		now:       time.Now,
 	}
 	return w
 }
@@ -240,6 +258,29 @@ func (w *Worker) dispatch(ctx context.Context, h Hit) bool {
 	ctx, span := tracing.StartSpan(ctx, "alerts.dispatch")
 	defer span.End()
 
+	// Acknowledgement / silence gate. It runs before the cooldown claim so a
+	// muted hit never consumes the window that the next real alert needs.
+	if w.manager != nil {
+		now := time.Now()
+		if w.now != nil {
+			now = w.now()
+		}
+		sup, err := w.manager.ActiveSuppression(h, now)
+		if err != nil {
+			// Fail open: a suppression lookup outage must not block alerting.
+			log.Warn().Err(err).Msg("alert suppression lookup failed — dispatching anyway")
+		} else if sup != nil {
+			switch sup.Kind {
+			case HistoryOutcomeAcknowledged:
+				w.metrics.Acknowledged.Add(1)
+			case HistoryOutcomeSilenced:
+				w.metrics.Silenced.Add(1)
+			}
+			w.recordSuppressed(ctx, h, sup)
+			return true
+		}
+	}
+
 	// Cooldown gate. A nil state (no Redis configured) fails open.
 	if w.state != nil {
 		ok, err := w.state.Claim(ctx, h)
@@ -285,4 +326,38 @@ func (w *Worker) dispatch(ctx context.Context, h Hit) bool {
 		}
 	}
 	return true
+}
+
+// recordSuppressed writes an auditable history row for a muted hit. It is
+// rate-limited to one row per suppression + rule + entity per cooldown window
+// so a silenced flood does not become a history flood; the suppression rows
+// themselves remain the durable audit trail.
+func (w *Worker) recordSuppressed(ctx context.Context, h Hit, sup *Suppression) {
+	if w.manager == nil || sup == nil {
+		return
+	}
+	if gate, ok := w.state.(suppressionAuditGate); ok {
+		ok, err := gate.ClaimSuppressionAudit(ctx, h, sup.ID)
+		if err != nil {
+			log.Warn().Err(err).Msg("alert suppression audit claim failed — recording anyway")
+		} else if !ok {
+			return
+		}
+	}
+	detail := h.Detail
+	if h.HistoryDetail != "" {
+		detail = h.HistoryDetail
+	}
+	if err := w.manager.RecordHistory(AlertHistory{
+		RuleID:       h.RuleID,
+		RuleName:     h.RuleName,
+		Environment:  h.Environment,
+		NodeUUID:     h.NodeUUID,
+		Entity:       h.Entity,
+		Detail:       detail,
+		Outcome:      sup.Kind,
+		SuppressedBy: sup.Owner,
+	}); err != nil {
+		log.Err(err).Msg("recording suppressed alert history failed")
+	}
 }

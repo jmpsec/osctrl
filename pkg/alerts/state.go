@@ -80,3 +80,17 @@ func (s *State) Claim(ctx context.Context, h Hit) (bool, error) {
 func (s *State) Release(ctx context.Context, h Hit) {
 	_ = s.client.Del(ctx, claimKey(h)).Err()
 }
+
+// ClaimSuppressionAudit rate-limits the history row written for a muted hit.
+// The key is per suppression + rule + entity (not per detail), so a flood of
+// different matches still produces at most one audit row per window.
+func (s *State) ClaimSuppressionAudit(ctx context.Context, h Hit, suppressionID uint) (bool, error) {
+	window := cooldownWindow(h.CooldownMinutes)
+	key := fmt.Sprintf("%ssuppressed:%d:%d:%s", keyPrefix, suppressionID, h.RuleID, h.Entity)
+	ok, err := s.client.SetNX(ctx, key, s.now().Unix(), window).Result()
+	if err != nil {
+		// Fail open: the caller records the row.
+		return true, err
+	}
+	return ok, nil
+}

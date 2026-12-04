@@ -141,10 +141,14 @@ it('invalidates alert caches from a top-level alerts stream', async () => {
   act(() => receive?.({ event: 'stream.ready', data: { environment_uuid: 'all' } }));
   expect(screen.getByTestId('alerts-live')).toHaveTextContent('live');
   expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey)).toEqual([
-    ['alert-rules'], ['alert-channels'], ['alert-history'],
+    ['alert-rules'], ['alert-channels'], ['alert-history'], ['alert-silences'], ['alert-acknowledgements'],
   ]);
   act(() => receive?.({ event: 'resource.changed', data: { schema_version: 1, environment_uuid: 'all', topic: 'alerts', change: 'history' } }));
   expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey).at(-1)).toEqual(['alert-history']);
+  act(() => receive?.({ event: 'resource.changed', data: { schema_version: 1, environment_uuid: 'all', topic: 'alerts', change: 'suppressions' } }));
+  expect(invalidate.mock.calls.map(([filters]) => filters?.queryKey).slice(-2)).toEqual([
+    ['alert-silences'], ['alert-acknowledgements'],
+  ]);
   client.clear();
 });
 

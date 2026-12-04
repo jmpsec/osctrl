@@ -29,7 +29,7 @@ func setupAlertsHandler(t *testing.T) *HandlersApi {
 	t.Helper()
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
-	require.NoError(t, db.AutoMigrate(&alerts.AlertRule{}, &alerts.AlertChannel{}, &alerts.AlertHistory{}))
+	require.NoError(t, alerts.Migrate(db))
 	userManager := users.CreateUserManager(db)
 	require.NoError(t, userManager.Create(users.AdminUser{Username: "alice", Admin: true}))
 	require.NoError(t, userManager.Create(users.AdminUser{Username: "bob"})) // non-admin

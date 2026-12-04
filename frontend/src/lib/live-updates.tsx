@@ -6,7 +6,7 @@ import { getFeatures } from '$/api/features';
 
 type ResourceTopic = 'queries' | 'carves';
 type SessionTopic = 'console' | 'file_explorer';
-type AlertChangeKind = 'rules' | 'channels' | 'history';
+type AlertChangeKind = 'rules' | 'channels' | 'history' | 'suppressions';
 type Register = (topic: ResourceTopic) => () => void;
 type LiveStatus = {
   register: Register;
@@ -243,7 +243,8 @@ export function useAlertUpdates(env: string | undefined) {
       const keys = change === 'rules' ? ['alert-rules']
         : change === 'channels' ? ['alert-channels']
           : change === 'history' ? ['alert-history']
-            : ['alert-rules', 'alert-channels', 'alert-history'];
+            : change === 'suppressions' ? ['alert-silences', 'alert-acknowledgements']
+              : ['alert-rules', 'alert-channels', 'alert-history', 'alert-silences', 'alert-acknowledgements'];
       for (const key of keys) void client.invalidateQueries({ queryKey: [key] });
     };
     const receive = ({ event, data }: StreamEvent) => {
@@ -260,7 +261,7 @@ export function useAlertUpdates(env: string | undefined) {
         invalidate();
       } else if (event === 'resource.changed' && value.schema_version === 1 &&
         environmentUUID && value.environment_uuid === environmentUUID && value.topic === 'alerts') {
-        const change = value.change === 'rules' || value.change === 'channels' || value.change === 'history' ? value.change : undefined;
+        const change = value.change === 'rules' || value.change === 'channels' || value.change === 'history' || value.change === 'suppressions' ? value.change : undefined;
         invalidate(change);
       }
     };

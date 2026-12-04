@@ -1112,6 +1112,32 @@ type AlertChannelTestRequest struct {
 	Config json.RawMessage `json:"config" swaggertype:"object"`
 }
 
+// AlertSilenceCreateRequest is the body for POST /api/v1/alerts/silences.
+// EndsAt is required and must be in the future; StartsAt defaults to now.
+// EnvironmentID=0 and RuleID=0 widen the window to every environment/rule.
+type AlertSilenceCreateRequest struct {
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Owner         string `json:"owner,omitempty"`
+	Reason        string `json:"reason"`
+	StartsAt      string `json:"starts_at,omitempty"`
+	EndsAt        string `json:"ends_at"`
+}
+
+// AlertAcknowledgementCreateRequest is the body for
+// POST /api/v1/alerts/acknowledgements. RuleID is required and ExpiresAt must
+// be in the future. The owner is always the authenticated user.
+type AlertAcknowledgementCreateRequest struct {
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Note          string `json:"note,omitempty"`
+	ExpiresAt     string `json:"expires_at"`
+}
+
 // AlertFieldSpec is one field in an alert channel type's config schema.
 type AlertFieldSpec struct {
 	Name        string `json:"name"`

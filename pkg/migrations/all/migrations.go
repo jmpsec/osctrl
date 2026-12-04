@@ -88,6 +88,11 @@ func register(cfg *config.ServiceParameters) {
 	allFeatures := cfg == nil
 	if allFeatures || cfg.Service.AlertsEnabled {
 		addModels(2300, "alerts", &alerts.AlertRule{}, &alerts.AlertChannel{}, &alerts.AlertHistory{})
+		// Acknowledgements, silences, and maintenance windows. This also
+		// re-runs AutoMigrate on AlertHistory to add its outcome columns
+		// without editing the already-applied 2300 migration.
+		addModels(2750, "alert_suppressions",
+			&alerts.AlertHistory{}, &alerts.AlertSilence{}, &alerts.AlertAcknowledgement{})
 	}
 	if allFeatures || cfg.Service.PostureEnabled {
 		addRaw(2400, "posture", "posture-v1", posture.Migrate)
