@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useCallback, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useCallback, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import { usePageTitle } from '$/lib/usePageTitle';
@@ -303,6 +303,10 @@ export function AlertsPage() {
     onError: onSuppressMutationError,
   });
 
+  // Stop the reload poll when the page unmounts.
+  const reloadPollRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  useEffect(() => () => clearInterval(reloadPollRef.current), []);
+
   const applyMutation = useMutation({
     mutationFn: () => applyAlerts(),
     onSuccess: (resp) => {
@@ -316,6 +320,7 @@ export function AlertsPage() {
       }
       setReloadCommandID(resp.command.command_id);
       setReloading(true);
+      clearInterval(reloadPollRef.current);
       const poll = setInterval(() => {
         getServiceCommand(resp.command!.command_id)
           .then((cmd) => {
@@ -333,6 +338,7 @@ export function AlertsPage() {
             setReloading(false);
           });
       }, 1500);
+      reloadPollRef.current = poll;
     },
     onError: (e: unknown) => {
       setApplyErr(e instanceof Error ? e.message : String(e));
