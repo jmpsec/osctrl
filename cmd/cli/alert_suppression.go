@@ -214,10 +214,11 @@ func alertSilenceCreate(ctx context.Context, cmd *cli.Command) error {
 		alertAudit(fmt.Sprintf("created alert silence %d (env %d, rule %d)", row.ID, row.EnvironmentID, row.RuleID))
 		fmt.Printf("✅ Created alert silence %d — it applies at once on every osctrl-tls replica\n", row.ID)
 	} else if apiFlag {
-		if err := osctrlAPI.CreateAlertSilence(silence); err != nil {
+		row, err := osctrlAPI.CreateAlertSilence(silence)
+		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
-		fmt.Println("✅ Created alert silence — it applies at once on every osctrl-tls replica")
+		fmt.Printf("✅ Created alert silence %d — it applies at once on every osctrl-tls replica\n", row.ID)
 	}
 	return nil
 }
@@ -313,12 +314,13 @@ func alertAcknowledgementCreate(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("%w", err)
 		}
 		alertAudit(fmt.Sprintf("acknowledged alert rule %d (env %d, ack %d)", row.RuleID, row.EnvironmentID, row.ID))
-		fmt.Printf("✅ Acknowledged alert rule %d — repeat alerts are muted until %s\n", row.RuleID, row.ExpiresAt.Format(time.RFC3339))
+		fmt.Printf("✅ Acknowledged alert rule %d (ack %d) — repeat alerts are muted until %s\n", row.RuleID, row.ID, row.ExpiresAt.Format(time.RFC3339))
 	} else if apiFlag {
-		if err := osctrlAPI.CreateAlertAcknowledgement(ack); err != nil {
+		row, err := osctrlAPI.CreateAlertAcknowledgement(ack)
+		if err != nil {
 			return fmt.Errorf("%w", err)
 		}
-		fmt.Printf("✅ Acknowledged alert rule %d — repeat alerts are muted until %s\n", ruleID, expiresAt.Format(time.RFC3339))
+		fmt.Printf("✅ Acknowledged alert rule %d (ack %d) — repeat alerts are muted until %s\n", row.RuleID, row.ID, row.ExpiresAt)
 	}
 	return nil
 }

@@ -82,7 +82,8 @@ func toolNames(t *testing.T, s *sdk.ClientSession) map[string]bool {
 }
 
 var writeTools = []string{"run_query", "expire_query", "complete_query", "tag_node", "create_santa_rule", "delete_santa_rule",
-	"set_santa_mode_override", "delete_santa_mode_override"}
+	"set_santa_mode_override", "delete_santa_mode_override",
+	"create_alert_silence", "delete_alert_silence", "acknowledge_alert", "delete_alert_acknowledgement"}
 
 // The whole safety model is that writes are opt-in by construction. If this
 // ever fails, a read-only deployment is handing an agent the fleet.
