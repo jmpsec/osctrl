@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/carves"
@@ -373,30 +372,14 @@ func runCarve(ctx context.Context, cmd *cli.Command) error {
 		fmt.Println("❌ environment is required")
 		os.Exit(1)
 	}
-	uuidStr := cmd.String("uuid")
-	if uuidStr == "" {
+	uuidList := csvSplit(cmd.String("uuid"))
+	if len(uuidList) == 0 {
 		fmt.Println("❌ UUID is required")
 		os.Exit(1)
 	}
-	uuidList := []string{uuidStr}
-	if strings.Contains(uuidStr, ",") {
-		uuidList = strings.Split(uuidStr, ",")
-	}
-	platformStr := cmd.String("platform")
-	platformList := []string{platformStr}
-	if strings.Contains(platformStr, ",") {
-		platformList = strings.Split(platformStr, ",")
-	}
-	hostStr := cmd.String("host")
-	hostList := []string{hostStr}
-	if strings.Contains(hostStr, ",") {
-		hostList = strings.Split(hostStr, ",")
-	}
-	tagStr := cmd.String("tag")
-	tagList := []string{tagStr}
-	if strings.Contains(tagStr, ",") {
-		tagList = strings.Split(tagStr, ",")
-	}
+	platformList := csvSplit(cmd.String("platform"))
+	hostList := csvSplit(cmd.String("host"))
+	tagList := csvSplit(cmd.String("tag"))
 	expHours := cmd.Int("expiration")
 	hidden := cmd.Bool("hidden")
 	cName := carves.GenCarveName()
