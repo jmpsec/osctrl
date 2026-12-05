@@ -236,10 +236,12 @@ func (api *OsctrlAPI) GetAlertSilences(envID *uint) ([]AlertSilenceJSON, error) 
 	return silences, nil
 }
 
-// CreateAlertSilence creates a silence or maintenance window. A zero
-// StartsAt starts it now; the server defaults a blank Owner to the
-// authenticated user.
-func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) error {
+// CreateAlertSilence creates a silence or maintenance window and returns the
+// stored row, as the API replies to a successful creation. A zero StartsAt
+// starts it now; the server defaults a blank Owner to the authenticated
+// user.
+func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) (AlertSilenceJSON, error) {
+	var created AlertSilenceJSON
 	body := struct {
 		EnvironmentID uint   `json:"environment_id"`
 		RuleID        uint   `json:"rule_id"`
@@ -259,14 +261,17 @@ func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) error {
 	}
 	jsonMessage, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("error marshaling data - %w", err)
+		return created, fmt.Errorf("error marshaling data - %w", err)
 	}
 	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "silences"))
 	raw, err := api.PostGeneric(reqURL, bytes.NewReader(jsonMessage))
 	if err != nil {
-		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+		return created, fmt.Errorf("error api request - %w - %s", err, string(raw))
 	}
-	return nil
+	if err := json.Unmarshal(raw, &created); err != nil {
+		return created, fmt.Errorf("can not parse body - %w", err)
+	}
+	return created, nil
 }
 
 // DeleteAlertSilence revokes a silence by ID. The API soft-deletes it.
@@ -297,9 +302,10 @@ func (api *OsctrlAPI) GetAlertAcknowledgements(envID *uint) ([]AlertAcknowledgem
 	return acks, nil
 }
 
-// CreateAlertAcknowledgement acknowledges one rule. The server records the
-// authenticated user as the owner.
-func (api *OsctrlAPI) CreateAlertAcknowledgement(a alerts.AlertAcknowledgement) error {
+// CreateAlertAcknowledgement acknowledges one rule and returns the stored
+// row. The server records the authenticated user as the owner.
+func (api *OsctrlAPI) CreateAlertAcknowledgement(a alerts.AlertAcknowledgement) (AlertAcknowledgementJSON, error) {
+	var created AlertAcknowledgementJSON
 	body := struct {
 		EnvironmentID uint   `json:"environment_id"`
 		RuleID        uint   `json:"rule_id"`
@@ -314,14 +320,17 @@ func (api *OsctrlAPI) CreateAlertAcknowledgement(a alerts.AlertAcknowledgement) 
 	}
 	jsonMessage, err := json.Marshal(body)
 	if err != nil {
-		return fmt.Errorf("error marshaling data - %w", err)
+		return created, fmt.Errorf("error marshaling data - %w", err)
 	}
 	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "acknowledgements"))
 	raw, err := api.PostGeneric(reqURL, bytes.NewReader(jsonMessage))
 	if err != nil {
-		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+		return created, fmt.Errorf("error api request - %w - %s", err, string(raw))
 	}
-	return nil
+	if err := json.Unmarshal(raw, &created); err != nil {
+		return created, fmt.Errorf("can not parse body - %w", err)
+	}
+	return created, nil
 }
 
 // DeleteAlertAcknowledgement clears an acknowledgement by ID. The API

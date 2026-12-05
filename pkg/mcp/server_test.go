@@ -199,6 +199,7 @@ func TestAllToolsRegistered(t *testing.T) {
 		"list_queries", "list_saved_queries", "get_query_results",
 		"list_santa_rules", "list_santa_machines", "list_santa_events", "get_santa_node_rules",
 		"get_santa_config", "list_santa_mode_overrides", "get_santa_report", "list_santa_file_access_events", "get_santa_binary",
+		"list_alert_rules", "list_alert_silences", "list_alert_acknowledgements",
 	}
 	for _, w := range want {
 		if !got[w] {

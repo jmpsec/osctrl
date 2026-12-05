@@ -128,6 +128,8 @@ func (r *responseRecorder) result(req *http.Request) *http.Response {
 // from the REST endpoint.
 //
 // santaEnabled registers the Santa tools; without it they are left out.
+// alertsEnabled likewise: when alerting is off the alert routes are not
+// registered at all, so every alert tool call would be a 404.
 //
 // The returned handler must still be mounted behind handlerAuthCheck: that
 // rejects unauthenticated callers up front, so a bad token fails once at the
@@ -142,7 +144,7 @@ func (r *responseRecorder) result(req *http.Request) *http.Response {
 // just another authenticated HTTP client — indistinguishable from
 // osctrl-cli — and its calls are audited the same way any REST client's
 // would be, with no special tagging.
-func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabled bool, auditLog mcpAuditLog) http.Handler {
+func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabled, alertsEnabled bool, auditLog mcpAuditLog) http.Handler {
 	getServer := func(r *http.Request) *sdk.Server {
 		// Captured once per session (getServer runs at session creation, not
 		// per tool call — see mcp.NewStreamableHTTPHandler), same lifetime
@@ -172,6 +174,9 @@ func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabl
 		}
 		if !santaEnabled {
 			opts = append(opts, osctrlmcp.WithoutSanta())
+		}
+		if !alertsEnabled {
+			opts = append(opts, osctrlmcp.WithoutAlerts())
 		}
 		srv := osctrlmcp.NewServer(client, version, opts...)
 		srv.AddReceivingMiddleware(auditToolCalls(auditLog, username, ip))

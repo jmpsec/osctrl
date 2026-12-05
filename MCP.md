@@ -3,8 +3,9 @@
 osctrl exposes its read surface over the [Model Context
 Protocol](https://modelcontextprotocol.io), so an MCP client — Claude Code,
 Claude Desktop, or any other — can inspect a fleet: environments, enrolled
-nodes, the osquery schema, distributed query results, and Santa rules,
-machines, events, configuration, mode overrides and reports.
+nodes, the osquery schema, distributed query results, Santa rules,
+machines, events, configuration, mode overrides and reports, and alert rules
+with the silences and acknowledgements that mute them.
 
 There are two ways to run it, serving the same tools:
 
@@ -166,12 +167,23 @@ Always available. Nothing here mutates anything.
 | `get_santa_report` | Ready for lockdown, top blocked binaries and team IDs, and coverage gaps over the last `days` (1 to 30, default 14). |
 | `list_santa_file_access_events` | Violations of MDM-deployed file access rules, newest first, optionally for one machine. Paged like `list_santa_events`. |
 | `get_santa_binary` | What osctrl knows about one file by SHA-256: identity, counts, rules naming it, and its cached risk verdict. It never runs a risk check, so no hash is sent to VirusTotal or a webhook. |
+| `list_alert_rules` | The alert rules: what osctrl watches and notifies on, with the rule id the suppression tools scope by. Patterns are left out. Capped by `limit` (default 100, maximum 500). |
+| `list_alert_silences` | The alert silences and maintenance windows: what is muted, by whom and until when, with status `active`, `scheduled` or `expired`. Live rows first; optionally only one environment. Same cap. |
+| `list_alert_acknowledgements` | The acknowledgements: who owns which rule's alerts, narrowed by node or entity, until when. Live rows first, same cap. |
 
 The Santa tools need admin permission on the environment, like the Santa
 page. They are listed only where Santa is enabled (`--santa-enabled`): the
 hosted endpoint follows the flag, and the binary reads `GET /api/v1/features`
 at startup. If the binary cannot read it, it keeps the tools, and each call
 returns the API's own answer.
+
+The alert tools need the alert-admin role, or the read-only admin role for
+the three reads, like the Alerts page — not a per-environment permission.
+They are listed only where alerting is enabled (`--alerts-enabled`), by the
+same rule as the Santa tools. Alert channels are not exposed at all: their
+configurations hold webhook URLs and API keys. Neither is alert history,
+whose detail is log text from endpoints. An agent that needs to know why a
+rule fires should ask the operator, not read a pattern.
 
 ### Write tools
 
@@ -190,6 +202,10 @@ agent the fleet.
 | `delete_santa_rule` | Delete one Santa rule by id. Requires admin permission. |
 | `set_santa_mode_override` | Set MONITOR or LOCKDOWN for a tag or a node, optionally as temporary MONITOR with `hours`. Requires admin permission. |
 | `delete_santa_mode_override` | Delete one override by id; a temporary MONITOR override ends now. Requires admin permission. |
+| `create_alert_silence` | Create an alert silence (maintenance window) for a named scope and a bounded time. Requires alert-admin permission. |
+| `delete_alert_silence` | Revoke a silence early by id. Requires alert-admin permission. |
+| `acknowledge_alert` | Record that one rule's alerts are being handled and mute its repeats until a bounded expiry. Requires alert-admin permission. |
+| `delete_alert_acknowledgement` | Clear an acknowledgement early by id. Requires alert-admin permission. |
 
 Four constraints `run_query` applies on top of osctrl's own permission checks:
 
@@ -224,6 +240,22 @@ narrower than the REST endpoint:
 with **Require a second admin** on, a MONITOR override is held for approval,
 and the tool tells the model it was not applied. Extending a temporary
 override is not offered.
+
+A silenced or acknowledged alert is a missed alert, so `create_alert_silence`
+and `acknowledge_alert` are narrower than the REST endpoints they call:
+
+- **A silence needs a scope, or an explicit "everything".** osctrl treats a
+  silence with no scope as every rule in every environment, so `rule_id`,
+  `environment`, `node_uuid` or `entity` is required — or `all_alerts: true`,
+  which cannot be combined with any of them.
+- **Every suppression ends within a week.** Give `duration_hours` (1 to 168)
+  or an absolute end at most 168 hours ahead. The SPA and osctrl-cli accept
+  longer windows; an operator who wants one drives those directly, so a mute
+  an agent forgot about always ages out on its own.
+- **The owner is whoever called the tool.** The server records the token's
+  user; the tools cannot attribute a suppression to someone else.
+- **Nothing is hidden.** Every suppressed hit is listed in the Alerts page's
+  history with its outcome and the owner who muted it.
 
 Santa events are written by the Macs themselves. With writes on, the server
 instructions tell the model that a blocked binary's path, name or signer is

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -24,8 +25,10 @@ type recordingAPI struct {
 	gotRemoteAddr string
 	gotUserAgent  string
 	gotPath       string
-	status        int
-	body          string
+	// gotURLs keeps every dispatched request, in order, as path?query.
+	gotURLs []string
+	status  int
+	body    string
 }
 
 func (a *recordingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -34,6 +37,7 @@ func (a *recordingAPI) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	a.gotRemoteAddr = r.RemoteAddr
 	a.gotUserAgent = r.Header.Get("User-Agent")
 	a.gotPath = r.URL.Path
+	a.gotURLs = append(a.gotURLs, r.URL.Path+"?"+r.URL.RawQuery)
 	if a.status == 0 {
 		a.status = http.StatusOK
 	}
@@ -68,9 +72,10 @@ func (a *fakeAuditLog) MCPToolCall(username, tool, args, ip string, envID uint, 
 
 // newMCPClient mounts mcpHandler over api and returns a connected MCP session.
 // creds are applied to the inbound HTTP request the way a real client would.
+// Santa and alerting are both on; the gating tests build their own server.
 func newMCPClient(t *testing.T, api http.Handler, apply func(*http.Request)) *sdk.ClientSession {
 	t.Helper()
-	srv := httptest.NewServer(mcpHandler(api, "test", false, true, &fakeAuditLog{}))
+	srv := httptest.NewServer(mcpHandler(api, "test", false, true, true, &fakeAuditLog{}))
 	t.Cleanup(srv.Close)
 
 	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "test"}, nil)
@@ -283,14 +288,16 @@ func TestHostedWriteToolsGated(t *testing.T) {
 		name        string
 		allowWrites bool
 		santa       bool
+		alerts      bool
 		want        bool
 	}{
-		{"writes off", false, true, false},
-		{"writes on", true, true, true},
-		{"santa off", true, false, true},
+		{"writes off", false, true, true, false},
+		{"writes on", true, true, true, true},
+		{"santa off", true, false, true, true},
+		{"alerts off", true, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(mcpHandler(api, "test", tc.allowWrites, tc.santa, &fakeAuditLog{}))
+			srv := httptest.NewServer(mcpHandler(api, "test", tc.allowWrites, tc.santa, tc.alerts, &fakeAuditLog{}))
 			defer srv.Close()
 
 			client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "test"}, nil)
@@ -324,6 +331,69 @@ func TestHostedWriteToolsGated(t *testing.T) {
 			if found["list_santa_events"] != tc.santa {
 				t.Errorf("read tool list_santa_events present = %v, want %v", found["list_santa_events"], tc.santa)
 			}
+			for _, name := range []string{"create_alert_silence", "delete_alert_silence", "acknowledge_alert", "delete_alert_acknowledgement"} {
+				if found[name] != (tc.want && tc.alerts) {
+					t.Errorf("%s present = %v, want %v", name, found[name], tc.want && tc.alerts)
+				}
+			}
+			if found["list_alert_silences"] != tc.alerts {
+				t.Errorf("read tool list_alert_silences present = %v, want %v", found["list_alert_silences"], tc.alerts)
+			}
 		})
+	}
+}
+
+// An alert tool call is dispatched into the API mux as the caller, with the
+// caller's credentials, and the handler's answer is what the tool returns.
+func TestHostedAlertToolRoundTripsThroughHandlers(t *testing.T) {
+	api := &recordingAPI{body: `[{"id":7,"created_at":"2030-06-01T01:00:00Z","environment_id":0,"rule_id":3,"owner":"alice","reason":"patching","starts_at":"2020-01-01T00:00:00Z","ends_at":"2099-06-01T06:00:00Z","active":true}]`}
+	session := newMCPClient(t, api, func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer alert-admin")
+	})
+
+	res, err := session.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_alert_silences"})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if res.IsError {
+		t.Fatalf("list_alert_silences failed: %+v", res.Content)
+	}
+	// No environment filter must not become env=0, which would hide every
+	// environment-scoped silence behind the global ones. (The tool also
+	// resolves environment names, so the silences request is not the last one.)
+	if api.gotAuth != "Bearer alert-admin" {
+		t.Errorf("Authorization = %q, want the caller's", api.gotAuth)
+	}
+	if !slices.Contains(api.gotURLs, "/api/v1/alerts/silences?") || slices.Contains(api.gotURLs, "/api/v1/alerts/silences?env=0") {
+		t.Errorf("dispatched %v, want /api/v1/alerts/silences with no env filter", api.gotURLs)
+	}
+	raw, err := json.Marshal(res.StructuredContent)
+	if err != nil {
+		t.Fatalf("marshal: %v", err)
+	}
+	var out struct {
+		Silences []struct {
+			ID     uint   `json:"id"`
+			Status string `json:"status"`
+		} `json:"silences"`
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(out.Silences) != 1 || out.Silences[0].ID != 7 || out.Silences[0].Status != "active" {
+		t.Fatalf("silences = %+v", out.Silences)
+	}
+
+	// What the handler decides about permissions is what the model gets.
+	api.status, api.body = http.StatusForbidden, `{"error":"no access"}`
+	res, err = session.CallTool(context.Background(), &sdk.CallToolParams{Name: "list_alert_acknowledgements"})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("a 403 from the handler surfaced as success")
+	}
+	if api.gotPath != "/api/v1/alerts/acknowledgements" {
+		t.Errorf("dispatched to %q", api.gotPath)
 	}
 }

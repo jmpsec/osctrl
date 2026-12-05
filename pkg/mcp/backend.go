@@ -28,6 +28,7 @@
 package mcp
 
 import (
+	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
@@ -71,6 +72,13 @@ type Backend interface {
 	GetSantaReport(env string, days int) (santa.Report, error)
 	GetSantaFileAccessEvents(env, machineID string, page, pageSize int) (apiclient.SantaFileAccessEvents, error)
 	GetSantaBinary(env, sha256 string) (santa.Binary, error)
+
+	// Alerts. All need the alert-admin or read-only-admin role; a
+	// deployment without alerting answers 404, since the routes are not
+	// registered. envID nil lists every environment's rows.
+	GetAlertRules(envID *uint) ([]apiclient.AlertRuleJSON, error)
+	GetAlertSilences(envID *uint) ([]apiclient.AlertSilenceJSON, error)
+	GetAlertAcknowledgements(envID *uint) ([]apiclient.AlertAcknowledgementJSON, error)
 }
 
 // Compile-time proof that the HTTP client is a valid Backend. If a method
@@ -96,6 +104,13 @@ type WriteBackend interface {
 	DeleteSantaRule(env string, id uint) error
 	SetSantaModeOverride(env string, in apiclient.SantaModeInput) (apiclient.SantaModeResult, error)
 	DeleteSantaModeOverride(env string, id uint) error
+
+	// Alert suppressions need the alert-admin role. The server records the
+	// authenticated user as owner; the tools never set one.
+	CreateAlertSilence(s alerts.AlertSilence) (apiclient.AlertSilenceJSON, error)
+	DeleteAlertSilence(id uint) error
+	CreateAlertAcknowledgement(a alerts.AlertAcknowledgement) (apiclient.AlertAcknowledgementJSON, error)
+	DeleteAlertAcknowledgement(id uint) error
 }
 
 var _ WriteBackend = (*apiclient.OsctrlAPI)(nil)
