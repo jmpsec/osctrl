@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, type ReactNode } from 'react';
+import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '$/lib/usePageTitle';
 import { useNavigate } from '@tanstack/react-router';
@@ -257,6 +257,10 @@ export function LogSinksPage() {
     },
   });
 
+  // Stop the reload poll when the page unmounts.
+  const reloadPollRef = useRef<ReturnType<typeof setInterval>>(undefined);
+  useEffect(() => () => clearInterval(reloadPollRef.current), []);
+
   const applyMutation = useMutation({
     mutationFn: () => applyLogSinks(),
     onSuccess: (resp) => {
@@ -271,6 +275,7 @@ export function LogSinksPage() {
         return;
       }
       setReloading(true);
+      clearInterval(reloadPollRef.current);
       const poll = setInterval(() => {
         getServiceCommand(resp.command!.command_id)
           .then((cmd) => {
@@ -286,6 +291,7 @@ export function LogSinksPage() {
             setReloading(false);
           });
       }, 1500);
+      reloadPollRef.current = poll;
     },
     onError: (e: unknown) => {
       setApplyErr(e instanceof Error ? e.message : String(e));

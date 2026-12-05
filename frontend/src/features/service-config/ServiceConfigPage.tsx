@@ -567,6 +567,10 @@ export function ServiceConfigPage() {
   // button stays disabled but stays quiet rather than flashing red.
   const cannotWrite = fileStatus?.file_writable === false;
 
+  // Stop status polls and their deadlines when the page unmounts.
+  const stopPollsRef = useRef<(() => void)[]>([]);
+  useEffect(() => () => stopPollsRef.current.forEach((stop) => stop()), []);
+
   // Writing the file does not touch the running service, so there is no
   // restart to wait on. osctrl-api writes inline and returns done; osctrl-tls
   // returns a queued command it consumes on its next poll, so watch the
@@ -605,6 +609,7 @@ export function ServiceConfigPage() {
         setPersisting(false);
         setApplyErr(`osctrl-${service} did not write its configuration file within 60 seconds.`);
       }, 60_000);
+      stopPollsRef.current.push(() => { clearInterval(poll); clearTimeout(timeout); });
     },
     onError: (e) => {
       if (e instanceof AuthError) {
@@ -655,6 +660,7 @@ export function ServiceConfigPage() {
           setRestarting(false);
           setApplyErr('TLS restart recovery was not confirmed within 60 seconds.');
         }, 60_000);
+        stopPollsRef.current.push(() => { clearInterval(poll); clearTimeout(timeout); });
         return;
       }
       const poll = setInterval(() => {
@@ -668,10 +674,11 @@ export function ServiceConfigPage() {
           })
           .catch(() => {});
       }, 2000);
-      setTimeout(() => {
+      const timeout = setTimeout(() => {
         clearInterval(poll);
         setRestarting(false);
       }, 60_000);
+      stopPollsRef.current.push(() => { clearInterval(poll); clearTimeout(timeout); });
     },
     onError: (e) => {
       if (e instanceof AuthError) {
