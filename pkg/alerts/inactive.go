@@ -194,6 +194,8 @@ func (w *InactiveWatcher) Sweep(ctx context.Context) {
 				Entity:          node.UUID,
 				Detail:          fmt.Sprintf("%s last seen %s", node.Hostname, humanSince(now, node.LastSeen)),
 				CooldownMinutes: r.cooldownMinutes,
+				GroupBy:         r.groupBy,
+				DigestMinutes:   r.digestMinutes,
 				Channels:        r.channels,
 			})
 			recoveredHit = append(recoveredHit, false)
@@ -224,6 +226,8 @@ func (w *InactiveWatcher) Sweep(ctx context.Context) {
 					Entity:          node.UUID,
 					Detail:          fmt.Sprintf("%s seen again at %s", node.Hostname, node.LastSeen.Format(time.RFC3339)),
 					CooldownMinutes: r.cooldownMinutes,
+					GroupBy:         r.groupBy,
+					DigestMinutes:   r.digestMinutes,
 					Channels:        r.channels,
 				})
 				recoveredHit = append(recoveredHit, true)

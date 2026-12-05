@@ -33,7 +33,17 @@ type Hit struct {
 	// for a Detail that carries something only the channel should get.
 	HistoryDetail   string
 	CooldownMinutes int
-	Channels        []uint
+	// GroupBy and DigestMinutes are copied from the rule: they decide what
+	// the cooldown key keeps apart and whether the hit is buffered into a
+	// digest instead of notified at once.
+	GroupBy       string
+	DigestMinutes int
+	// DigestCount is set on the hit the digest flusher sends: how many
+	// matching hits it summarizes. DigestSample is the first hit's detail,
+	// kept so a failed digest delivery can be requeued with its context.
+	DigestCount  int
+	DigestSample string
+	Channels     []uint
 	// Actions are buttons, for channels that have them (Slack)
 	Actions []HitAction
 }
@@ -88,6 +98,8 @@ func (rs *RuleSet) MatchResultLogs(envID uint, environment, nodeUUID string, log
 					Entity:          entityOf(uuid, entry.Name),
 					Detail:          truncateDetail(detail),
 					CooldownMinutes: r.cooldownMinutes,
+					GroupBy:         r.groupBy,
+					DigestMinutes:   r.digestMinutes,
 					Channels:        r.channels,
 				})
 			}
@@ -134,6 +146,8 @@ func (rs *RuleSet) MatchStatusLogs(envID uint, environment, nodeUUID string, log
 					Entity:          entityOf(uuid, "status"),
 					Detail:          truncateDetail(detail),
 					CooldownMinutes: r.cooldownMinutes,
+					GroupBy:         r.groupBy,
+					DigestMinutes:   r.digestMinutes,
 					Channels:        r.channels,
 				})
 			}
@@ -171,6 +185,8 @@ func (rs *RuleSet) MatchQueryResult(envID uint, environment, queryName string, r
 				Entity:          queryName,
 				Detail:          truncateDetail(detail),
 				CooldownMinutes: r.cooldownMinutes,
+				GroupBy:         r.groupBy,
+				DigestMinutes:   r.digestMinutes,
 				Channels:        r.channels,
 			})
 		}
@@ -228,6 +244,8 @@ func matchSanta(rules []compiledRule, envID uint, environment, nodeUUID string, 
 					Entity:          entityOf(nodeUUID, entity),
 					Detail:          truncateDetail(detail),
 					CooldownMinutes: r.cooldownMinutes,
+					GroupBy:         r.groupBy,
+					DigestMinutes:   r.digestMinutes,
 					Channels:        r.channels,
 				})
 			}
@@ -520,6 +538,8 @@ func CompileRule(rule AlertRule) (compiledRule, error) {
 		matchAny:        strings.TrimSpace(rule.MatchField) == "",
 		matchFieldLower: strings.ToLower(strings.TrimSpace(rule.MatchField)),
 		cooldownMinutes: rule.CooldownMinutes,
+		groupBy:         normalizeGroupBy(rule.GroupBy),
+		digestMinutes:   rule.DigestMinutes,
 		vulnMin:         normalizeVulnMin(rule.VulnMinSeverity),
 	}
 	// Node-state and vulnerability rules match no text: their pattern

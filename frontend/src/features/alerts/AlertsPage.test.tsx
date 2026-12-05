@@ -124,6 +124,8 @@ function makeRule(overrides: Partial<AlertRule> = {}): AlertRule {
     match_value: '/etc/sudoers',
     status_severity: 'any',
     cooldown_minutes: 30,
+    group_by: 'detail',
+    digest_minutes: 0,
     channel_ids: [1],
     enabled: true,
     info: '',
@@ -395,7 +397,7 @@ describe('AlertsPage', () => {
 
   it('lists rules with source, pattern and channels', async () => {
     mockListRules.mockResolvedValue([
-      makeRule(),
+      makeRule({ group_by: 'entity', digest_minutes: 45 }),
       makeRule({ id: 2, name: 'node-offline', source: 'node_inactive', match_value: '', channel_ids: [] }),
     ]);
     mockListChannels.mockResolvedValue([makeChannel()]);
@@ -404,6 +406,9 @@ describe('AlertsPage', () => {
     expect(screen.getByText('Result logs')).toBeInTheDocument();
     expect(screen.getByText('Node inactive')).toBeInTheDocument();
     expect(screen.getByText('soc-webhook')).toBeInTheDocument();
+    // The grouping dimension and digest window are visible in the row.
+    expect(screen.getByText('group: entity')).toBeInTheDocument();
+    expect(screen.getByText('· digest 45m')).toBeInTheDocument();
     // node-state rule shows an em dash instead of a pattern
     expect(screen.getAllByText('—').length).toBeGreaterThanOrEqual(2);
     // column titles above the rows
@@ -440,12 +445,15 @@ describe('AlertsPage', () => {
         node_uuid: 'U-1',
         entity: 'U-1:file_events',
         detail: '/etc/sudoers',
+        digest_count: 4,
+        digest_minutes: 30,
       },
     ]);
     renderPage();
     await user.click(await screen.findByRole('tab', { name: 'History' }));
     expect(await screen.findByText('sudoers-write')).toBeInTheDocument();
     expect(screen.getByText('soc-webhook')).toBeInTheDocument();
+    expect(screen.getByText('digest ×4')).toBeInTheDocument();
     expect(mockHistory).toHaveBeenCalled();
   });
 
@@ -468,6 +476,28 @@ describe('AlertsPage', () => {
           match_value: '/etc/sudoers',
           enabled: true,
         }),
+      );
+    });
+  });
+
+  it('sends the grouping and digest settings from the rule editor', async () => {
+    const user = userEvent.setup();
+    mockListChannels.mockResolvedValue([makeChannel()]);
+    mockCreateRule.mockResolvedValue(makeRule());
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+
+    await user.type(screen.getByLabelText('Name'), 'noisy');
+    await user.type(screen.getByLabelText('Pattern'), 'x');
+    await user.selectOptions(screen.getByLabelText('Group by'), 'rule');
+    const digest = screen.getByLabelText('Digest (minutes)');
+    await user.clear(digest);
+    await user.type(digest, '60');
+    await user.click(screen.getByRole('button', { name: 'Create rule' }));
+
+    await waitFor(() => {
+      expect(mockCreateRule).toHaveBeenCalledWith(
+        expect.objectContaining({ group_by: 'rule', digest_minutes: 60 }),
       );
     });
   });

@@ -33,6 +33,23 @@ var (
 // MaxNodeUUIDLen bounds NodeUUID to its column width.
 const MaxNodeUUIDLen = 64
 
+// validGroupBy is the closed set of GroupBy values a rule may use.
+var validGroupBy = map[string]bool{
+	GroupByDetail: true,
+	GroupByEntity: true,
+	GroupByNode:   true,
+	GroupByRule:   true,
+}
+
+// normalizeGroupBy maps the empty value to the original behavior.
+func normalizeGroupBy(s string) string {
+	s = strings.ToLower(strings.TrimSpace(s))
+	if s == "" {
+		return GroupByDetail
+	}
+	return s
+}
+
 // validSources is the closed set of Source values a rule may use.
 var validSources = map[string]bool{
 	SourceResultLog:       true,
@@ -70,6 +87,12 @@ func validateRule(rule AlertRule) error {
 	// rejected legitimate nodes outright.
 	if len(strings.TrimSpace(rule.NodeUUID)) > MaxNodeUUIDLen {
 		return fmt.Errorf("node_uuid exceeds %d characters", MaxNodeUUIDLen)
+	}
+	if !validGroupBy[normalizeGroupBy(rule.GroupBy)] {
+		return errors.New("group_by must be one of detail, entity, node or rule")
+	}
+	if rule.DigestMinutes < 0 || rule.DigestMinutes > MaxDigestMinutes {
+		return fmt.Errorf("digest_minutes must be between 0 and %d", MaxDigestMinutes)
 	}
 	if rule.Source == SourceVulnFinding {
 		// Vulnerability rules match findings, not log text: the threshold

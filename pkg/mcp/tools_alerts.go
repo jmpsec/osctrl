@@ -54,6 +54,8 @@ type alertRuleSummary struct {
 	Source          string `json:"source"`
 	Enabled         bool   `json:"enabled"`
 	CooldownMinutes int    `json:"cooldown_minutes"`
+	GroupBy         string `json:"group_by"`
+	DigestMinutes   int    `json:"digest_minutes"`
 	Info            string `json:"info,omitempty"`
 }
 
@@ -128,7 +130,8 @@ func addAlertTools(s *sdk.Server, b Backend) {
 		for _, r := range rules {
 			out.Rules = append(out.Rules, alertRuleSummary{
 				ID: r.ID, Name: r.Name, Environment: envs.name(r.EnvironmentID),
-				Source: r.Source, Enabled: r.Enabled, CooldownMinutes: r.CooldownMinutes, Info: r.Info,
+				Source: r.Source, Enabled: r.Enabled, CooldownMinutes: r.CooldownMinutes,
+				GroupBy: r.GroupBy, DigestMinutes: r.DigestMinutes, Info: r.Info,
 			})
 		}
 		out.Rules, out.Truncated = capAlertList(out.Rules, in.Limit)

@@ -42,6 +42,8 @@ function makeRule(overrides: Partial<AlertRule> = {}): AlertRule {
     match_value: '/etc/sudoers',
     status_severity: 'any',
     cooldown_minutes: 30,
+    group_by: 'detail',
+    digest_minutes: 0,
     channel_ids: [1],
     enabled: true,
     info: '',

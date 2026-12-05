@@ -694,7 +694,7 @@ function FeatureDisabledShell() {
 // Grid templates are shared between each table's header and its rows so the
 // two can never drift out of alignment.
 const RULES_GRID =
-  'grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_80px_minmax(0,1fr)_120px] items-center gap-3 px-4';
+  'grid grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.2fr)_110px_minmax(0,1fr)_120px] items-center gap-3 px-4';
 const CHANNELS_GRID =
   'grid grid-cols-[minmax(0,1.2fr)_minmax(0,0.8fr)_minmax(0,2fr)_120px] items-center gap-3 px-4';
 
@@ -792,6 +792,14 @@ function RulesTable({
                 {rule.node_uuid}
               </span>
             )}
+            {rule.group_by && rule.group_by !== 'detail' && (
+              <span
+                title={`Grouped by ${rule.group_by}`}
+                className="ml-1.5 inline-block align-middle rounded bg-[color:var(--bg-3)] border border-[color:var(--border)] px-1 py-px font-mono text-[10px] text-[color:var(--text-3)]"
+              >
+                group: {rule.group_by}
+              </span>
+            )}
           </div>
           <div className="text-xs text-[color:var(--text-2)] truncate">
             {rule.source === 'vuln_finding'
@@ -805,6 +813,11 @@ function RulesTable({
           </div>
           <div className="text-xs text-[color:var(--text-3)] tabular-nums">
             {rule.cooldown_minutes > 0 ? `${rule.cooldown_minutes}m` : 'default'}
+            {rule.digest_minutes > 0 && (
+              <span className="ml-1" title={`Digest window: ${rule.digest_minutes} minutes`}>
+                · digest {rule.digest_minutes}m
+              </span>
+            )}
           </div>
           <div className="text-xs text-[color:var(--text-2)] truncate">
             {rule.channel_ids.length > 0
@@ -997,7 +1010,17 @@ function HistoryTable({
             <div className="text-xs text-[color:var(--text-3)] tabular-nums">
               {formatRelative(entry.created_at)}
             </div>
-            <div className="text-xs text-[color:var(--text-2)] truncate">{entry.rule_name}</div>
+            <div className="text-xs text-[color:var(--text-2)] truncate">
+              {entry.rule_name}
+              {!!entry.digest_count && entry.digest_count > 0 && (
+                <span
+                  className="ml-1.5 inline-block align-middle rounded bg-[color:var(--bg-3)] border border-[color:var(--border)] px-1 py-px font-mono text-[10px] text-[color:var(--text-3)]"
+                  title={`Digest of ${entry.digest_count} matches over ${entry.digest_minutes ?? 0}m`}
+                >
+                  digest ×{entry.digest_count}
+                </span>
+              )}
+            </div>
             {muted ? (
               <div
                 className="min-w-0 text-xs text-[color:var(--text-3)] truncate"
@@ -1080,6 +1103,8 @@ function RuleEditorModal({
   // The state may hold a source the current env no longer allows; fall back to the first offered one.
   const source = sourceOptions.some((s) => s.value === rawSource) ? rawSource : sourceOptions[0].value;
   const [cooldown, setCooldown] = useState(existing?.cooldown_minutes ?? 0);
+  const [groupBy, setGroupBy] = useState(existing?.group_by || 'detail');
+  const [digestMinutes, setDigestMinutes] = useState(existing?.digest_minutes ?? 0);
   const [channelIDs, setChannelIDs] = useState<number[]>(existing?.channel_ids ?? []);
   const nodeScope = existing?.node_uuid ?? '';
   const [enabled, setEnabled] = useState(existing?.enabled ?? true);
@@ -1137,6 +1162,8 @@ function RuleEditorModal({
       status_severity: source === 'status_log' ? statusSeverity : 'any',
       vuln_min_severity: source === 'vuln_finding' ? vulnMin : undefined,
       cooldown_minutes: cooldown,
+      group_by: groupBy,
+      digest_minutes: digestMinutes,
       channel_ids: channelIDs,
       enabled,
     });
@@ -1343,6 +1370,42 @@ function RuleEditorModal({
             />
             <p className="mt-1 text-xs text-[color:var(--text-3)]">
               Suppresses repeat alerts for the same match within the window. 0 uses the default (15m).
+            </p>
+          </div>
+          <div>
+            <label htmlFor="rule-group-by" className="block text-xs font-semibold text-[color:var(--text-2)] mb-1">
+              Group by
+            </label>
+            <select
+              id="rule-group-by"
+              value={groupBy}
+              onChange={(e) => setGroupBy(e.target.value)}
+              className={inputClass}
+            >
+              <option value="detail">Match detail (default)</option>
+              <option value="entity">Entity</option>
+              <option value="node">Node</option>
+              <option value="rule">Whole rule</option>
+            </select>
+            <p className="mt-1 text-xs text-[color:var(--text-3)]">
+              Narrows the cooldown and digest keys, so a wider group collapses more hits into one notification.
+            </p>
+          </div>
+          <div>
+            <label htmlFor="rule-digest" className="block text-xs font-semibold text-[color:var(--text-2)] mb-1">
+              Digest (minutes)
+            </label>
+            <input
+              id="rule-digest"
+              type="number"
+              min={0}
+              max={1440}
+              value={digestMinutes}
+              onChange={(e) => setDigestMinutes(Number(e.target.value))}
+              className={inputClass}
+            />
+            <p className="mt-1 text-xs text-[color:var(--text-3)]">
+              Buffers matches and sends one summarized notification when the window closes; while set it replaces the cooldown. 0 notifies immediately.
             </p>
           </div>
           <fieldset className="flex items-end gap-2 pb-2">

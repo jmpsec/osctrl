@@ -33,6 +33,9 @@ func (c *workerCollector) Describe(ch chan<- *prometheus.Desc) {
 	ch <- c.desc("collapsed", "Hits suppressed by the cooldown gate.")
 	ch <- c.desc("acknowledged", "Hits muted by an operator acknowledgement.")
 	ch <- c.desc("silenced", "Hits muted by a silence or maintenance window.")
+	ch <- c.desc("digested", "Hits buffered into an alert digest window.")
+	ch <- c.desc("digests_sent", "Summarized digest notifications delivered.")
+	ch <- c.desc("digest_failed", "Digest deliveries that returned an error and were requeued.")
 	ch <- c.desc("failed", "Dispatch attempts that returned an error.")
 	ch <- c.desc("queue_depth", "Hits currently waiting in the dispatch queue.")
 }
@@ -48,6 +51,9 @@ func (c *workerCollector) Collect(ch chan<- prometheus.Metric) {
 	ch <- c.gauge("collapsed", float64(c.w.metrics.Collapsed.Load()))
 	ch <- c.gauge("acknowledged", float64(c.w.metrics.Acknowledged.Load()))
 	ch <- c.gauge("silenced", float64(c.w.metrics.Silenced.Load()))
+	ch <- c.gauge("digested", float64(c.w.metrics.Digested.Load()))
+	ch <- c.gauge("digests_sent", float64(c.w.metrics.DigestsSent.Load()))
+	ch <- c.gauge("digest_failed", float64(c.w.metrics.DigestFailed.Load()))
 	ch <- c.gauge("failed", float64(c.w.metrics.Failed.Load()))
 	ch <- c.gauge("queue_depth", float64(c.w.QueueDepth()))
 }
@@ -81,6 +87,12 @@ func (c *workerCollector) helpFor(suffix string) string {
 		return "Hits muted by an operator acknowledgement."
 	case "silenced":
 		return "Hits muted by a silence or maintenance window."
+	case "digested":
+		return "Hits buffered into an alert digest window."
+	case "digests_sent":
+		return "Summarized digest notifications delivered."
+	case "digest_failed":
+		return "Digest deliveries that returned an error and were requeued."
 	case "failed":
 		return "Dispatch attempts that returned an error."
 	case "queue_depth":

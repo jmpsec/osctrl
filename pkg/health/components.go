@@ -50,6 +50,9 @@ type AlertsWorkerStats struct {
 	Collapsed     uint64 `json:"collapsed"`
 	Acknowledged  uint64 `json:"acknowledged"`
 	Silenced      uint64 `json:"silenced"`
+	Digested      uint64 `json:"digested"`
+	DigestsSent   uint64 `json:"digests_sent"`
+	DigestFailed  uint64 `json:"digest_failed"`
 	Dropped       uint64 `json:"dropped"`
 	Failed        uint64 `json:"failed"`
 }

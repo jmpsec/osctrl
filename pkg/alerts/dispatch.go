@@ -157,14 +157,16 @@ func (d *Dispatcher) Dispatch(ctx context.Context, h Hit) error {
 		}
 		// Per-channel history row (auditable "who was notified").
 		if err := d.mgr.RecordHistory(AlertHistory{
-			RuleID:      h.RuleID,
-			RuleName:    h.RuleName,
-			ChannelID:   row.ID,
-			ChannelName: row.Name,
-			Environment: h.Environment,
-			NodeUUID:    h.NodeUUID,
-			Entity:      h.Entity,
-			Detail:      detail,
+			RuleID:        h.RuleID,
+			RuleName:      h.RuleName,
+			ChannelID:     row.ID,
+			ChannelName:   row.Name,
+			Environment:   h.Environment,
+			NodeUUID:      h.NodeUUID,
+			Entity:        h.Entity,
+			Detail:        detail,
+			DigestCount:   h.DigestCount,
+			DigestMinutes: h.DigestMinutes,
 		}); err != nil {
 			log.Err(err).Msg("recording alert history failed")
 		}

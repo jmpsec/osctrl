@@ -1174,12 +1174,12 @@ describe('NodeDetailPage', () => {
     mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, alerts: true });
     mockListAlertRules.mockResolvedValue([
       // env 5 is this page's environment (test-env); env 0 is global.
-      { id: 1, name: 'node-errors', environment_id: 5, node_uuid: 'abc12345-0000-0000-0000-000000000001', enabled: true, source: 'status_log', match_type: 'substring', match_field: '', match_value: '', status_severity: 'error', cooldown_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
-      { id: 2, name: 'env-wide', environment_id: 5, node_uuid: '', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'x', status_severity: 'any', cooldown_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
-      { id: 3, name: 'everywhere', environment_id: 0, node_uuid: '', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'y', status_severity: 'any', cooldown_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
+      { id: 1, name: 'node-errors', environment_id: 5, node_uuid: 'abc12345-0000-0000-0000-000000000001', enabled: true, source: 'status_log', match_type: 'substring', match_field: '', match_value: '', status_severity: 'error', cooldown_minutes: 0, group_by: 'detail', digest_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
+      { id: 2, name: 'env-wide', environment_id: 5, node_uuid: '', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'x', status_severity: 'any', cooldown_minutes: 0, group_by: 'detail', digest_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
+      { id: 3, name: 'everywhere', environment_id: 0, node_uuid: '', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'y', status_severity: 'any', cooldown_minutes: 0, group_by: 'detail', digest_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
       // Neither of these reaches this node.
-      { id: 4, name: 'other-node', environment_id: 5, node_uuid: 'SOMEONE-ELSE', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'z', status_severity: 'any', cooldown_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
-      { id: 5, name: 'switched-off', environment_id: 5, node_uuid: '', enabled: false, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'w', status_severity: 'any', cooldown_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
+      { id: 4, name: 'other-node', environment_id: 5, node_uuid: 'SOMEONE-ELSE', enabled: true, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'z', status_severity: 'any', cooldown_minutes: 0, group_by: 'detail', digest_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
+      { id: 5, name: 'switched-off', environment_id: 5, node_uuid: '', enabled: false, source: 'result_log', match_type: 'substring', match_field: '', match_value: 'w', status_severity: 'any', cooldown_minutes: 0, group_by: 'detail', digest_minutes: 0, channel_ids: [], created_at: '', updated_at: '', info: '' },
     ]);
 
     renderWithProviders(makeTestRouter());

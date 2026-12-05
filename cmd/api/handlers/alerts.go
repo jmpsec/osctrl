@@ -41,6 +41,8 @@ type alertRuleDTO struct {
 	StatusSeverity  string `json:"status_severity"`
 	VulnMinSeverity string `json:"vuln_min_severity"`
 	CooldownMinutes int    `json:"cooldown_minutes"`
+	GroupBy         string `json:"group_by"`
+	DigestMinutes   int    `json:"digest_minutes"`
 	ChannelIDs      []uint `json:"channel_ids"`
 	Enabled         bool   `json:"enabled"`
 	Info            string `json:"info"`
@@ -62,6 +64,8 @@ func toAlertRuleDTO(r alerts.AlertRule) alertRuleDTO {
 		StatusSeverity:  r.StatusSeverity,
 		VulnMinSeverity: r.VulnMinSeverity,
 		CooldownMinutes: r.CooldownMinutes,
+		GroupBy:         r.GroupBy,
+		DigestMinutes:   r.DigestMinutes,
 		ChannelIDs:      ids,
 		Enabled:         r.Enabled,
 		Info:            r.Info,
@@ -352,6 +356,8 @@ func (h *HandlersApi) AlertRulesCreateHandler(w http.ResponseWriter, r *http.Req
 		StatusSeverity:  body.StatusSeverity,
 		VulnMinSeverity: body.VulnMinSeverity,
 		CooldownMinutes: body.CooldownMinutes,
+		GroupBy:         body.GroupBy,
+		DigestMinutes:   body.DigestMinutes,
 		ChannelIDs:      alerts.EncodeChannelIDs(body.ChannelIDs),
 		Enabled:         body.Enabled,
 		Info:            body.Info,
@@ -437,6 +443,8 @@ func (h *HandlersApi) AlertRulesUpdateHandler(w http.ResponseWriter, r *http.Req
 		StatusSeverity:  body.StatusSeverity,
 		VulnMinSeverity: body.VulnMinSeverity,
 		CooldownMinutes: body.CooldownMinutes,
+		GroupBy:         body.GroupBy,
+		DigestMinutes:   body.DigestMinutes,
 		ChannelIDs:      alerts.EncodeChannelIDs(body.ChannelIDs),
 		Enabled:         body.Enabled,
 		Info:            body.Info,
