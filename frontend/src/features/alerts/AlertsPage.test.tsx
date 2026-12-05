@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-router';
 import { i18n, setLanguage } from '$/i18n/i18n';
 import { AlertsPage } from './AlertsPage';
-import type { AlertRule, AlertChannel, AlertChannelTypeSpec } from '$/api/alerts';
+import type { AlertRule, AlertChannel, AlertChannelTypeSpec, AlertSilence, AlertAcknowledgement } from '$/api/alerts';
 import type { ServiceCommand } from '$/api/service-config';
 import type { UserMeResponse } from '$/api/types';
 
@@ -44,6 +44,12 @@ const mockHistory = vi.fn<(limit?: number) => Promise<unknown[]>>();
 const mockApply = vi.fn();
 const mockTestChannel = vi.fn();
 const mockGetCommand = vi.fn<(commandID: string) => Promise<ServiceCommand>>();
+const mockListSilences = vi.fn<(opts?: { env?: number }) => Promise<AlertSilence[]>>();
+const mockCreateSilence = vi.fn();
+const mockDeleteSilence = vi.fn<(id: number) => Promise<{ message: string }>>();
+const mockListAcknowledgements = vi.fn<(opts?: { env?: number }) => Promise<AlertAcknowledgement[]>>();
+const mockCreateAcknowledgement = vi.fn();
+const mockDeleteAcknowledgement = vi.fn<(id: number) => Promise<{ message: string }>>();
 
 vi.mock('$/api/alerts', () => ({
   listAlertRules: (opts?: { env?: number }) => mockListRules(opts),
@@ -58,6 +64,15 @@ vi.mock('$/api/alerts', () => ({
   listAlertHistory: (limit?: number) => mockHistory(limit),
   testAlertChannel: (...args: unknown[]) => mockTestChannel(...args),
   applyAlerts: () => mockApply(),
+  listAlertSilences: (opts?: { env?: number }) => mockListSilences(opts),
+  createAlertSilence: (...args: unknown[]) => mockCreateSilence(...args),
+  deleteAlertSilence: (id: number) => mockDeleteSilence(id),
+  listAlertAcknowledgements: (opts?: { env?: number }) => mockListAcknowledgements(opts),
+  createAlertAcknowledgement: (...args: unknown[]) => mockCreateAcknowledgement(...args),
+  deleteAlertAcknowledgement: (id: number) => mockDeleteAcknowledgement(id),
+  ALERT_OUTCOME_DISPATCHED: 'dispatched',
+  ALERT_OUTCOME_ACKNOWLEDGED: 'acknowledged',
+  ALERT_OUTCOME_SILENCED: 'silenced',
 }));
 
 const mockGetFeatures = vi.fn();
@@ -139,6 +154,40 @@ const webhookType: AlertChannelTypeSpec = {
   ],
 };
 
+/** ISO helpers for suppression fixtures: fixed offsets from "now" so the
+ * status column (active / scheduled / expired) is deterministic. */
+const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString();
+
+function makeSilence(overrides: Partial<AlertSilence> = {}): AlertSilence {
+  return {
+    id: 1,
+    created_at: new Date().toISOString(),
+    environment_id: 5,
+    rule_id: 0,
+    owner: 'alice',
+    reason: 'Disk encryption rollout',
+    starts_at: new Date(Date.now() - 3_600_000).toISOString(),
+    ends_at: inHours(2),
+    active: true,
+    ...overrides,
+  };
+}
+
+function makeAcknowledgement(overrides: Partial<AlertAcknowledgement> = {}): AlertAcknowledgement {
+  return {
+    id: 1,
+    created_at: new Date().toISOString(),
+    environment_id: 5,
+    rule_id: 1,
+    node_uuid: 'U-1',
+    owner: 'bob',
+    note: 'Investigating; INC-4711',
+    expires_at: inHours(20),
+    active: true,
+    ...overrides,
+  };
+}
+
 function renderPage() {
   const rootRoute = createRootRoute({ component: () => <Outlet /> });
   const pageRoute = createRoute({
@@ -177,6 +226,10 @@ beforeEach(() => {
   mockListRules.mockResolvedValue([]);
   mockListChannels.mockResolvedValue([]);
   mockHistory.mockResolvedValue([]);
+  mockListSilences.mockResolvedValue([]);
+  mockListAcknowledgements.mockResolvedValue([]);
+  mockDeleteSilence.mockResolvedValue({ message: 'Silence revoked' });
+  mockDeleteAcknowledgement.mockResolvedValue({ message: 'Acknowledgement cleared' });
 });
 
 describe('AlertsPage', () => {
@@ -686,5 +739,137 @@ describe('AlertsPage', () => {
     mockGetMe.mockResolvedValue(makeMe({ alert_admin: true }));
     renderPage();
     expect(await screen.findByRole('tab', { name: /history/i })).toBeInTheDocument();
+  });
+
+  it('lists silences and acknowledgements on the suppressions tab, live ones first', async () => {
+    const user = userEvent.setup();
+    mockListRules.mockResolvedValue([makeRule({ id: 1, name: 'sudoers-write', environment_id: 5 })]);
+    mockListSilences.mockResolvedValue([
+      makeSilence({ id: 1, rule_id: 1, node_uuid: 'U-1', entity: 'U-1:file_events' }),
+      makeSilence({ id: 2, environment_id: 0, owner: 'carol', reason: 'Upgrade weekend', starts_at: inHours(48), ends_at: inHours(72), active: false }),
+      makeSilence({ id: 3, owner: 'dave', reason: 'Old outage', starts_at: inHours(-10), ends_at: inHours(-5), active: false }),
+    ]);
+    mockListAcknowledgements.mockResolvedValue([makeAcknowledgement()]);
+    renderPage();
+
+    // Nothing is fetched until the tab is opened.
+    expect(mockListSilences).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('tab', { name: 'Suppressions' }));
+    expect(await screen.findByText('Disk encryption rollout')).toBeInTheDocument();
+    expect(mockListSilences).toHaveBeenCalledWith(undefined);
+    expect(mockListAcknowledgements).toHaveBeenCalledWith(undefined);
+
+    // Silences render first (live, then scheduled, then expired), then acknowledgements.
+    const rows = screen.getAllByText(/^(Active|Scheduled|Expired)$/).map((el) => el.textContent);
+    expect(rows).toEqual(['Active', 'Scheduled', 'Expired', 'Active']);
+
+    const silences = within(screen.getByRole('region', { name: 'Silences & maintenance windows' }));
+    // A rule-scoped silence names the rule; an unscoped one says so
+    // (fixtures 2 and 3 both cover every rule).
+    expect(silences.getByText('sudoers-write')).toBeInTheDocument();
+    expect(silences.getAllByText('All rules')).toHaveLength(2);
+    expect(silences.getByText('prod · U-1 · U-1:file_events')).toBeInTheDocument();
+    expect(silences.getByText('Global')).toBeInTheDocument();
+    // Only live rows can be revoked.
+    expect(silences.getAllByRole('button', { name: 'Revoke' })).toHaveLength(2);
+    const acknowledgements = within(screen.getByRole('region', { name: 'Acknowledgements' }));
+    expect(acknowledgements.getByText('sudoers-write')).toBeInTheDocument();
+    expect(acknowledgements.getByText('Investigating; INC-4711')).toBeInTheDocument();
+
+    await user.click(silences.getAllByRole('button', { name: 'Revoke' })[0]);
+    await waitFor(() => expect(mockDeleteSilence).toHaveBeenCalledWith(1));
+    await user.click(acknowledgements.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(mockDeleteAcknowledgement).toHaveBeenCalledWith(1));
+  });
+
+  it('scopes the suppressions lists to the selected environment', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'Suppressions' }));
+    await waitFor(() => expect(mockListSilences).toHaveBeenCalledWith(undefined));
+    await user.selectOptions(screen.getByLabelText('Select environment whose alerts to show'), '5');
+    await waitFor(() => {
+      expect(mockListSilences).toHaveBeenCalledWith({ env: 5 });
+      expect(mockListAcknowledgements).toHaveBeenCalledWith({ env: 5 });
+    });
+  });
+
+  it('hides suppression write controls from a read-only admin', async () => {
+    mockGetMe.mockResolvedValue(makeMe({ read_only_admin: true }));
+    mockListSilences.mockResolvedValue([makeSilence()]);
+    mockListAcknowledgements.mockResolvedValue([makeAcknowledgement()]);
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'Suppressions' }));
+    await screen.findByText('Disk encryption rollout');
+    expect(screen.queryByRole('button', { name: 'New silence' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'New acknowledgement' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Revoke' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Clear' })).not.toBeInTheDocument();
+  });
+
+  it('marks muted history rows with the outcome and the owner instead of a channel', async () => {
+    const user = userEvent.setup();
+    mockHistory.mockResolvedValue([
+      { id: 1, created_at: new Date().toISOString(), rule_id: 1, rule_name: 'sudoers-write', channel_id: 0, channel_name: '', environment: 'prod', node_uuid: 'U-1', entity: 'U-1:file_events', detail: '/etc/sudoers', outcome: 'acknowledged', suppressed_by: 'bob' },
+      { id: 2, created_at: new Date().toISOString(), rule_id: 1, rule_name: 'sudoers-write', channel_id: 0, channel_name: '', environment: 'prod', node_uuid: 'U-2', entity: 'U-2:file_events', detail: '/etc/sudoers', outcome: 'silenced', suppressed_by: 'alice' },
+    ]);
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    expect(await screen.findByText('Acknowledged')).toBeInTheDocument();
+    expect(screen.getByText('· bob')).toBeInTheDocument();
+    expect(screen.getByText('Silenced')).toBeInTheDocument();
+    expect(screen.getByText('· alice')).toBeInTheDocument();
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
+  });
+
+  it('acknowledges an alert from a history row with the row scope prefilled', async () => {
+    const user = userEvent.setup();
+    mockListRules.mockResolvedValue([makeRule({ id: 1, name: 'sudoers-write', environment_id: 5 })]);
+    mockHistory.mockResolvedValue([
+      { id: 1, created_at: new Date().toISOString(), rule_id: 1, rule_name: 'sudoers-write', channel_id: 1, channel_name: 'soc-webhook', environment: 'prod', node_uuid: 'U-1', entity: 'U-1:file_events', detail: '/etc/sudoers' },
+    ]);
+    mockCreateAcknowledgement.mockResolvedValue(makeAcknowledgement());
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    await user.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+
+    const rule = screen.getByLabelText('Rule') as HTMLSelectElement;
+    expect(rule.value).toBe('1');
+    expect((screen.getByLabelText('Environment') as HTMLSelectElement).value).toBe('5');
+    expect(screen.getByLabelText(/^Node UUID/)).toHaveValue('U-1');
+    expect(screen.getByLabelText(/^Entity/)).toHaveValue('U-1:file_events');
+    await user.type(screen.getByLabelText(/^Note/), 'On it');
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Acknowledge' }));
+
+    await waitFor(() => {
+      expect(mockCreateAcknowledgement).toHaveBeenCalledTimes(1);
+      const body = mockCreateAcknowledgement.mock.calls[0][0] as { rule_id: number; environment_id: number; node_uuid: string; entity: string; note: string; expires_at: string };
+      expect(body).toMatchObject({
+        rule_id: 1,
+        environment_id: 5,
+        node_uuid: 'U-1',
+        entity: 'U-1:file_events',
+        note: 'On it',
+      });
+      // Default expiry is 24h from now, sent as RFC3339 UTC.
+      const delta = new Date(body.expires_at).getTime() - Date.now();
+      expect(delta).toBeGreaterThan(23 * 3_600_000);
+      expect(delta).toBeLessThan(25 * 3_600_000);
+    });
+  });
+
+  it('shows the API rejection in the acknowledgement editor', async () => {
+    const user = userEvent.setup();
+    mockListRules.mockResolvedValue([makeRule({ id: 1 })]);
+    mockHistory.mockResolvedValue([
+      { id: 1, created_at: new Date().toISOString(), rule_id: 1, rule_name: 'sudoers-write', channel_id: 1, channel_name: 'soc-webhook', environment: 'prod', node_uuid: 'U-1', entity: '', detail: '/etc/sudoers' },
+    ]);
+    mockCreateAcknowledgement.mockRejectedValue(new Error('invalid alert acknowledgement: expiry must be in the future'));
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'History' }));
+    await user.click(await screen.findByRole('button', { name: 'Acknowledge' }));
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Acknowledge' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('expiry must be in the future');
   });
 });

@@ -2,10 +2,11 @@
  * Alerts API client.
  *
  * Access to the alerting subsystem: rules (what to watch), channels
- * (where notifications go), recent history (what was sent), and the
- * apply command that hot-reloads osctrl-tls. Channel configs redact
- * secret fields unless reveal=1; an update submitting the "***"
- * placeholder preserves the stored secret server-side.
+ * (where notifications go), recent history (what was sent), silences and
+ * acknowledgements (what is muted, by whom, until when), and the apply
+ * command that hot-reloads osctrl-tls. Channel configs redact secret
+ * fields unless reveal=1; an update submitting the "***" placeholder
+ * preserves the stored secret server-side.
  */
 import { apiFetch } from './client';
 import type { ServiceCommand } from './service-config';
@@ -57,6 +58,50 @@ export interface AlertHistoryEntry {
   node_uuid: string;
   entity: string;
   detail: string;
+  /** dispatched | acknowledged | silenced. Muted rows carry no channel. */
+  outcome?: string;
+  /** Owner of the acknowledgement or silence that muted the hit. */
+  suppressed_by?: string;
+}
+
+/** Outcomes a history row can carry; mirrors alerts.HistoryOutcome*. */
+export const ALERT_OUTCOME_DISPATCHED = 'dispatched';
+export const ALERT_OUTCOME_ACKNOWLEDGED = 'acknowledged';
+export const ALERT_OUTCOME_SILENCED = 'silenced';
+
+/** Wire shape matching handlers.alertSilenceDTO. */
+export interface AlertSilence {
+  id: number;
+  created_at: string;
+  /** 0 = every environment. */
+  environment_id: number;
+  /** 0 = every rule. */
+  rule_id: number;
+  /** Empty = every node. */
+  node_uuid?: string;
+  /** Empty = every entity. */
+  entity?: string;
+  owner: string;
+  reason: string;
+  starts_at: string;
+  ends_at: string;
+  /** Server-computed: starts_at <= now < ends_at. */
+  active: boolean;
+}
+
+/** Wire shape matching handlers.alertAcknowledgementDTO. */
+export interface AlertAcknowledgement {
+  id: number;
+  created_at: string;
+  environment_id: number;
+  rule_id: number;
+  node_uuid?: string;
+  entity?: string;
+  owner: string;
+  note?: string;
+  expires_at: string;
+  /** Server-computed: now < expires_at. */
+  active: boolean;
 }
 
 /** One field in a channel type's config schema. Drives the dynamic form. */
@@ -218,4 +263,78 @@ export function applyAlerts(): Promise<{
   command?: ServiceCommand;
 }> {
   return apiFetch('/api/v1/alerts/apply', { method: 'POST' });
+}
+
+// ---------------------------------------------------------------------------
+// Silences (also maintenance windows) + acknowledgements
+// ---------------------------------------------------------------------------
+
+/** Body for POST /api/v1/alerts/silences. Omit starts_at to start now;
+ * ends_at is required and must be in the future. Owner defaults to the
+ * authenticated user server-side. */
+export interface AlertSilenceRequest {
+  environment_id: number;
+  rule_id: number;
+  node_uuid?: string;
+  entity?: string;
+  reason: string;
+  starts_at?: string;
+  ends_at: string;
+}
+
+/** Body for POST /api/v1/alerts/acknowledgements. rule_id is required and
+ * expires_at must be in the future. The owner is always the authenticated user. */
+export interface AlertAcknowledgementRequest {
+  environment_id: number;
+  rule_id: number;
+  node_uuid?: string;
+  entity?: string;
+  note?: string;
+  expires_at: string;
+}
+
+/** GET /api/v1/alerts/silences?env={id}. */
+export function listAlertSilences(opts?: { env?: number }): Promise<AlertSilence[]> {
+  const params = new URLSearchParams();
+  if (opts?.env !== undefined) params.set('env', String(opts.env));
+  const qs = params.toString();
+  return apiFetch<AlertSilence[]>(`/api/v1/alerts/silences${qs ? `?${qs}` : ''}`);
+}
+
+/** POST /api/v1/alerts/silences. Returns 201 with the created row. */
+export function createAlertSilence(body: AlertSilenceRequest): Promise<AlertSilence> {
+  return apiFetch<AlertSilence>('/api/v1/alerts/silences', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** DELETE /api/v1/alerts/silences/{id} — revoke early; the row is kept for audit. */
+export function deleteAlertSilence(id: number): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(`/api/v1/alerts/silences/${id}`, { method: 'DELETE' });
+}
+
+/** GET /api/v1/alerts/acknowledgements?env={id}. */
+export function listAlertAcknowledgements(opts?: { env?: number }): Promise<AlertAcknowledgement[]> {
+  const params = new URLSearchParams();
+  if (opts?.env !== undefined) params.set('env', String(opts.env));
+  const qs = params.toString();
+  return apiFetch<AlertAcknowledgement[]>(`/api/v1/alerts/acknowledgements${qs ? `?${qs}` : ''}`);
+}
+
+/** POST /api/v1/alerts/acknowledgements. Returns 201 with the created row. */
+export function createAlertAcknowledgement(
+  body: AlertAcknowledgementRequest,
+): Promise<AlertAcknowledgement> {
+  return apiFetch<AlertAcknowledgement>('/api/v1/alerts/acknowledgements', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** DELETE /api/v1/alerts/acknowledgements/{id} — clear early; the row is kept for audit. */
+export function deleteAlertAcknowledgement(id: number): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(`/api/v1/alerts/acknowledgements/${id}`, { method: 'DELETE' });
 }
