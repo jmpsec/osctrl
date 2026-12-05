@@ -62,6 +62,7 @@ function renderModal(ui: React.ReactNode) {
 type SilenceBody = {
   environment_id: number;
   rule_id: number;
+  tag_id?: number;
   node_uuid?: string;
   entity?: string;
   reason: string;
@@ -85,7 +86,7 @@ describe('SilenceEditorModal', () => {
     const user = userEvent.setup();
     const onSaved = vi.fn();
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={onSaved} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={onSaved} />,
     );
     // Defaults: global environment, every rule, starts now, ends in one hour.
     expect(screen.getByLabelText('Environment')).toHaveValue('0');
@@ -119,7 +120,7 @@ describe('SilenceEditorModal', () => {
   it('omits blank node and entity instead of sending empty strings', async () => {
     const user = userEvent.setup();
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={vi.fn()} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
     await user.type(screen.getByLabelText('Reason'), 'Maintenance');
     await user.selectOptions(screen.getByLabelText('Ends'), '7d');
@@ -135,7 +136,7 @@ describe('SilenceEditorModal', () => {
   it('requires a reason', async () => {
     const user = userEvent.setup();
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={vi.fn()} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
     await user.click(screen.getByRole('button', { name: 'Create silence' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('Reason is required');
@@ -145,7 +146,7 @@ describe('SilenceEditorModal', () => {
   it('sends a scheduled window with both times as RFC3339 and refuses one that ends before it starts', async () => {
     const user = userEvent.setup();
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={vi.fn()} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
     await user.type(screen.getByLabelText('Reason'), 'Backup window');
     await user.selectOptions(screen.getByLabelText('Starts'), 'scheduled');
@@ -173,7 +174,7 @@ describe('SilenceEditorModal', () => {
   it('refuses an end time in the past', async () => {
     const user = userEvent.setup();
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={vi.fn()} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
     await user.type(screen.getByLabelText('Reason'), 'Too late');
     await user.selectOptions(screen.getByLabelText('Ends'), 'custom');
@@ -187,11 +188,63 @@ describe('SilenceEditorModal', () => {
     const user = userEvent.setup();
     mockCreateSilence.mockRejectedValue(new Error('invalid alert silence: reason is required'));
     renderModal(
-      <SilenceEditorModal rules={rules} envs={envs} envName={envName} onClose={vi.fn()} onSaved={vi.fn()} />,
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
     );
     await user.type(screen.getByLabelText('Reason'), 'x');
     await user.click(screen.getByRole('button', { name: 'Create silence' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('invalid alert silence: reason is required');
+  });
+});
+
+describe('SilenceEditorModal tag scope', () => {
+  // "patching" exists in two environments; "dr-drill" in one.
+  const tagList = [
+    { id: 3, name: 'dr-drill', environment_id: 5 },
+    { id: 4, name: 'patching', environment_id: 5 },
+    { id: 5, name: 'patching', environment_id: 6 },
+  ];
+
+  it('scopes the silence by a tag picked by name', async () => {
+    const user = userEvent.setup();
+    renderModal(
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={tagList} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    const select = screen.getByLabelText(/^Tag/) as HTMLSelectElement;
+    // Every node until a tag is chosen.
+    expect(select.value).toBe('0');
+    const options = within(select);
+    expect(options.getByRole('option', { name: 'dr-drill' })).toBeInTheDocument();
+    // A name shared across environments shows which environment it is.
+    expect(options.getByRole('option', { name: 'patching — prod' })).toBeInTheDocument();
+    expect(options.getByRole('option', { name: 'patching — dev' })).toBeInTheDocument();
+
+    await user.type(screen.getByLabelText('Reason'), 'disaster recovery drill');
+    await user.selectOptions(select, '3');
+    await user.click(screen.getByRole('button', { name: 'Create silence' }));
+    await waitFor(() => expect(mockCreateSilence).toHaveBeenCalledTimes(1));
+    const body = mockCreateSilence.mock.calls[0][0] as SilenceBody;
+    expect(body.tag_id).toBe(3);
+    expect(body.reason).toBe('disaster recovery drill');
+  });
+
+  it('leaves tag_id out for the default every-node scope', async () => {
+    const user = userEvent.setup();
+    renderModal(
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={tagList} tagsUnavailable={false} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    await user.type(screen.getByLabelText('Reason'), 'no tag');
+    await user.click(screen.getByRole('button', { name: 'Create silence' }));
+    await waitFor(() => expect(mockCreateSilence).toHaveBeenCalledTimes(1));
+    expect((mockCreateSilence.mock.calls[0][0] as SilenceBody).tag_id).toBeUndefined();
+  });
+
+  it('says why no tag can be picked when the tags list is not readable', () => {
+    renderModal(
+      <SilenceEditorModal rules={rules} envs={envs} envName={envName} tags={[]} tagsUnavailable={true} onClose={vi.fn()} onSaved={vi.fn()} />,
+    );
+    const dialog = within(screen.getByRole('dialog'));
+    expect(dialog.getByText(/not readable by your account/)).toBeInTheDocument();
+    expect(within(dialog.getByLabelText(/^Tag/)).getAllByRole('option')).toHaveLength(1);
   });
 });
 

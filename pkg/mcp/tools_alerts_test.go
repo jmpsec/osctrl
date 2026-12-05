@@ -12,6 +12,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
 	"github.com/jmpsec/osctrl/pkg/environments"
+	"github.com/jmpsec/osctrl/pkg/tags"
 )
 
 // Alert tools against a fake backend. The fake methods below read and
@@ -21,6 +22,7 @@ type alertState struct {
 	rules     []apiclient.AlertRuleJSON
 	silences  []apiclient.AlertSilenceJSON
 	acks      []apiclient.AlertAcknowledgementJSON
+	tags      []tags.AdminTag
 	err       error
 	nextID    uint
 	silencesF *uint
@@ -48,12 +50,22 @@ func (f *fakeBackend) GetAlertAcknowledgements(envID *uint) ([]apiclient.AlertAc
 	return alertFake.acks, alertFake.err
 }
 
+func (f *fakeBackend) GetAllTags() ([]tags.AdminTag, error) {
+	return alertFake.tags, alertFake.err
+}
+
 func (f *fakeWrites) CreateAlertSilence(s alerts.AlertSilence) (apiclient.AlertSilenceJSON, error) {
 	alertFake.createdSilence = &s
 	alertFake.nextID++
+	tagName := ""
+	for _, tg := range alertFake.tags {
+		if tg.ID == s.TagID {
+			tagName = tg.Name
+		}
+	}
 	return apiclient.AlertSilenceJSON{
-		ID: alertFake.nextID, EnvironmentID: s.EnvironmentID, RuleID: s.RuleID, NodeUUID: s.NodeUUID,
-		Entity: s.Entity, Owner: "agent", Reason: s.Reason,
+		ID: alertFake.nextID, EnvironmentID: s.EnvironmentID, RuleID: s.RuleID, TagID: s.TagID, TagName: tagName,
+		NodeUUID: s.NodeUUID, Entity: s.Entity, Owner: "agent", Reason: s.Reason,
 		StartsAt: s.StartsAt.Format(time.RFC3339), EndsAt: s.EndsAt.Format(time.RFC3339), Active: true,
 	}, nil
 }
@@ -310,6 +322,50 @@ func TestCreateAlertSilencePassesScopeAndEnd(t *testing.T) {
 	}
 	if out.Silence.Status != suppressionScheduled {
 		t.Fatalf("a future window reported as %s", out.Silence.Status)
+	}
+}
+
+// A tag is given by name, the way an operator names it, and resolved
+// against the tags the token can see. Names are unique per environment, so
+// a name that exists in several needs the environment.
+func TestCreateAlertSilenceScopesByTag(t *testing.T) {
+	b := resetAlerts()
+	b.envs = append(b.envs, environments.TLSEnvironment{ID: 6, Name: "dev", UUID: "dev-uuid"})
+	alertFake.tags = []tags.AdminTag{
+		{ID: 1, Name: "patching", EnvironmentID: 5},
+		{ID: 2, Name: "patching", EnvironmentID: 6},
+		{ID: 3, Name: "dr-drill", EnvironmentID: 5},
+	}
+	s := connectWithWrites(t, b, &fakeWrites{})
+	for _, tc := range []struct {
+		name string
+		args map[string]any
+		want string
+	}{
+		{"unknown", map[string]any{"reason": "x", "tag": "nope", "duration_hours": 2}, "unknown tag"},
+		{"ambiguous", map[string]any{"reason": "x", "tag": "patching", "duration_hours": 2}, "exists in 2 environments; give environment"},
+	} {
+		if msg := callFails(t, s, "create_alert_silence", tc.args); !strings.Contains(msg, tc.want) {
+			t.Errorf("%s: got %q, want %q", tc.name, msg, tc.want)
+		}
+	}
+	var out alertSilenceCreatedOut
+	call(t, s, "create_alert_silence", map[string]any{"reason": "drill", "tag": "dr-drill", "duration_hours": 2}, &out)
+	if got := alertFake.createdSilence; got == nil || got.TagID != 3 {
+		t.Fatalf("sent %+v", got)
+	}
+	if out.Silence == nil || out.Silence.Tag != "dr-drill" || out.Silence.TagID != 3 {
+		t.Fatalf("out = %+v", out.Silence)
+	}
+	// The environment picks between same-named tags.
+	call(t, s, "create_alert_silence", map[string]any{"reason": "x", "tag": "patching", "environment": "dev", "duration_hours": 2}, &out)
+	if got := alertFake.createdSilence; got == nil || got.TagID != 2 || got.EnvironmentID != 6 {
+		t.Fatalf("sent %+v", got)
+	}
+	// A tag is a scope on its own: no all_alerts needed, and the two refuse
+	// to be combined.
+	if msg := callFails(t, s, "create_alert_silence", map[string]any{"reason": "x", "tag": "dr-drill", "all_alerts": true, "duration_hours": 2}); !strings.Contains(msg, "cannot be combined") {
+		t.Fatalf("tag with all_alerts: %s", msg)
 	}
 }
 

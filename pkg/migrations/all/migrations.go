@@ -93,6 +93,9 @@ func register(cfg *config.ServiceParameters) {
 		// without editing the already-applied 2300 migration.
 		addModels(2750, "alert_suppressions",
 			&alerts.AlertHistory{}, &alerts.AlertSilence{}, &alerts.AlertAcknowledgement{})
+		// Tag-scoped silences (maintenance windows). Re-runs AutoMigrate on
+		// AlertSilence to add tag_id without editing the applied 2750.
+		addModels(2760, "alert_silence_tags", &alerts.AlertSilence{})
 	}
 	if allFeatures || cfg.Service.PostureEnabled {
 		addRaw(2400, "posture", "posture-v1", posture.Migrate)

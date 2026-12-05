@@ -914,10 +914,15 @@ func (h *HandlersApi) AlertHistoryHandler(w http.ResponseWriter, r *http.Request
 
 // alertSilenceDTO is the JSON shape returned to clients.
 type alertSilenceDTO struct {
-	ID            uint   `json:"id"`
-	CreatedAt     string `json:"created_at"`
+	ID        uint   `json:"id"`
+	CreatedAt string `json:"created_at"`
+	// TagID narrows the silence to nodes carrying the tag; 0 = no narrowing.
+	// TagName is resolved at read time and empty for a deleted tag, so every
+	// client can show the scope without a lookup of its own.
 	EnvironmentID uint   `json:"environment_id"`
 	RuleID        uint   `json:"rule_id"`
+	TagID         uint   `json:"tag_id"`
+	TagName       string `json:"tag_name,omitempty"`
 	NodeUUID      string `json:"node_uuid,omitempty"`
 	Entity        string `json:"entity,omitempty"`
 	Owner         string `json:"owner"`
@@ -927,12 +932,14 @@ type alertSilenceDTO struct {
 	Active        bool   `json:"active"`
 }
 
-func toAlertSilenceDTO(s alerts.AlertSilence, now time.Time) alertSilenceDTO {
+func toAlertSilenceDTO(s alerts.AlertSilence, names map[uint]string, now time.Time) alertSilenceDTO {
 	return alertSilenceDTO{
 		ID:            s.ID,
 		CreatedAt:     s.CreatedAt.Format(time.RFC3339),
 		EnvironmentID: s.EnvironmentID,
 		RuleID:        s.RuleID,
+		TagID:         s.TagID,
+		TagName:       names[s.TagID],
 		NodeUUID:      s.NodeUUID,
 		Entity:        s.Entity,
 		Owner:         s.Owner,
@@ -1006,12 +1013,30 @@ func (h *HandlersApi) AlertSilencesListHandler(w http.ResponseWriter, r *http.Re
 		apiErrorResponse(w, "error listing alert silences", http.StatusInternalServerError, err)
 		return
 	}
+	names, err := mgr.TagNames(silenceTagIDs(rows))
+	if err != nil {
+		apiErrorResponse(w, "error resolving alert silence tags", http.StatusInternalServerError, err)
+		return
+	}
 	now := time.Now().UTC()
 	out := make([]alertSilenceDTO, 0, len(rows))
 	for _, row := range rows {
-		out = append(out, toAlertSilenceDTO(row, now))
+		out = append(out, toAlertSilenceDTO(row, names, now))
 	}
 	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, out)
+}
+
+// silenceTagIDs returns the distinct tag IDs a set of silences is scoped by.
+func silenceTagIDs(rows []alerts.AlertSilence) []uint {
+	seen := make(map[uint]bool)
+	var ids []uint
+	for _, r := range rows {
+		if r.TagID != 0 && !seen[r.TagID] {
+			seen[r.TagID] = true
+			ids = append(ids, r.TagID)
+		}
+	}
+	return ids
 }
 
 // AlertSilenceGetHandler — GET /api/v1/alerts/silences/{id}
@@ -1048,7 +1073,12 @@ func (h *HandlersApi) AlertSilenceGetHandler(w http.ResponseWriter, r *http.Requ
 		respondAlertsErr(w, err)
 		return
 	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, toAlertSilenceDTO(row, time.Now().UTC()))
+	names, err := mgr.TagNames(silenceTagIDs([]alerts.AlertSilence{row}))
+	if err != nil {
+		apiErrorResponse(w, "error resolving alert silence tags", http.StatusInternalServerError, err)
+		return
+	}
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, toAlertSilenceDTO(row, names, time.Now().UTC()))
 }
 
 // AlertSilencesCreateHandler — POST /api/v1/alerts/silences
@@ -1103,6 +1133,7 @@ func (h *HandlersApi) AlertSilencesCreateHandler(w http.ResponseWriter, r *http.
 	row, err := mgr.CreateSilence(alerts.AlertSilence{
 		EnvironmentID: body.EnvironmentID,
 		RuleID:        body.RuleID,
+		TagID:         body.TagID,
 		NodeUUID:      strings.TrimSpace(body.NodeUUID),
 		Entity:        strings.TrimSpace(body.Entity),
 		Owner:         owner,
@@ -1114,8 +1145,15 @@ func (h *HandlersApi) AlertSilencesCreateHandler(w http.ResponseWriter, r *http.
 		respondAlertsErr(w, err)
 		return
 	}
+	// The row is stored; a failed name lookup must not turn its creation
+	// into an error response, so the tag is reported by ID alone.
+	names, err := mgr.TagNames(silenceTagIDs([]alerts.AlertSilence{row}))
+	if err != nil {
+		log.Warn().Err(err).Msg("resolving alert silence tag name failed")
+		names = map[uint]string{}
+	}
 	h.AuditLog.SettingsAction(user, fmt.Sprintf("created alert silence %d (env %d, rule %d)", row.ID, row.EnvironmentID, row.RuleID), strings.Split(r.RemoteAddr, ":")[0])
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusCreated, toAlertSilenceDTO(row, time.Now().UTC()))
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusCreated, toAlertSilenceDTO(row, names, time.Now().UTC()))
 }
 
 // AlertSilencesDeleteHandler — DELETE /api/v1/alerts/silences/{id}

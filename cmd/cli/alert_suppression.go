@@ -13,6 +13,7 @@ import (
 
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/olekukonko/tablewriter"
 	"github.com/urfave/cli/v3"
 )
@@ -27,14 +28,28 @@ import (
 // cooldown claim.
 
 // alertSilenceToJSON is the API's silence DTO for a stored row.
-func alertSilenceToJSON(s alerts.AlertSilence, now time.Time) apiclient.AlertSilenceJSON {
+func alertSilenceToJSON(s alerts.AlertSilence, names map[uint]string, now time.Time) apiclient.AlertSilenceJSON {
 	return apiclient.AlertSilenceJSON{
 		ID: s.ID, CreatedAt: s.CreatedAt.Format(time.RFC3339),
-		EnvironmentID: s.EnvironmentID, RuleID: s.RuleID, NodeUUID: s.NodeUUID, Entity: s.Entity,
+		EnvironmentID: s.EnvironmentID, RuleID: s.RuleID, TagID: s.TagID, TagName: names[s.TagID],
+		NodeUUID: s.NodeUUID, Entity: s.Entity,
 		Owner: s.Owner, Reason: s.Reason,
 		StartsAt: s.StartsAt.Format(time.RFC3339), EndsAt: s.EndsAt.Format(time.RFC3339),
 		Active: !now.Before(s.StartsAt) && now.Before(s.EndsAt),
 	}
+}
+
+// alertSilenceTagIDs returns the distinct tag IDs a set of silences names.
+func alertSilenceTagIDs(rows []alerts.AlertSilence) []uint {
+	seen := make(map[uint]bool)
+	var ids []uint
+	for _, r := range rows {
+		if r.TagID != 0 && !seen[r.TagID] {
+			seen[r.TagID] = true
+			ids = append(ids, r.TagID)
+		}
+	}
+	return ids
 }
 
 // alertAcknowledgementToJSON is the API's acknowledgement DTO for a stored row.
@@ -151,9 +166,13 @@ func alertSilencesList(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return fmt.Errorf("error listing alert silences - %w", err)
 		}
+		names, err := mgr.TagNames(alertSilenceTagIDs(rows))
+		if err != nil {
+			return fmt.Errorf("error resolving alert silence tags - %w", err)
+		}
 		now := time.Now()
 		for _, row := range rows {
-			silences = append(silences, alertSilenceToJSON(row, now))
+			silences = append(silences, alertSilenceToJSON(row, names, now))
 		}
 	} else if apiFlag {
 		var err error
@@ -161,14 +180,61 @@ func alertSilencesList(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("%w", err)
 		}
 	}
-	header := []string{"ID", "Rule", "Env", "Node", "Entity", "Owner", "Reason", "Starts", "Ends", "Active"}
+	header := []string{"ID", "Rule", "Tag", "Env", "Node", "Entity", "Owner", "Reason", "Starts", "Ends", "Active"}
 	return printAlertRows(silences, header, func(s apiclient.AlertSilenceJSON) []string {
 		return []string{
-			strconv.FormatUint(uint64(s.ID), 10), alertScopeRule(s.RuleID),
+			strconv.FormatUint(uint64(s.ID), 10), alertScopeRule(s.RuleID), alertScopeTag(s.TagID, s.TagName),
 			strconv.FormatUint(uint64(s.EnvironmentID), 10), s.NodeUUID, s.Entity, s.Owner, s.Reason,
 			s.StartsAt, s.EndsAt, boolTag(s.Active),
 		}
 	}, "alert silences")
+}
+
+// alertScopeTag renders the tag column: "-" when the silence is not
+// narrowed by a tag, the name when it resolves, and the ID of a tag that
+// has since been deleted.
+func alertScopeTag(id uint, name string) string {
+	switch {
+	case id == 0:
+		return "-"
+	case name == "":
+		return fmt.Sprintf("#%d", id)
+	}
+	return name
+}
+
+// alertTagID resolves a tag name to the ID a silence is scoped by. With an
+// environment chosen, the name is looked up in that environment (tag names
+// are unique per environment); otherwise it must be unique across every
+// environment the caller can see.
+func alertTagID(name string, envID uint) (uint, error) {
+	var found []tags.AdminTag
+	if dbFlag {
+		q := db.Conn.Where("name = ?", name)
+		if envID != 0 {
+			q = q.Where("environment_id = ?", envID)
+		}
+		if err := q.Find(&found).Error; err != nil {
+			return 0, fmt.Errorf("error looking up tag %q - %w", name, err)
+		}
+	} else if apiFlag {
+		all, err := osctrlAPI.GetAllTags()
+		if err != nil {
+			return 0, fmt.Errorf("%w", err)
+		}
+		for _, t := range all {
+			if t.Name == name && (envID == 0 || t.EnvironmentID == envID) {
+				found = append(found, t)
+			}
+		}
+	}
+	switch len(found) {
+	case 0:
+		return 0, fmt.Errorf("tag %q does not exist", name)
+	case 1:
+		return found[0].ID, nil
+	}
+	return 0, fmt.Errorf("tag %q exists in %d environments; pass --environment to pick one", name, len(found))
 }
 
 func alertSilenceCreate(ctx context.Context, cmd *cli.Command) error {
@@ -187,9 +253,17 @@ func alertSilenceCreate(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 	}
+	var tagID uint
+	if tagName := strings.TrimSpace(cmd.String("tag")); tagName != "" {
+		var err error
+		if tagID, err = alertTagID(tagName, cmd.Uint("environment")); err != nil {
+			return err
+		}
+	}
 	silence := alerts.AlertSilence{
 		EnvironmentID: cmd.Uint("environment"),
 		RuleID:        cmd.Uint("rule"),
+		TagID:         tagID,
 		NodeUUID:      strings.TrimSpace(cmd.String("node-uuid")),
 		Entity:        strings.TrimSpace(cmd.String("entity")),
 		Owner:         strings.TrimSpace(cmd.String("owner")),

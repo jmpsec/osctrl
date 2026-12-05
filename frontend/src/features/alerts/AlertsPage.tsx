@@ -38,6 +38,7 @@ import {
   type AcknowledgementPreset,
 } from './AlertSuppressions';
 import { listEnvironments } from '$/api/environments';
+import { listAllTags } from '$/api/tags';
 import { getFeatures } from '$/api/features';
 import { getServiceCommand } from '$/api/service-config';
 import { AuthError } from '$/api/client';
@@ -243,6 +244,17 @@ export function AlertsPage() {
       listAlertAcknowledgements(selectedEnv === ALL_ENVS ? undefined : { env: selectedEnv }),
     enabled: !!features?.alerts && tab === 'suppressions',
     staleTime: 15_000,
+  });
+
+  // Tag names for the scope column come with the silence rows; the picker
+  // in the silence editor needs the tags list itself, which not every
+  // alert admin can read (it takes the read-only-admin role).
+  const { data: allTags, isError: tagsUnavailable } = useQuery({
+    queryKey: ['all-tags'],
+    queryFn: () => listAllTags(),
+    enabled: silenceModal,
+    staleTime: 60_000,
+    retry: false,
   });
 
   const invalidate = (keys: string[]) => {
@@ -609,6 +621,8 @@ export function AlertsPage() {
           rules={allRules ?? rules}
           envs={envs ?? []}
           envName={envName}
+          tags={allTags ?? []}
+          tagsUnavailable={tagsUnavailable}
           onClose={() => setSilenceModal(false)}
           onSaved={() => {
             setSilenceModal(false);

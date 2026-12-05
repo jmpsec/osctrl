@@ -11,6 +11,7 @@ import (
 
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
+	"github.com/jmpsec/osctrl/pkg/tags"
 )
 
 // tools_alerts.go — alert rules and the suppression workflows around them.
@@ -57,8 +58,11 @@ type alertRuleSummary struct {
 }
 
 type alertSilenceSummary struct {
-	ID          uint   `json:"id"`
-	RuleID      uint   `json:"rule_id"`
+	ID     uint `json:"id"`
+	RuleID uint `json:"rule_id"`
+	// Tag is the tag's name when it still resolves; TagID always identifies it.
+	TagID       uint   `json:"tag_id"`
+	Tag         string `json:"tag,omitempty"`
 	Environment string `json:"environment"`
 	NodeUUID    string `json:"node_uuid,omitempty"`
 	Entity      string `json:"entity,omitempty"`
@@ -202,6 +206,7 @@ type createAlertSilenceIn struct {
 	// Scope. At least one is required unless AllAlerts is set.
 	Environment string `json:"environment,omitempty" jsonschema:"environment name, from list_environments; every rule in that environment"`
 	RuleID      uint   `json:"rule_id,omitempty" jsonschema:"one rule to mute, from list_alert_rules; every rule when omitted"`
+	Tag         string `json:"tag,omitempty" jsonschema:"only alerts from nodes carrying this tag, by tag name; give environment too when the name exists in more than one environment"`
 	NodeUUID    string `json:"node_uuid,omitempty" jsonschema:"only alerts from this node UUID, from search_nodes or get_node"`
 	Entity      string `json:"entity,omitempty" jsonschema:"only alerts for this matched entity, as listed by list_alert_silences"`
 	AllAlerts   bool   `json:"all_alerts,omitempty" jsonschema:"required to be explicit when nothing else scopes the silence: it then mutes every rule in every environment"`
@@ -257,10 +262,10 @@ func addAlertWriteTools(s *sdk.Server, b Backend, w WriteBackend) {
 		// osctrl reads "no scope" as "every rule in every environment". Making
 		// the model say so explicitly keeps a fleet-wide mute from being the
 		// result of an omitted argument.
-		scoped := in.RuleID > 0 || strings.TrimSpace(in.Environment) != "" ||
+		scoped := in.RuleID > 0 || strings.TrimSpace(in.Environment) != "" || strings.TrimSpace(in.Tag) != "" ||
 			strings.TrimSpace(in.NodeUUID) != "" || strings.TrimSpace(in.Entity) != ""
 		if !scoped && !in.AllAlerts {
-			return nil, alertSilenceCreatedOut{}, fmt.Errorf("no scope given: set rule_id, environment, node_uuid, or entity — or set all_alerts to true to deliberately silence every rule in every environment")
+			return nil, alertSilenceCreatedOut{}, fmt.Errorf("no scope given: set rule_id, environment, tag, node_uuid, or entity — or set all_alerts to true to deliberately silence every rule in every environment")
 		}
 		if scoped && in.AllAlerts {
 			return nil, alertSilenceCreatedOut{}, fmt.Errorf("all_alerts cannot be combined with a scope; pick one")
@@ -280,9 +285,14 @@ func addAlertWriteTools(s *sdk.Server, b Backend, w WriteBackend) {
 		if err != nil {
 			return nil, alertSilenceCreatedOut{}, err
 		}
+		tagID, err := alertTagID(b, in.Tag, envID)
+		if err != nil {
+			return nil, alertSilenceCreatedOut{}, err
+		}
 		row, err := w.CreateAlertSilence(alerts.AlertSilence{
 			EnvironmentID: envID,
 			RuleID:        in.RuleID,
+			TagID:         tagID,
 			NodeUUID:      strings.TrimSpace(in.NodeUUID),
 			Entity:        strings.TrimSpace(in.Entity),
 			Reason:        reason,
@@ -374,6 +384,33 @@ func addAlertWriteTools(s *sdk.Server, b Backend, w WriteBackend) {
 }
 
 // ───────────────────────────── helpers ─────────────────────────────
+
+// alertTagID resolves a tag name to the ID a silence is scoped by. Tag names
+// are unique per environment, so a name that exists in several needs the
+// environment too; an empty name is no tag scope.
+func alertTagID(b Backend, name string, envID uint) (uint, error) {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return 0, nil
+	}
+	all, err := b.GetAllTags()
+	if err != nil {
+		return 0, err
+	}
+	var found []tags.AdminTag
+	for _, t := range all {
+		if t.Name == name && (envID == 0 || t.EnvironmentID == envID) {
+			found = append(found, t)
+		}
+	}
+	switch len(found) {
+	case 0:
+		return 0, fmt.Errorf("unknown tag %q; ask the operator for the tag name as it appears on the Tags page", name)
+	case 1:
+		return found[0].ID, nil
+	}
+	return 0, fmt.Errorf("tag %q exists in %d environments; give environment to pick one", name, len(found))
+}
 
 // alertEnvNames maps environment IDs to the names the tools report.
 type alertEnvNames map[uint]string
@@ -542,7 +579,7 @@ func capAlertList[T any](items []T, limit int) ([]T, bool) {
 // list and create tools report it. envs comes from alertEnvironments.
 func summarizeSilence(s apiclient.AlertSilenceJSON, now time.Time, envs alertEnvNames) *alertSilenceSummary {
 	return &alertSilenceSummary{
-		ID: s.ID, RuleID: s.RuleID, Environment: envs.name(s.EnvironmentID),
+		ID: s.ID, RuleID: s.RuleID, TagID: s.TagID, Tag: s.TagName, Environment: envs.name(s.EnvironmentID),
 		NodeUUID: s.NodeUUID, Entity: s.Entity, Owner: s.Owner, Reason: s.Reason,
 		StartsAt: s.StartsAt, EndsAt: s.EndsAt, Status: suppressionStatus(s.StartsAt, s.EndsAt, now),
 	}

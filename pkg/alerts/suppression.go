@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/events"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"gorm.io/gorm"
 )
 
@@ -37,6 +38,18 @@ var (
 
 // maxSuppressionEntityLen bounds the entity column.
 const maxSuppressionEntityLen = 256
+
+// tagScopeSQL narrows a silence to nodes carrying its tag. It joins
+// admin_tags because deleting a tag removes its row but leaves its
+// tagged_nodes rows behind: a silence naming a deleted tag must match
+// nothing rather than keep muting the nodes that carried it. osquery_nodes
+// resolves the hit's UUID to the internal ID tagged_nodes uses.
+const tagScopeSQL = "(tag_id = 0 OR EXISTS (" +
+	"SELECT 1 FROM tagged_nodes tn " +
+	"INNER JOIN admin_tags t ON t.id = tn.admin_tag_id " +
+	"INNER JOIN osquery_nodes n ON n.id = tn.node_id " +
+	"WHERE tn.admin_tag_id = alert_silences.tag_id AND tn.deleted_at IS NULL " +
+	"AND n.deleted_at IS NULL AND n.uuid = ?))"
 
 // Suppression describes why a hit was muted.
 type Suppression struct {
@@ -120,6 +133,15 @@ func (m *Manager) CreateSilence(s AlertSilence) (AlertSilence, error) {
 	if err := ValidateSilence(s, now); err != nil {
 		return AlertSilence{}, err
 	}
+	if s.TagID != 0 {
+		exists, err := m.tagExists(s.TagID)
+		if err != nil {
+			return AlertSilence{}, fmt.Errorf("create alert silence: %w", err)
+		}
+		if !exists {
+			return AlertSilence{}, fmt.Errorf("%w: tag %d does not exist", ErrInvalidSilence, s.TagID)
+		}
+	}
 	row := s
 	row.ID = 0
 	if err := m.DB.Create(&row).Error; err != nil {
@@ -127,6 +149,32 @@ func (m *Manager) CreateSilence(s AlertSilence) (AlertSilence, error) {
 	}
 	m.publishAlertChange(row.EnvironmentID, events.ChangeSuppressions)
 	return row, nil
+}
+
+// tagExists reports whether id is a tag that exists now. Deleting a tag
+// removes its row, so an unknown or deleted ID is simply absent.
+func (m *Manager) tagExists(id uint) (bool, error) {
+	var n int64
+	err := m.DB.Model(&tags.AdminTag{}).Where("id = ?", id).Count(&n).Error
+	return n > 0, err
+}
+
+// TagNames resolves tag IDs to names in one query, so a silence's tag scope
+// can be shown as a name. A deleted tag is left out: callers fall back to
+// the ID.
+func (m *Manager) TagNames(ids []uint) (map[uint]string, error) {
+	names := make(map[uint]string, len(ids))
+	if len(ids) == 0 {
+		return names, nil
+	}
+	var rows []tags.AdminTag
+	if err := m.DB.Select("id", "name").Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, t := range rows {
+		names[t.ID] = t.Name
+	}
+	return names, nil
 }
 
 // GetSilence retrieves one silence by ID.
@@ -281,6 +329,7 @@ func (m *Manager) ActiveSuppression(h Hit, now time.Time) (*Suppression, error) 
 		Where("(rule_id = 0 OR rule_id = ?)", h.RuleID).
 		Where("(node_uuid = '' OR node_uuid = ?)", h.NodeUUID).
 		Where("(entity = '' OR entity = ?)", h.Entity).
+		Where(tagScopeSQL, h.NodeUUID).
 		Order("ends_at ASC").
 		Limit(1).
 		Find(&silences).Error
