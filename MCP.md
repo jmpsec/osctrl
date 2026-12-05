@@ -246,8 +246,12 @@ and `acknowledge_alert` are narrower than the REST endpoints they call:
 
 - **A silence needs a scope, or an explicit "everything".** osctrl treats a
   silence with no scope as every rule in every environment, so `rule_id`,
-  `environment`, `node_uuid` or `entity` is required — or `all_alerts: true`,
-  which cannot be combined with any of them.
+  `environment`, `tag`, `node_uuid` or `entity` is required — or
+  `all_alerts: true`, which cannot be combined with any of them. `tag` is
+  given by name and resolved against the tags the token can list; a name
+  that exists in several environments needs `environment` too. Listing
+  tags takes the read-only-admin role, so a token holding only the
+  alert-admin role cannot scope a silence by tag through this server.
 - **Every suppression ends within a week.** Give `duration_hours` (1 to 168)
   or an absolute end at most 168 hours ahead. The SPA and osctrl-cli accept
   longer windows; an operator who wants one drives those directly, so a mute

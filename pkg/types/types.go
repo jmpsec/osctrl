@@ -1115,9 +1115,11 @@ type AlertChannelTestRequest struct {
 // AlertSilenceCreateRequest is the body for POST /api/v1/alerts/silences.
 // EndsAt is required and must be in the future; StartsAt defaults to now.
 // EnvironmentID=0 and RuleID=0 widen the window to every environment/rule.
+// TagID narrows it to nodes carrying that tag; 0 = no tag narrowing.
 type AlertSilenceCreateRequest struct {
 	EnvironmentID uint   `json:"environment_id"`
 	RuleID        uint   `json:"rule_id"`
+	TagID         uint   `json:"tag_id,omitempty"`
 	NodeUUID      string `json:"node_uuid,omitempty"`
 	Entity        string `json:"entity,omitempty"`
 	Owner         string `json:"owner,omitempty"`

@@ -17,7 +17,9 @@ import (
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/servicecommands"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/users"
 	"github.com/jmpsec/osctrl/pkg/vulns"
 	"github.com/stretchr/testify/require"
@@ -30,6 +32,9 @@ func setupAlertsHandler(t *testing.T) *HandlersApi {
 	db, err := gorm.Open(sqlite.Open("file:"+strings.NewReplacer("/", "_", " ", "_").Replace(t.Name())+"?mode=memory&cache=shared"), &gorm.Config{})
 	require.NoError(t, err)
 	require.NoError(t, alerts.Migrate(db))
+	// Silences can be scoped by tag; the handlers resolve the tag's name
+	// and check that the tag exists against the tags table.
+	require.NoError(t, schema.AutoMigrate(db, &tags.AdminTag{}))
 	userManager := users.CreateUserManager(db)
 	require.NoError(t, userManager.Create(users.AdminUser{Username: "alice", Admin: true}))
 	require.NoError(t, userManager.Create(users.AdminUser{Username: "bob"})) // non-admin

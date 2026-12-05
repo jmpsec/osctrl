@@ -185,12 +185,15 @@ func (api *OsctrlAPI) ApplyAlerts() error {
 }
 
 // AlertSilenceJSON mirrors the API DTO. Timestamps are RFC3339, as the API
-// formats them; Active is the server's "starts_at <= now < ends_at".
+// formats them; Active is the server's "starts_at <= now < ends_at". TagName
+// is resolved by the server and empty for a deleted tag.
 type AlertSilenceJSON struct {
 	ID            uint   `json:"id"`
 	CreatedAt     string `json:"created_at"`
 	EnvironmentID uint   `json:"environment_id"`
 	RuleID        uint   `json:"rule_id"`
+	TagID         uint   `json:"tag_id"`
+	TagName       string `json:"tag_name,omitempty"`
 	NodeUUID      string `json:"node_uuid,omitempty"`
 	Entity        string `json:"entity,omitempty"`
 	Owner         string `json:"owner"`
@@ -245,6 +248,7 @@ func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) (AlertSilenceJSO
 	body := struct {
 		EnvironmentID uint   `json:"environment_id"`
 		RuleID        uint   `json:"rule_id"`
+		TagID         uint   `json:"tag_id,omitempty"`
 		NodeUUID      string `json:"node_uuid,omitempty"`
 		Entity        string `json:"entity,omitempty"`
 		Owner         string `json:"owner,omitempty"`
@@ -253,7 +257,7 @@ func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) (AlertSilenceJSO
 		EndsAt        string `json:"ends_at"`
 	}{
 		EnvironmentID: s.EnvironmentID, RuleID: s.RuleID,
-		NodeUUID: s.NodeUUID, Entity: s.Entity, Owner: s.Owner, Reason: s.Reason,
+		TagID: s.TagID, NodeUUID: s.NodeUUID, Entity: s.Entity, Owner: s.Owner, Reason: s.Reason,
 		EndsAt: alertTimeJSON(s.EndsAt),
 	}
 	if !s.StartsAt.IsZero() {

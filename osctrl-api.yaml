@@ -16380,6 +16380,13 @@ components:
         entity:
           type: string
         environment_id:
+          description: >-
+            TagID narrows the silence to nodes carrying the tag; 0 = no
+            narrowing.
+
+            TagName is resolved at read time and empty for a deleted tag, so every
+
+            client can show the scope without a lookup of its own.
           type: integer
         id:
           type: integer
@@ -16392,6 +16399,10 @@ components:
         rule_id:
           type: integer
         starts_at:
+          type: string
+        tag_id:
+          type: integer
+        tag_name:
           type: string
       type: object
     handlers.healthStatusResponse:
@@ -17785,6 +17796,8 @@ components:
           type: integer
         starts_at:
           type: string
+        tag_id:
+          type: integer
       type: object
     types.ApiActionsRequest:
       properties:

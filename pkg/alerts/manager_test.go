@@ -9,6 +9,9 @@ import (
 	"time"
 
 	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/jmpsec/osctrl/pkg/schema"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -21,6 +24,13 @@ func newTestManager(t *testing.T) *Manager {
 	}
 	if err := Migrate(db); err != nil {
 		t.Fatalf("automigrate: %v", err)
+	}
+	// The tag scope of a silence joins the tag and node tables, which the
+	// alert migrations assume exist (migrations 400 and 500 always run
+	// before the alert ones). Create them so ActiveSuppression can be
+	// exercised against this database like it is in production.
+	if err := schema.AutoMigrate(db, &tags.AdminTag{}, &tags.TaggedNode{}, &nodes.OsqueryNode{}); err != nil {
+		t.Fatalf("automigrate tag scope tables: %v", err)
 	}
 	t.Cleanup(func() {
 		if sqlDB, err := db.DB(); err == nil {

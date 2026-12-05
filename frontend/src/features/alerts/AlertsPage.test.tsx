@@ -85,6 +85,11 @@ vi.mock('$/api/environments', () => ({
   listEnvironments: () => mockListEnvs(),
 }));
 
+const mockListAllTags = vi.fn();
+vi.mock('$/api/tags', () => ({
+  listAllTags: () => mockListAllTags(),
+}));
+
 vi.mock('$/api/service-config', () => ({
   getServiceCommand: (commandID: string) => mockGetCommand(commandID),
 }));
@@ -164,6 +169,7 @@ function makeSilence(overrides: Partial<AlertSilence> = {}): AlertSilence {
     created_at: new Date().toISOString(),
     environment_id: 5,
     rule_id: 0,
+    tag_id: 0,
     owner: 'alice',
     reason: 'Disk encryption rollout',
     starts_at: new Date(Date.now() - 3_600_000).toISOString(),
@@ -230,6 +236,7 @@ beforeEach(() => {
   mockListAcknowledgements.mockResolvedValue([]);
   mockDeleteSilence.mockResolvedValue({ message: 'Silence revoked' });
   mockDeleteAcknowledgement.mockResolvedValue({ message: 'Acknowledgement cleared' });
+  mockListAllTags.mockResolvedValue([]);
 });
 
 describe('AlertsPage', () => {
@@ -745,9 +752,9 @@ describe('AlertsPage', () => {
     const user = userEvent.setup();
     mockListRules.mockResolvedValue([makeRule({ id: 1, name: 'sudoers-write', environment_id: 5 })]);
     mockListSilences.mockResolvedValue([
-      makeSilence({ id: 1, rule_id: 1, node_uuid: 'U-1', entity: 'U-1:file_events' }),
+      makeSilence({ id: 1, rule_id: 1, tag_id: 9, tag_name: 'patching', node_uuid: 'U-1', entity: 'U-1:file_events' }),
       makeSilence({ id: 2, environment_id: 0, owner: 'carol', reason: 'Upgrade weekend', starts_at: inHours(48), ends_at: inHours(72), active: false }),
-      makeSilence({ id: 3, owner: 'dave', reason: 'Old outage', starts_at: inHours(-10), ends_at: inHours(-5), active: false }),
+      makeSilence({ id: 3, owner: 'dave', reason: 'Old outage', tag_id: 10, starts_at: inHours(-10), ends_at: inHours(-5), active: false }),
     ]);
     mockListAcknowledgements.mockResolvedValue([makeAcknowledgement()]);
     renderPage();
@@ -768,7 +775,9 @@ describe('AlertsPage', () => {
     // (fixtures 2 and 3 both cover every rule).
     expect(silences.getByText('sudoers-write')).toBeInTheDocument();
     expect(silences.getAllByText('All rules')).toHaveLength(2);
-    expect(silences.getByText('prod · U-1 · U-1:file_events')).toBeInTheDocument();
+    // The tag scope is shown by name; a tag deleted since is shown by ID.
+    expect(silences.getByText('prod · patching · U-1 · U-1:file_events')).toBeInTheDocument();
+    expect(silences.getByText('prod · #10')).toBeInTheDocument();
     expect(silences.getByText('Global')).toBeInTheDocument();
     // Only live rows can be revoked.
     expect(silences.getAllByRole('button', { name: 'Revoke' })).toHaveLength(2);
@@ -792,6 +801,22 @@ describe('AlertsPage', () => {
       expect(mockListSilences).toHaveBeenCalledWith({ env: 5 });
       expect(mockListAcknowledgements).toHaveBeenCalledWith({ env: 5 });
     });
+  });
+
+  it('scopes a new silence by a tag picked in the editor', async () => {
+    const user = userEvent.setup();
+    mockListAllTags.mockResolvedValue([{ id: 3, name: 'dr-drill', environment_id: 5 }]);
+    mockCreateSilence.mockResolvedValue(makeSilence({ tag_id: 3, tag_name: 'dr-drill' }));
+    renderPage();
+    await user.click(await screen.findByRole('tab', { name: 'Suppressions' }));
+    // The tags are read only once the editor opens, not for every visitor.
+    expect(mockListAllTags).not.toHaveBeenCalled();
+    await user.click(await screen.findByRole('button', { name: 'New silence' }));
+    await user.type(screen.getByLabelText('Reason'), 'disaster recovery drill');
+    await user.selectOptions(await screen.findByLabelText(/^Tag/), '3');
+    await user.click(screen.getByRole('button', { name: 'Create silence' }));
+    await waitFor(() => expect(mockCreateSilence).toHaveBeenCalledTimes(1));
+    expect(mockCreateSilence.mock.calls[0][0]).toMatchObject({ tag_id: 3, reason: 'disaster recovery drill' });
   });
 
   it('hides suppression write controls from a read-only admin', async () => {

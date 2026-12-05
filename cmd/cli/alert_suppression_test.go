@@ -9,6 +9,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/stretchr/testify/require"
 )
 
@@ -133,6 +134,58 @@ func TestAlertSilenceDefaultsAndRelativeEnd(t *testing.T) {
 			require.True(t, s.Active, s.Reason)
 		}
 	}
+}
+
+func TestAlertSilenceTagScopeParity(t *testing.T) {
+	rig := newParityRig(t)
+	// The same tag name in two environments, plus one that exists only in
+	// environment 1: a name alone is not an identity.
+	for _, tag := range []tags.AdminTag{
+		{Name: "patching", EnvironmentID: 1},
+		{Name: "patching", EnvironmentID: 2},
+		{Name: "dr-drill", EnvironmentID: 1},
+	} {
+		require.NoError(t, rig.DB.Create(&tag).Error)
+	}
+	for _, run := range []func(...string) (string, error){rig.RunDB, rig.RunAPI} {
+		_, err := run("alert", "silence-create", "--reason", "tagged window", "--tag", "dr-drill", "--ends", "2h")
+		require.NoError(t, err)
+		_, err = run("alert", "silence-create", "--reason", "env window", "--tag", "patching", "--environment", "2", "--ends", "2h")
+		require.NoError(t, err)
+	}
+	for _, run := range []func(...string) (string, error){rig.RunDB, rig.RunAPI} {
+		var dr, patching apiclient.AlertSilenceJSON
+		for _, s := range alertSilenceList(t, run) {
+			switch s.Reason {
+			case "tagged window":
+				dr = s
+			case "env window":
+				patching = s
+			}
+		}
+		require.Equal(t, "dr-drill", dr.TagName)
+		require.NotZero(t, dr.TagID)
+		require.Equal(t, uint(2), patching.EnvironmentID)
+		require.Equal(t, "patching", patching.TagName)
+		// The same name in the other environment is a different tag.
+		var other tags.AdminTag
+		require.NoError(t, rig.DB.Where("name = ? AND environment_id = ?", "patching", 1).First(&other).Error)
+		require.NotEqual(t, other.ID, patching.TagID)
+
+		// A name alone does not pick between environments; a missing tag is
+		// an error in both modes, and neither stores anything.
+		_, err := run("alert", "silence-create", "--reason", "x", "--tag", "patching", "--ends", "2h")
+		require.ErrorContains(t, err, "exists in 2 environments; pass --environment")
+		_, err = run("alert", "silence-create", "--reason", "x", "--tag", "nope", "--ends", "2h")
+		require.ErrorContains(t, err, `tag "nope" does not exist`)
+	}
+	var n int64
+	require.NoError(t, rig.DB.Model(&alerts.AlertSilence{}).Count(&n).Error)
+	require.Equal(t, int64(4), n)
+	// The table renders the tag scope by name.
+	out, err := rig.RunDB("-o", "csv", "alert", "silences")
+	require.NoError(t, err)
+	require.Contains(t, out, "dr-drill")
 }
 
 func TestAlertAcknowledgementsParity(t *testing.T) {

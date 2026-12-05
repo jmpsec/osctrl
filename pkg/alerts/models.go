@@ -172,14 +172,18 @@ func (AlertHistory) TableName() string { return "alert_history" }
 // node.
 type AlertSilence struct {
 	gorm.Model
-	EnvironmentID uint      `gorm:"index" json:"environment_id"`
-	RuleID        uint      `gorm:"index" json:"rule_id"`
-	NodeUUID      string    `gorm:"size:64;index" json:"node_uuid"`
-	Entity        string    `gorm:"size:256" json:"entity"`
-	Owner         string    `gorm:"size:128;not null" json:"owner"`
-	Reason        string    `gorm:"type:text" json:"reason"`
-	StartsAt      time.Time `gorm:"not null" json:"starts_at"`
-	EndsAt        time.Time `gorm:"not null;index" json:"ends_at"`
+	EnvironmentID uint   `gorm:"index" json:"environment_id"`
+	RuleID        uint   `gorm:"index" json:"rule_id"`
+	NodeUUID      string `gorm:"size:64;index" json:"node_uuid"`
+	// TagID narrows the silence to nodes carrying this tag (admin_tags.id).
+	// 0 = every node in scope. A deleted tag matches nothing, so a stale
+	// silence cannot keep muting the nodes that carried it.
+	TagID    uint      `gorm:"index" json:"tag_id"`
+	Entity   string    `gorm:"size:256" json:"entity"`
+	Owner    string    `gorm:"size:128;not null" json:"owner"`
+	Reason   string    `gorm:"type:text" json:"reason"`
+	StartsAt time.Time `gorm:"not null" json:"starts_at"`
+	EndsAt   time.Time `gorm:"not null;index" json:"ends_at"`
 }
 
 // TableName overrides the default table name.

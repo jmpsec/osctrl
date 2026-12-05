@@ -77,6 +77,10 @@ export interface AlertSilence {
   environment_id: number;
   /** 0 = every rule. */
   rule_id: number;
+  /** Narrows the silence to nodes carrying this tag. 0 = every node.
+   * tag_name is resolved by the server and absent for a deleted tag. */
+  tag_id: number;
+  tag_name?: string;
   /** Empty = every node. */
   node_uuid?: string;
   /** Empty = every entity. */
@@ -275,6 +279,8 @@ export function applyAlerts(): Promise<{
 export interface AlertSilenceRequest {
   environment_id: number;
   rule_id: number;
+  /** ID of a tag the muted nodes must carry; omit for every node. */
+  tag_id?: number;
   node_uuid?: string;
   entity?: string;
   reason: string;

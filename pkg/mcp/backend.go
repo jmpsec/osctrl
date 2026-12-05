@@ -35,6 +35,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/posture"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/santa"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/types"
 )
 
@@ -79,6 +80,10 @@ type Backend interface {
 	GetAlertRules(envID *uint) ([]apiclient.AlertRuleJSON, error)
 	GetAlertSilences(envID *uint) ([]apiclient.AlertSilenceJSON, error)
 	GetAlertAcknowledgements(envID *uint) ([]apiclient.AlertAcknowledgementJSON, error)
+
+	// GetAllTags lists every tag the token can see, so a silence's tag scope
+	// can be given by name.
+	GetAllTags() ([]tags.AdminTag, error)
 }
 
 // Compile-time proof that the HTTP client is a valid Backend. If a method

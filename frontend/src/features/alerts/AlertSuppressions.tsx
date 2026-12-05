@@ -127,10 +127,11 @@ function SuppressionTableHeader({ columns }: { columns: React.ReactNode[] }) {
 }
 
 /** Scope column: the rule (or every rule) on the first line, then the
- * environment and any node/entity narrowing below it. */
+ * environment and any tag, node or entity narrowing below it. */
 function SuppressionScope({
   ruleID,
   environmentID,
+  tag,
   nodeUUID,
   entity,
   ruleName,
@@ -138,6 +139,8 @@ function SuppressionScope({
 }: {
   ruleID: number;
   environmentID: number;
+  /** The tag's name, or `#id` for a tag deleted since; undefined = no tag scope. */
+  tag?: string;
   nodeUUID?: string;
   entity?: string;
   ruleName: (id: number) => string;
@@ -150,10 +153,17 @@ function SuppressionScope({
         {ruleID === ALL_RULES_ID ? t('alertsPage.allRules') : ruleName(ruleID)}
       </div>
       <div className="text-xs text-[color:var(--text-3)] truncate">
-        {[envName(environmentID), nodeUUID, entity].filter(Boolean).join(' · ')}
+        {[envName(environmentID), tag, nodeUUID, entity].filter(Boolean).join(' · ')}
       </div>
     </div>
   );
+}
+
+/** Renders a silence's tag scope: the name when the server resolved it,
+ * the ID of a tag deleted since, nothing for an untagged silence. */
+function silenceTag(s: Pick<AlertSilence, 'tag_id' | 'tag_name'>): string | undefined {
+  if (!s.tag_id) return undefined;
+  return s.tag_name || `#${s.tag_id}`;
 }
 
 /** Destructive row action (revoke / clear): muted until hovered, then red. */
@@ -306,6 +316,7 @@ export function SuppressionsTab({
                   <SuppressionScope
                     ruleID={s.rule_id}
                     environmentID={s.environment_id}
+                    tag={silenceTag(s)}
                     nodeUUID={s.node_uuid}
                     entity={s.entity}
                     ruleName={ruleName}
@@ -647,18 +658,26 @@ export function SilenceEditorModal({
   rules,
   envs,
   envName,
+  tags,
+  tagsUnavailable,
   onClose,
   onSaved,
 }: {
   rules: AlertRule[];
   envs: { id: number; name: string }[];
   envName: (id: number) => string;
+  /** Every tag the account can list, for the optional tag scope. */
+  tags: { id: number; name: string; environment_id: number }[];
+  /** Set when the tags list could not be read: the picker then offers no
+   * tags and says why, rather than looking like an empty fleet. */
+  tagsUnavailable: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
   const { t } = useTranslation();
   const [envID, setEnvID] = useState(GLOBAL_ENV_ID);
   const [ruleID, setRuleID] = useState(ALL_RULES_ID);
+  const [tagID, setTagID] = useState(0);
   const [nodeUUID, setNodeUUID] = useState('');
   const [entity, setEntity] = useState('');
   const [reason, setReason] = useState('');
@@ -707,6 +726,7 @@ export function SilenceEditorModal({
     mutation.mutate({
       environment_id: envID,
       rule_id: ruleID,
+      tag_id: tagID || undefined,
       node_uuid: nodeUUID.trim() || undefined,
       entity: entity.trim() || undefined,
       reason: reason.trim(),
@@ -739,6 +759,33 @@ export function SilenceEditorModal({
             allowAll
             onChange={setRuleID}
           />
+        </div>
+
+        <div>
+          <label htmlFor="silence-tag" className="block text-xs font-semibold text-[color:var(--text-2)] mb-1">
+            Tag <span className="font-normal text-[color:var(--text-3)]">(empty = every node; only nodes carrying the tag)</span>
+          </label>
+          <select
+            id="silence-tag"
+            value={tagID}
+            onChange={(e) => setTagID(Number(e.target.value))}
+            className={inputClass}
+          >
+            <option value={0}>Every node</option>
+            {tags.map((tg) => (
+              <option key={tg.id} value={tg.id}>
+                {tags.some((o) => o.id !== tg.id && o.name === tg.name)
+                  ? `${tg.name} — ${envName(tg.environment_id)}`
+                  : tg.name}
+              </option>
+            ))}
+          </select>
+          {tagsUnavailable && (
+            <p className="mt-1 text-xs text-[color:var(--text-3)]">
+              The tags list is not readable by your account, so no tag can be picked here. Scope by
+              tag with osctrl-cli or the API instead.
+            </p>
+          )}
         </div>
 
         <ScopeFields

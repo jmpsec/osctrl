@@ -351,6 +351,7 @@ func init() {
 						&cli.StringFlag{Name: "starts", Usage: "When it starts (default: now): an RFC3339 timestamp, or a duration from now"},
 						&cli.UintFlag{Name: "environment", Aliases: []string{"e"}, Value: 0, Usage: "Environment ID (0 = every environment)"},
 						&cli.UintFlag{Name: "rule", Value: 0, Usage: "Rule ID to mute (0 = every rule)"},
+						&cli.StringFlag{Name: "tag", Usage: "Only alerts from nodes carrying this tag, by tag name; pass --environment when the name exists in more than one environment"},
 						&cli.StringFlag{Name: "node-uuid", Usage: "Only this node (empty = every node)"},
 						&cli.StringFlag{Name: "entity", Usage: "Only this matched entity (empty = every match)"},
 						&cli.StringFlag{Name: "owner", Usage: "Owner on record (default: you; in --db mode, the shell user)"},
