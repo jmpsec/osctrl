@@ -31,7 +31,8 @@ package main
 //     refresh/delete, user actions
 //   - settings: list, by service, by service+env, PATCH
 //   - carves: complete/delete/expire action
-//   - alerts: rules and channels CRUD, channel types/test, history, apply
+//   - alerts: rules and channels CRUD, channel types/test, history, apply;
+//     silences and acknowledgements list/create/delete
 //   - santa: rules list and import
 
 import (
@@ -374,6 +375,14 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"PUT /api/v1/alerts/channels/{id}", "AlertChannelsUpdateHandler"},
 	{"DELETE /api/v1/alerts/channels/{id}", "AlertChannelsDeleteHandler"},
 	{"GET /api/v1/alerts/history", "AlertHistoryHandler"},
+	{"GET /api/v1/alerts/silences", "AlertSilencesListHandler"},
+	{"GET /api/v1/alerts/silences/{id}", "AlertSilenceGetHandler"},
+	{"POST /api/v1/alerts/silences", "AlertSilencesCreateHandler"},
+	{"DELETE /api/v1/alerts/silences/{id}", "AlertSilencesDeleteHandler"},
+	{"GET /api/v1/alerts/acknowledgements", "AlertAcknowledgementsListHandler"},
+	{"GET /api/v1/alerts/acknowledgements/{id}", "AlertAcknowledgementGetHandler"},
+	{"POST /api/v1/alerts/acknowledgements", "AlertAcknowledgementsCreateHandler"},
+	{"DELETE /api/v1/alerts/acknowledgements/{id}", "AlertAcknowledgementsDeleteHandler"},
 	{"POST /api/v1/alerts/apply", "AlertsApplyHandler"},
 	// carves
 	{"POST /api/v1/carves/{env}/{action}/{name}", "CarvesActionHandler"},

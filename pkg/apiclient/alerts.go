@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"path"
 	"strconv"
+	"time"
 
 	"github.com/jmpsec/osctrl/pkg/alerts"
 )
@@ -25,6 +26,12 @@ import (
 //   PUT    /api/v1/alerts/channels/{id}
 //   DELETE /api/v1/alerts/channels/{id}
 //   GET    /api/v1/alerts/history[?limit={n}]
+//   GET    /api/v1/alerts/silences[?env={id}]
+//   POST   /api/v1/alerts/silences
+//   DELETE /api/v1/alerts/silences/{id}
+//   GET    /api/v1/alerts/acknowledgements[?env={id}]
+//   POST   /api/v1/alerts/acknowledgements
+//   DELETE /api/v1/alerts/acknowledgements/{id}
 //   POST   /api/v1/alerts/apply
 
 // AlertRuleJSON mirrors the API DTO.
@@ -171,6 +178,157 @@ func (api *OsctrlAPI) DeleteAlertChannel(id uint) error {
 func (api *OsctrlAPI) ApplyAlerts() error {
 	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "apply"))
 	raw, err := api.PostGeneric(reqURL, nil)
+	if err != nil {
+		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	return nil
+}
+
+// AlertSilenceJSON mirrors the API DTO. Timestamps are RFC3339, as the API
+// formats them; Active is the server's "starts_at <= now < ends_at".
+type AlertSilenceJSON struct {
+	ID            uint   `json:"id"`
+	CreatedAt     string `json:"created_at"`
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Owner         string `json:"owner"`
+	Reason        string `json:"reason"`
+	StartsAt      string `json:"starts_at"`
+	EndsAt        string `json:"ends_at"`
+	Active        bool   `json:"active"`
+}
+
+// AlertAcknowledgementJSON mirrors the API DTO.
+type AlertAcknowledgementJSON struct {
+	ID            uint   `json:"id"`
+	CreatedAt     string `json:"created_at"`
+	EnvironmentID uint   `json:"environment_id"`
+	RuleID        uint   `json:"rule_id"`
+	NodeUUID      string `json:"node_uuid,omitempty"`
+	Entity        string `json:"entity,omitempty"`
+	Owner         string `json:"owner"`
+	Note          string `json:"note,omitempty"`
+	ExpiresAt     string `json:"expires_at"`
+	Active        bool   `json:"active"`
+}
+
+// alertTimeJSON renders a suppression timestamp the way the API does.
+func alertTimeJSON(t time.Time) string {
+	return t.UTC().Format(time.RFC3339)
+}
+
+// GetAlertSilences lists silences, optionally only those of one environment.
+func (api *OsctrlAPI) GetAlertSilences(envID *uint) ([]AlertSilenceJSON, error) {
+	var silences []AlertSilenceJSON
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "silences"))
+	if envID != nil {
+		reqURL += "?env=" + strconv.FormatUint(uint64(*envID), 10)
+	}
+	raw, err := api.GetGeneric(reqURL, nil)
+	if err != nil {
+		return silences, fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	if err := json.Unmarshal(raw, &silences); err != nil {
+		return silences, fmt.Errorf("can not parse body - %w", err)
+	}
+	return silences, nil
+}
+
+// CreateAlertSilence creates a silence or maintenance window. A zero
+// StartsAt starts it now; the server defaults a blank Owner to the
+// authenticated user.
+func (api *OsctrlAPI) CreateAlertSilence(s alerts.AlertSilence) error {
+	body := struct {
+		EnvironmentID uint   `json:"environment_id"`
+		RuleID        uint   `json:"rule_id"`
+		NodeUUID      string `json:"node_uuid,omitempty"`
+		Entity        string `json:"entity,omitempty"`
+		Owner         string `json:"owner,omitempty"`
+		Reason        string `json:"reason"`
+		StartsAt      string `json:"starts_at,omitempty"`
+		EndsAt        string `json:"ends_at"`
+	}{
+		EnvironmentID: s.EnvironmentID, RuleID: s.RuleID,
+		NodeUUID: s.NodeUUID, Entity: s.Entity, Owner: s.Owner, Reason: s.Reason,
+		EndsAt: alertTimeJSON(s.EndsAt),
+	}
+	if !s.StartsAt.IsZero() {
+		body.StartsAt = alertTimeJSON(s.StartsAt)
+	}
+	jsonMessage, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("error marshaling data - %w", err)
+	}
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "silences"))
+	raw, err := api.PostGeneric(reqURL, bytes.NewReader(jsonMessage))
+	if err != nil {
+		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	return nil
+}
+
+// DeleteAlertSilence revokes a silence by ID. The API soft-deletes it.
+func (api *OsctrlAPI) DeleteAlertSilence(id uint) error {
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "silences", strconv.FormatUint(uint64(id), 10)))
+	raw, err := api.ReqGeneric("DELETE", reqURL, nil)
+	if err != nil {
+		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	return nil
+}
+
+// GetAlertAcknowledgements lists acknowledgements, optionally only those
+// of one environment.
+func (api *OsctrlAPI) GetAlertAcknowledgements(envID *uint) ([]AlertAcknowledgementJSON, error) {
+	var acks []AlertAcknowledgementJSON
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "acknowledgements"))
+	if envID != nil {
+		reqURL += "?env=" + strconv.FormatUint(uint64(*envID), 10)
+	}
+	raw, err := api.GetGeneric(reqURL, nil)
+	if err != nil {
+		return acks, fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	if err := json.Unmarshal(raw, &acks); err != nil {
+		return acks, fmt.Errorf("can not parse body - %w", err)
+	}
+	return acks, nil
+}
+
+// CreateAlertAcknowledgement acknowledges one rule. The server records the
+// authenticated user as the owner.
+func (api *OsctrlAPI) CreateAlertAcknowledgement(a alerts.AlertAcknowledgement) error {
+	body := struct {
+		EnvironmentID uint   `json:"environment_id"`
+		RuleID        uint   `json:"rule_id"`
+		NodeUUID      string `json:"node_uuid,omitempty"`
+		Entity        string `json:"entity,omitempty"`
+		Note          string `json:"note,omitempty"`
+		ExpiresAt     string `json:"expires_at"`
+	}{
+		EnvironmentID: a.EnvironmentID, RuleID: a.RuleID,
+		NodeUUID: a.NodeUUID, Entity: a.Entity, Note: a.Note,
+		ExpiresAt: alertTimeJSON(a.ExpiresAt),
+	}
+	jsonMessage, err := json.Marshal(body)
+	if err != nil {
+		return fmt.Errorf("error marshaling data - %w", err)
+	}
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "acknowledgements"))
+	raw, err := api.PostGeneric(reqURL, bytes.NewReader(jsonMessage))
+	if err != nil {
+		return fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	return nil
+}
+
+// DeleteAlertAcknowledgement clears an acknowledgement by ID. The API
+// soft-deletes it.
+func (api *OsctrlAPI) DeleteAlertAcknowledgement(id uint) error {
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, "/alerts", "acknowledgements", strconv.FormatUint(uint64(id), 10)))
+	raw, err := api.ReqGeneric("DELETE", reqURL, nil)
 	if err != nil {
 		return fmt.Errorf("error api request - %w - %s", err, string(raw))
 	}
