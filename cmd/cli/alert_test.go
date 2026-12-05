@@ -339,7 +339,11 @@ func TestAlertManagersNotBuiltByWrapper(t *testing.T) {
 func TestAlertAPIForbiddenForNonAdmin(t *testing.T) {
 	rig := newParityRig(t)
 	token := rig.SeedUser("bob", false)
-	for _, args := range [][]string{{"alert", "rules"}, {"alert", "channels"}, {"alert", "apply"}, {"alert", "rule-delete", "--id", "1"}} {
+	for _, args := range [][]string{
+		{"alert", "rules"}, {"alert", "channels"}, {"alert", "apply"}, {"alert", "rule-delete", "--id", "1"},
+		{"alert", "silences"}, {"alert", "silence-delete", "--id", "1"},
+		{"alert", "ack-create", "--rule", "1", "--expires", "1h"},
+	} {
 		_, err := rig.RunAPIAs(token, args...)
 		require.ErrorContains(t, err, "403", strings.Join(args, " "))
 	}
