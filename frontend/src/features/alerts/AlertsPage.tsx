@@ -17,6 +17,12 @@ import {
   deleteAlertChannel,
   listAlertHistory,
   applyAlerts,
+  listAlertSilences,
+  deleteAlertSilence,
+  listAlertAcknowledgements,
+  deleteAlertAcknowledgement,
+  ALERT_OUTCOME_ACKNOWLEDGED,
+  ALERT_OUTCOME_SILENCED,
   type AlertRule,
   type AlertChannel,
   type AlertChannelTypeSpec,
@@ -25,6 +31,12 @@ import {
   type AlertRuleRequest,
   type AlertChannelRequest,
 } from '$/api/alerts';
+import {
+  SuppressionsTab,
+  SilenceEditorModal,
+  AcknowledgementEditorModal,
+  type AcknowledgementPreset,
+} from './AlertSuppressions';
 import { listEnvironments } from '$/api/environments';
 import { getFeatures } from '$/api/features';
 import { getServiceCommand } from '$/api/service-config';
@@ -109,7 +121,7 @@ function vulnThresholdLabel(value?: string): string {
   return VULN_THRESHOLDS.find((v) => v.value === value)?.label ?? value ?? '—';
 }
 
-type Tab = 'rules' | 'channels' | 'history';
+type Tab = 'rules' | 'channels' | 'history' | 'suppressions';
 
 type RuleModalMode =
   | { kind: 'closed' }
@@ -121,6 +133,11 @@ type ChannelModalMode =
   | { kind: 'create' }
   | { kind: 'edit'; channel: AlertChannel };
 
+/** The acknowledgement editor opens blank, or prefilled from a History row. */
+type AckModalMode =
+  | { kind: 'closed' }
+  | { kind: 'create'; preset?: AcknowledgementPreset };
+
 function sourceLabel(t: TFunction, source: string): string {
   return RULE_SOURCES.some((s) => s.value === source) ? t(`alertsPage.sources.${source as RuleSource}`) : source;
 }
@@ -128,10 +145,12 @@ function sourceLabel(t: TFunction, source: string): string {
 /**
  * Alerts admin page.
  *
- * Three tabs: Rules (what to watch), Channels (where notifications go),
- * History (what was dispatched). Rules and channels are env-scoped with a
- * global fallback (env 0), matching log sinks. Edits queue locally in the
- * database; "Apply changes" hot-reloads osctrl-tls without a restart.
+ * Four tabs: Rules (what to watch), Channels (where notifications go),
+ * History (what was dispatched), Suppressions (what is muted and by whom).
+ * Rules and channels are env-scoped with a global fallback (env 0),
+ * matching log sinks. Edits queue locally in the database; "Apply changes"
+ * hot-reloads osctrl-tls without a restart. Silences and acknowledgements
+ * apply immediately and need no reload.
  *
  * Visual/structural conventions mirror LogSinksPage: sticky header,
  * SkeletonRow loading, EmptyState for empty/error, ModalShell dialogs,
@@ -150,6 +169,8 @@ export function AlertsPage() {
   const [selectedEnv, setSelectedEnv] = useState<number>(ALL_ENVS);
   const [ruleModal, setRuleModal] = useState<RuleModalMode>({ kind: 'closed' });
   const [channelModal, setChannelModal] = useState<ChannelModalMode>({ kind: 'closed' });
+  const [silenceModal, setSilenceModal] = useState(false);
+  const [ackModal, setAckModal] = useState<AckModalMode>({ kind: 'closed' });
   const [applyErr, setApplyErr] = useState<string | null>(null);
   const [applyFlash, setApplyFlash] = useState(false);
   const [reloading, setReloading] = useState(false);
@@ -175,11 +196,14 @@ export function AlertsPage() {
     staleTime: 30_000,
   });
 
-  // Unfiltered list, shared with NodeDetailPage, for the channel lock below.
+  // Unfiltered list, shared with NodeDetailPage. Serves the channel lock
+  // below (non-superusers) and, for anyone who can write, the rule →
+  // environment lookup the acknowledgement and silence forms rely on.
   const { data: allRules } = useQuery({
     queryKey: ['alert-rules', 'all'],
     queryFn: () => listAlertRules(),
-    enabled: !!features?.alerts && canWrite && !superuser,
+    enabled:
+      !!features?.alerts && canWrite && (!superuser || tab === 'history' || tab === 'suppressions'),
     staleTime: 30_000,
   });
 
@@ -201,6 +225,23 @@ export function AlertsPage() {
     queryKey: ['alert-history'],
     queryFn: () => listAlertHistory(100),
     enabled: !!features?.alerts && tab === 'history',
+    staleTime: 15_000,
+  });
+
+  // Both lists are refreshed by the live "suppressions" change event, which
+  // invalidates these keys by prefix (see lib/live-updates).
+  const silencesQuery = useQuery({
+    queryKey: ['alert-silences', selectedEnv],
+    queryFn: () => listAlertSilences(selectedEnv === ALL_ENVS ? undefined : { env: selectedEnv }),
+    enabled: !!features?.alerts && tab === 'suppressions',
+    staleTime: 15_000,
+  });
+
+  const acknowledgementsQuery = useQuery({
+    queryKey: ['alert-acknowledgements', selectedEnv],
+    queryFn: () =>
+      listAlertAcknowledgements(selectedEnv === ALL_ENVS ? undefined : { env: selectedEnv }),
+    enabled: !!features?.alerts && tab === 'suppressions',
     staleTime: 15_000,
   });
 
@@ -230,6 +271,24 @@ export function AlertsPage() {
       }
       setApplyErr(e instanceof Error ? e.message : 'Delete failed');
     },
+  });
+
+  const onSuppressMutationError = (e: unknown) => {
+    if (e instanceof AuthError) {
+      void navigate({ to: '/login' });
+      return;
+    }
+    setApplyErr(e instanceof Error ? e.message : 'Update failed');
+  };
+  const deleteSilenceMutation = useMutation({
+    mutationFn: (id: number) => deleteAlertSilence(id),
+    onSuccess: () => invalidate(['alert-silences']),
+    onError: onSuppressMutationError,
+  });
+  const deleteAcknowledgementMutation = useMutation({
+    mutationFn: (id: number) => deleteAlertAcknowledgement(id),
+    onSuccess: () => invalidate(['alert-acknowledgements']),
+    onError: onSuppressMutationError,
   });
 
   const applyMutation = useMutation({
@@ -312,6 +371,14 @@ export function AlertsPage() {
     superuser || (canWrite && !!logContentChannelIDs && !logContentChannelIDs.has(id));
   const envName = (id: number) =>
     id === GLOBAL_ENV_ID ? 'Global' : (envs?.find((e) => e.id === id)?.name ?? `env ${id}`);
+  // Rule lookups for the suppression tables and forms prefer the unfiltered
+  // list, so a rule is still named when the env filter would hide it.
+  const ruleName = (id: number) => (allRules ?? rules).find((r) => r.id === id)?.name ?? `#${id}`;
+  // A hit carries the environment it fired in, but a History row only names
+  // it; the acknowledgement is scoped through the rule's own environment
+  // (0 for a global rule, which then matches every environment).
+  const ruleEnvironmentID = (id: number) =>
+    (allRules ?? rules).find((r) => r.id === id)?.environment_id ?? GLOBAL_ENV_ID;
 
   // Early returns AFTER all hooks (React rules of hooks).
   if (
@@ -344,19 +411,21 @@ export function AlertsPage() {
           notifications. Global rules apply to every environment.
         </p>
         <div className="ml-auto flex items-center gap-2">
+          {/* The Suppressions tab carries its own per-section "New" buttons. */}
+          {canWrite && tab !== 'suppressions' && (
+            <Button
+              type="button"
+              onClick={() =>
+                tab === 'channels'
+                  ? setChannelModal({ kind: 'create' })
+                  : setRuleModal({ kind: 'create' })
+              }
+            >
+              {tab === 'channels' ? t('alertsPage.newChannel') : t('alertsPage.newRule')}
+            </Button>
+          )}
           {canWrite && (
-            <>
-          <Button
-            type="button"
-            onClick={() =>
-              tab === 'channels'
-                ? setChannelModal({ kind: 'create' })
-                : setRuleModal({ kind: 'create' })
-            }
-          >
-            {tab === 'channels' ? t('alertsPage.newChannel') : t('alertsPage.newRule')}
-          </Button>
-          <button
+            <button
             type="button"
             disabled={reloading}
             title={t('alertsPage.hotReload')}
@@ -378,7 +447,6 @@ export function AlertsPage() {
                 ? 'Reload triggered ✓'
                 : 'Apply changes'}
           </button>
-            </>
           )}
         </div>
       </div>
@@ -395,7 +463,7 @@ export function AlertsPage() {
       {/* Tabs + env selector */}
       <div className="flex items-center gap-4 px-4 py-2 border-b border-[color:var(--border)] text-xs">
         <div role="tablist" aria-label={t('alertsPage.sections')} className="flex items-center gap-1">
-          {(['rules', 'channels', 'history'] as const).map((tabKey) => (
+          {(['rules', 'channels', 'history', 'suppressions'] as const).map((tabKey) => (
             <button
               key={tabKey}
               role="tab"
@@ -409,7 +477,13 @@ export function AlertsPage() {
                   : 'text-[color:var(--text-3)] hover:text-[color:var(--text-2)] hover:bg-[color:var(--bg-2)]',
               )}
             >
-              {tabKey === 'rules' ? t('alertsPage.rulesTab') : tabKey === 'channels' ? t('alertsPage.channelsTab') : t('alertsPage.historyTab')}
+              {tabKey === 'rules'
+                ? t('alertsPage.rulesTab')
+                : tabKey === 'channels'
+                  ? t('alertsPage.channelsTab')
+                  : tabKey === 'history'
+                    ? t('alertsPage.historyTab')
+                    : t('alertsPage.suppressionsTab')}
             </button>
           ))}
         </div>
@@ -472,6 +546,32 @@ export function AlertsPage() {
           <HistoryTable
             entries={history}
             loading={historyQuery.isLoading}
+            canWrite={canWrite}
+            onAcknowledge={(entry) =>
+              setAckModal({
+                kind: 'create',
+                preset: {
+                  rule_id: entry.rule_id,
+                  environment_id: ruleEnvironmentID(entry.rule_id),
+                  node_uuid: entry.node_uuid || undefined,
+                  entity: entry.entity || undefined,
+                },
+              })
+            }
+          />
+        )}
+        {tab === 'suppressions' && (
+          <SuppressionsTab
+            silences={silencesQuery.data ?? []}
+            acknowledgements={acknowledgementsQuery.data ?? []}
+            loading={silencesQuery.isLoading || acknowledgementsQuery.isLoading}
+            envName={envName}
+            ruleName={ruleName}
+            canWrite={canWrite}
+            onNewSilence={() => setSilenceModal(true)}
+            onNewAcknowledgement={() => setAckModal({ kind: 'create' })}
+            onRevokeSilence={(id) => deleteSilenceMutation.mutate(id)}
+            onClearAcknowledgement={(id) => deleteAcknowledgementMutation.mutate(id)}
           />
         )}
       </div>
@@ -501,6 +601,31 @@ export function AlertsPage() {
           onSaved={() => {
             setChannelModal({ kind: 'closed' });
             invalidate(['alert-channels']);
+          }}
+        />
+      )}
+      {silenceModal && (
+        <SilenceEditorModal
+          rules={allRules ?? rules}
+          envs={envs ?? []}
+          envName={envName}
+          onClose={() => setSilenceModal(false)}
+          onSaved={() => {
+            setSilenceModal(false);
+            invalidate(['alert-silences']);
+          }}
+        />
+      )}
+      {ackModal.kind !== 'closed' && (
+        <AcknowledgementEditorModal
+          rules={allRules ?? rules}
+          envs={envs ?? []}
+          envName={envName}
+          preset={ackModal.preset}
+          onClose={() => setAckModal({ kind: 'closed' })}
+          onSaved={() => {
+            setAckModal({ kind: 'closed' });
+            invalidate(['alert-acknowledgements']);
           }}
         />
       )}
@@ -784,19 +909,29 @@ function ChannelsTable({
   );
 }
 
+// Shared by the History header and rows. The last column holds the
+// "Acknowledge" action; muted rows have none and leave it empty.
+const HISTORY_GRID =
+  'grid grid-cols-[110px_minmax(0,1fr)_minmax(0,1.1fr)_minmax(0,1.4fr)_minmax(0,2fr)_120px] items-center gap-3 px-4';
+
 function HistoryTable({
   entries,
   loading,
+  canWrite,
+  onAcknowledge,
 }: {
   entries: AlertHistoryEntry[];
   loading: boolean;
+  /** Presentation only; the API enforces the alert-admin role. */
+  canWrite: boolean;
+  onAcknowledge: (entry: AlertHistoryEntry) => void;
 }) {
   const { t } = useTranslation();
   if (loading) {
     return (
       <div className="divide-y divide-[color:var(--border)]">
         {Array.from({ length: 6 }).map((_, i) => (
-          <SkeletonRow key={i} cells={5} />
+          <SkeletonRow key={i} cells={6} />
         ))}
       </div>
     );
@@ -810,30 +945,72 @@ function HistoryTable({
       />
     );
   }
+  const outcomeOf = (entry: AlertHistoryEntry) => {
+    if (entry.outcome === ALERT_OUTCOME_ACKNOWLEDGED) {
+      return { variant: 'info' as const, label: t('alertsPage.outcomeAcknowledged') };
+    }
+    if (entry.outcome === ALERT_OUTCOME_SILENCED) {
+      return { variant: 'dim' as const, label: t('alertsPage.outcomeSilenced') };
+    }
+    return null;
+  };
   return (
     <div className="divide-y divide-[color:var(--border)]">
-      {entries.map((entry) => (
-        <div
-          key={entry.id}
-          className="grid grid-cols-[110px_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.4fr)_minmax(0,2fr)] items-center gap-3 px-4 py-2.5 text-sm"
-        >
-          <div className="text-xs text-[color:var(--text-3)] tabular-nums">
-            {formatRelative(entry.created_at)}
+      <TableHeader
+        grid={HISTORY_GRID}
+        columns={[
+          '',
+          t('alertsPage.colRule'),
+          t('alertsPage.colChannel'),
+          t('commonExt.node'),
+          t('alertsPage.colDescription'),
+          '',
+        ]}
+      />
+      {entries.map((entry) => {
+        const muted = outcomeOf(entry);
+        return (
+          <div
+            key={entry.id}
+            className={cn(HISTORY_GRID, 'py-2.5 text-sm hover:bg-[color:var(--bg-2)] transition-colors')}
+          >
+            <div className="text-xs text-[color:var(--text-3)] tabular-nums">
+              {formatRelative(entry.created_at)}
+            </div>
+            <div className="text-xs text-[color:var(--text-2)] truncate">{entry.rule_name}</div>
+            {muted ? (
+              <div
+                className="min-w-0 text-xs text-[color:var(--text-3)] truncate"
+                title={muted.label}
+              >
+                <StatusBadge variant={muted.variant} label={muted.label} />
+                {entry.suppressed_by && <span className="ml-1.5">· {entry.suppressed_by}</span>}
+              </div>
+            ) : (
+              <div className="text-xs text-[color:var(--text-2)] truncate">
+                {entry.channel_name || '—'}
+              </div>
+            )}
+            <div className="text-xs text-[color:var(--text-3)] truncate font-mono">
+              {entry.node_uuid || entry.entity}
+            </div>
+            <div className="text-xs text-[color:var(--text-3)] truncate" title={entry.detail}>
+              {entry.detail}
+            </div>
+            <div className="flex justify-end">
+              {canWrite && entry.rule_id > 0 && (
+                <button
+                  type="button"
+                  onClick={() => onAcknowledge(entry)}
+                  className="text-xs text-[color:var(--text-3)] hover:text-[color:var(--text-1)] px-1.5 py-0.5 rounded hover:bg-[color:var(--bg-3)]"
+                >
+                  {t('alertsPage.acknowledge')}
+                </button>
+              )}
+            </div>
           </div>
-          <div className="text-xs text-[color:var(--text-2)] truncate">
-            {entry.rule_name}
-          </div>
-          <div className="text-xs text-[color:var(--text-2)] truncate">
-            {entry.channel_name || '—'}
-          </div>
-          <div className="text-xs text-[color:var(--text-3)] truncate font-mono">
-            {entry.node_uuid || entry.entity}
-          </div>
-          <div className="text-xs text-[color:var(--text-3)] truncate" title={entry.detail}>
-            {entry.detail}
-          </div>
-        </div>
-      ))}
+        );
+      })}
     </div>
   );
 }
