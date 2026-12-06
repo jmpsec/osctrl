@@ -9,7 +9,7 @@ info:
     url: https://github.com/jmpsec/osctrl/blob/master/LICENSE
   termsOfService: https://github.com/jmpsec/osctrl
   title: osctrl API
-  version: 0.7.0
+  version: 0.7.1
 paths:
   /:
     get:
@@ -15833,8 +15833,8 @@ components:
             them
           type: boolean
         risk_checks:
-          description: "\"\" runs the service-wide risk checks, \"none\" none, \"env\" the
-            environment's own. Changing any risk field requires superuser"
+          description: '"" runs the service-wide risk checks, "none" none, "env" the
+            environment''s own. Changing any risk field requires superuser'
           type: string
         risk_clear_virustotal_key:
           description: Remove the stored VirusTotal key
