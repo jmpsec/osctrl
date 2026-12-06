@@ -16,7 +16,7 @@ import (
 
 // AllTagsHandler - GET Handler for all JSON tags
 // @Summary List tags
-// @Description Returns tags across environments.
+// @Description Returns tags across environments. Read-only admins and alert admins may list tags; alert admins need the names and IDs to scope a silence or maintenance window.
 // @Tags tags
 // @Produce json
 // @Success 200 {array} tags.AdminTag
@@ -35,9 +35,12 @@ func (h *HandlersApi) AllTagsHandler(w http.ResponseWriter, r *http.Request) {
 	if h.DebugHTTPConfig.EnableHTTP {
 		utils.DebugHTTPDump(h.DebugHTTP, r, h.DebugHTTPConfig.ShowBody)
 	}
-	// Get context data and check access
+	// Get context data and check access. Alert admins are admitted on purpose:
+	// they can already create a silence for any tag, and without the tag names
+	// the Alerts page and MCP tag pickers cannot offer that scope.
 	ctx := r.Context().Value(ContextKey(contextAPI)).(ContextValue)
-	if !h.Users.HasRoleContext(r.Context(), ctx[ctxUser], users.RoleReadOnly) {
+	if !h.Users.HasRoleContext(r.Context(), ctx[ctxUser], users.RoleReadOnly) &&
+		!h.Users.HasRoleContext(r.Context(), ctx[ctxUser], users.RoleAlertAdmin) {
 		apiErrorResponse(w, "no access", http.StatusForbidden, fmt.Errorf("attempt to use API by user %s", ctx[ctxUser]))
 		return
 	}

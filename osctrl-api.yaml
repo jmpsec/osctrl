@@ -13386,7 +13386,9 @@ paths:
         - stats
   /api/v1/tags:
     get:
-      description: Returns tags across environments.
+      description: Returns tags across environments. Read-only admins and alert admins
+        may list tags; alert admins need the names and IDs to scope a silence or
+        maintenance window.
       responses:
         "200":
           description: OK

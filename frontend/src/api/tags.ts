@@ -1,7 +1,7 @@
 import { apiFetch } from './client';
 import type { AdminTag, TagsActionRequest } from './types';
 
-/** GET /api/v1/tags — all tags across all environments (super-admin only). */
+/** GET /api/v1/tags — all tags across all environments (read-only or alert admin). */
 export function listAllTags(): Promise<AdminTag[]> {
   return apiFetch<AdminTag[]>('/api/v1/tags');
 }

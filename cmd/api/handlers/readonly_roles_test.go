@@ -58,11 +58,37 @@ func TestReadOnlyGlobalReads(t *testing.T) {
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			require.Equal(t, c.want, roReq(h, "ro", http.MethodGet, "/x", c.body, c.vars, c.fn).Code)
-			// A plain user and an alert-admin-only user get no global reads.
+			// A plain user gets no global reads. Alert admins get the tag list
+			// because they have to name a tag to scope a silence, but no other
+			// global read.
 			require.Equal(t, http.StatusForbidden, roReq(h, "bob", http.MethodGet, "/x", c.body, c.vars, c.fn).Code)
-			require.Equal(t, http.StatusForbidden, roReq(h, "alerty", http.MethodGet, "/x", c.body, c.vars, c.fn).Code)
+			wantAlert := http.StatusForbidden
+			if c.name == "all tags" {
+				wantAlert = http.StatusOK
+			}
+			require.Equal(t, wantAlert, roReq(h, "alerty", http.MethodGet, "/x", c.body, c.vars, c.fn).Code)
 		})
 	}
+}
+
+func TestAlertAdminListsTagsForSilenceScope(t *testing.T) {
+	h := setupReadOnlyRoles(t)
+	env, err := h.Envs.Get("dev")
+	require.NoError(t, err)
+	require.NoError(t, h.Tags.Create(&tags.AdminTag{
+		Name: "dr-drill", Description: "DR drill cohort", CreatedBy: "alerty", EnvironmentID: env.ID,
+	}))
+
+	rr := roReq(h, "alerty", http.MethodGet, "/api/v1/tags", "", nil, h.AllTagsHandler)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var list []tags.AdminTag
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &list))
+	require.Len(t, list, 1)
+	require.Equal(t, "dr-drill", list[0].Name)
+	require.Equal(t, env.ID, list[0].EnvironmentID)
+
+	// A user with no role still cannot enumerate tags.
+	require.Equal(t, http.StatusForbidden, roReq(h, "bob", http.MethodGet, "/api/v1/tags", "", nil, h.AllTagsHandler).Code)
 }
 
 func TestAuditAllUsersForReadOnly(t *testing.T) {
