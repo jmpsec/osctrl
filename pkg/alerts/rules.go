@@ -47,6 +47,8 @@ type compiledRule struct {
 	vulnMin string
 
 	cooldownMinutes int
+	groupBy         string
+	digestMinutes   int
 	channels        []uint
 }
 

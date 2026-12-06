@@ -52,13 +52,22 @@ func cooldownWindow(minutes int) time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
-// claimKey builds the Redis dedupe key for a hit: rule + entity are the
-// collapse dimensions; the detail hash is included so a *different*
-// match detail from the same rule+entity still alerts (e.g. two
-// different suspicious paths on the same node).
+// claimKey builds the Redis dedupe key for a hit. The rule is always one
+// dimension; GroupBy selects the rest: detail (rule + entity + detail hash,
+// the original behavior), entity, node or the rule alone. The detail hash
+// keeps two different matches on the same entity alerting apart by default.
 func claimKey(h Hit) string {
-	digest := sha256.Sum256([]byte(h.Detail))
-	return fmt.Sprintf("%sclaim:%d:%s:%s", keyPrefix, h.RuleID, h.Entity, hex.EncodeToString(digest[:8]))
+	switch normalizeGroupBy(h.GroupBy) {
+	case GroupByRule:
+		return fmt.Sprintf("%sclaim:rule:%d", keyPrefix, h.RuleID)
+	case GroupByNode:
+		return fmt.Sprintf("%sclaim:node:%d:%s", keyPrefix, h.RuleID, h.NodeUUID)
+	case GroupByEntity:
+		return fmt.Sprintf("%sclaim:entity:%d:%s", keyPrefix, h.RuleID, h.Entity)
+	default:
+		digest := sha256.Sum256([]byte(h.Detail))
+		return fmt.Sprintf("%sclaim:%d:%s:%s", keyPrefix, h.RuleID, h.Entity, hex.EncodeToString(digest[:8]))
+	}
 }
 
 // Claim attempts to reserve the right to notify for a hit. Returns true

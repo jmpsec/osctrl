@@ -16,6 +16,8 @@ function rule(over: Partial<AlertRule>): AlertRule {
     match_value: 'x',
     status_severity: 'any',
     cooldown_minutes: 0,
+    group_by: 'detail',
+    digest_minutes: 0,
     channel_ids: [],
     enabled: true,
     info: '',

@@ -75,6 +75,7 @@ func alertRuleToJSON(r alerts.AlertRule) apiclient.AlertRuleJSON {
 		ID: r.ID, Name: r.Name, EnvironmentID: r.EnvironmentID, Source: r.Source, NodeUUID: r.NodeUUID,
 		MatchType: r.MatchType, MatchField: r.MatchField, MatchValue: r.MatchValue,
 		StatusSeverity: r.StatusSeverity, VulnMinSeverity: r.VulnMinSeverity, CooldownMinutes: r.CooldownMinutes,
+		GroupBy: r.GroupBy, DigestMinutes: r.DigestMinutes,
 		ChannelIDs: alerts.DecodeChannelIDsOrEmpty(r.ChannelIDs), Enabled: r.Enabled, Info: r.Info,
 	}
 }
@@ -117,7 +118,7 @@ func alertRulesList(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("%w", err)
 		}
 	}
-	header := []string{"ID", "Name", "Env", "Source", "Match", "Field", "Pattern", "Cooldown", "Channels", "Enabled"}
+	header := []string{"ID", "Name", "Env", "Source", "Match", "Field", "Pattern", "Cooldown", "Group", "Digest", "Channels", "Enabled"}
 	switch formatFlag {
 	case jsonFormat:
 		raw, err := json.Marshal(rules)
@@ -164,6 +165,8 @@ func ruleToRow(r apiclient.AlertRuleJSON, _ bool) []string {
 		r.MatchField,
 		r.MatchValue,
 		strconv.Itoa(r.CooldownMinutes),
+		r.GroupBy,
+		strconv.Itoa(r.DigestMinutes),
 		strings.Join(uintsToStrings(r.ChannelIDs), ","),
 		boolTag(r.Enabled),
 	}
@@ -212,6 +215,8 @@ func alertRuleCreate(ctx context.Context, cmd *cli.Command) error {
 		StatusSeverity:  cmd.String("status-severity"),
 		VulnMinSeverity: cmd.String("vuln-min-severity"),
 		CooldownMinutes: int(cmd.Int("cooldown")),
+		GroupBy:         cmd.String("group-by"),
+		DigestMinutes:   int(cmd.Int("digest")),
 		ChannelIDs:      alerts.EncodeChannelIDs(channelIDs),
 		Enabled:         cmd.Bool("enabled"),
 		Info:            cmd.String("info"),

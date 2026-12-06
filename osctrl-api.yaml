@@ -15088,6 +15088,14 @@ components:
         detail:
           description: Detail is the rendered match context (bounded at match time).
           type: string
+        digest_count:
+          description: |-
+            DigestCount is how many hits one digest notification summarized, and
+            DigestMinutes is the rule's digest window at dispatch time. Both are
+            zero for an ordinary notification.
+          type: integer
+        digest_minutes:
+          type: integer
         entity:
           description: |-
             Entity is what matched: a hostname, a query name, or "node" for
@@ -16342,10 +16350,14 @@ components:
           type: integer
         created_at:
           type: string
+        digest_minutes:
+          type: integer
         enabled:
           type: boolean
         environment_id:
           type: integer
+        group_by:
+          type: string
         id:
           type: integer
         info:
@@ -17749,10 +17761,20 @@ components:
           type: array
         cooldown_minutes:
           type: integer
+        digest_minutes:
+          description: |-
+            DigestMinutes buffers hits for this many minutes and sends one
+            summarized notification. 0 notifies immediately.
+          type: integer
         enabled:
           type: boolean
         environment_id:
           type: integer
+        group_by:
+          description: |-
+            GroupBy selects what the cooldown/digest key keeps apart: detail
+            (default), entity, node or rule.
+          type: string
         info:
           type: string
         match_field:

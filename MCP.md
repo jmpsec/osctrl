@@ -167,7 +167,7 @@ Always available. Nothing here mutates anything.
 | `get_santa_report` | Ready for lockdown, top blocked binaries and team IDs, and coverage gaps over the last `days` (1 to 30, default 14). |
 | `list_santa_file_access_events` | Violations of MDM-deployed file access rules, newest first, optionally for one machine. Paged like `list_santa_events`. |
 | `get_santa_binary` | What osctrl knows about one file by SHA-256: identity, counts, rules naming it, and its cached risk verdict. It never runs a risk check, so no hash is sent to VirusTotal or a webhook. |
-| `list_alert_rules` | The alert rules: what osctrl watches and notifies on, with the rule id the suppression tools scope by. Patterns are left out. Capped by `limit` (default 100, maximum 500). |
+| `list_alert_rules` | The alert rules: what osctrl watches and notifies on, with the rule id the suppression tools scope by, plus its cooldown, grouping dimension and digest window. Patterns are left out. Capped by `limit` (default 100, maximum 500). |
 | `list_alert_silences` | The alert silences and maintenance windows: what is muted, by whom and until when, with status `active`, `scheduled` or `expired`. Live rows first; optionally only one environment. Same cap. |
 | `list_alert_acknowledgements` | The acknowledgements: who owns which rule's alerts, narrowed by node or entity, until when. Live rows first, same cap. |
 

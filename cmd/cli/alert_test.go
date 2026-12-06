@@ -83,7 +83,8 @@ func TestAlertRuleNewFlagsPropagate(t *testing.T) {
 	for i, run := range []func(...string) (string, error){rig.RunDB, rig.RunAPI} {
 		name := []string{"db", "api"}[i]
 		_, err := run("alert", "rule-create", "--name", name, "--source", "status_log", "--match-value", "x",
-			"--environment", "1", "--node-uuid", " NODE-1 ", "--status-severity", "error", "--info", "why "+name)
+			"--environment", "1", "--node-uuid", " NODE-1 ", "--status-severity", "error", "--info", "why "+name,
+			"--group-by", "rule", "--digest", "90")
 		require.NoError(t, err)
 	}
 	// The API refuses vuln_finding without vulnerability monitoring (the rig
@@ -100,6 +101,8 @@ func TestAlertRuleNewFlagsPropagate(t *testing.T) {
 				require.Equal(t, "NODE-1", r.NodeUUID)
 				require.Equal(t, "error", r.StatusSeverity)
 				require.Equal(t, "why "+r.Name, r.Info)
+				require.Equal(t, "rule", r.GroupBy)
+				require.Equal(t, 90, r.DigestMinutes)
 			default:
 				require.Equal(t, "kev", r.VulnMinSeverity)
 			}

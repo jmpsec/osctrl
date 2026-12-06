@@ -491,7 +491,8 @@ func vulnAdvisoryHit(r *compiledRule, group []FindingSnapshot) Hit {
 	h := Hit{
 		RuleID: r.id, RuleName: r.name,
 		EnvironmentID: f.EnvironmentID, Environment: f.Environment,
-		CooldownMinutes: r.cooldownMinutes, Channels: r.channels,
+		CooldownMinutes: r.cooldownMinutes, GroupBy: r.groupBy, DigestMinutes: r.digestMinutes,
+		Channels: r.channels,
 	}
 	if len(group) == 1 {
 		h.NodeUUID = f.NodeUUID
@@ -532,6 +533,7 @@ func vulnDigestHit(r *compiledRule, rest []string, byAdvisory map[string][]Findi
 		Entity: entity,
 		Detail: truncateDetail(fmt.Sprintf("%d more advisories %s %d node(s) in %s; this rule notifies at most %d advisories per hour, so see the Vulnerabilities page for the rest",
 			len(rest), verb, len(nodes), first.Environment, maxVulnHitsPerRule)),
-		CooldownMinutes: r.cooldownMinutes, Channels: r.channels,
+		CooldownMinutes: r.cooldownMinutes, GroupBy: r.groupBy, DigestMinutes: r.digestMinutes,
+		Channels: r.channels,
 	}
 }

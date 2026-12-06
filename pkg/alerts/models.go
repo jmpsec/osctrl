@@ -65,6 +65,29 @@ const (
 	MatchTypeRegex     = "regex"
 )
 
+// Grouping dimensions. The dimension is the part of a hit that the
+// cooldown/digest key keeps apart, so narrowing it collapses more hits
+// into one notification.
+const (
+	// GroupByDetail keys on rule + entity + match detail (the original
+	// behavior): two different suspicious paths on one node alert apart.
+	GroupByDetail = "detail"
+	// GroupByEntity keys on rule + entity: different details of the same
+	// entity collapse.
+	GroupByEntity = "entity"
+	// GroupByNode keys on rule + node: every match on one node collapses,
+	// across entities.
+	GroupByNode = "node"
+	// GroupByRule keys on the rule only: one notification per rule and
+	// window, fleet-wide.
+	GroupByRule = "rule"
+)
+
+// MaxDigestMinutes bounds a rule's digest window. A day is long enough to
+// batch a noisy rule without letting a digest sit unreported for so long
+// that it stops being useful.
+const MaxDigestMinutes = 1440
+
 // AlertRule is one operator-defined alert. Name + EnvironmentID are
 // unique together (gorm composite index below), mirroring saved
 // queries and log sinks.
@@ -96,6 +119,13 @@ type AlertRule struct {
 	// rule+entity within this window. 0 = alert on every match (subject
 	// to the global default cooldown).
 	CooldownMinutes int `gorm:"default:0"`
+	// GroupBy selects the dimensions of the cooldown/digest key: detail
+	// (default), entity, node or rule. Empty means detail.
+	GroupBy string `gorm:"size:16;default:detail"`
+	// DigestMinutes, when greater than zero, buffers matching hits for
+	// this many minutes and sends one summarized notification instead of
+	// alerting on each one. 0 = notify immediately (subject to cooldown).
+	DigestMinutes int `gorm:"default:0"`
 	// ChannelIDs is a JSON-encoded array of alert_channel IDs. Empty
 	// array = no channels yet; the rule matches but nothing is sent.
 	ChannelIDs string `gorm:"type:text"`
@@ -160,6 +190,11 @@ type AlertHistory struct {
 	// SuppressedBy names the acknowledgement or silence owner, so the
 	// history view shows who muted the alert.
 	SuppressedBy string `gorm:"size:128" json:"suppressed_by,omitempty"`
+	// DigestCount is how many hits one digest notification summarized, and
+	// DigestMinutes is the rule's digest window at dispatch time. Both are
+	// zero for an ordinary notification.
+	DigestCount   int `gorm:"default:0" json:"digest_count,omitempty"`
+	DigestMinutes int `gorm:"default:0" json:"digest_minutes,omitempty"`
 }
 
 // TableName overrides the default table name.

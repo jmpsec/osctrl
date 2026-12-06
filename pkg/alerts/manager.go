@@ -42,6 +42,7 @@ func NewManager(backend *gorm.DB) *Manager {
 func (m *Manager) CreateRule(rule AlertRule) (AlertRule, error) {
 	rule.Name = strings.TrimSpace(rule.Name)
 	rule.NodeUUID = strings.TrimSpace(rule.NodeUUID)
+	rule.GroupBy = normalizeGroupBy(rule.GroupBy)
 	rule.VulnMinSeverity = normalizeVulnMin(rule.VulnMinSeverity)
 	if err := ValidateRule(rule); err != nil {
 		return AlertRule{}, err
@@ -65,6 +66,7 @@ func (m *Manager) CreateRule(rule AlertRule) (AlertRule, error) {
 // UpdateRule replaces the mutable fields of an existing rule.
 func (m *Manager) UpdateRule(id uint, rule AlertRule) (AlertRule, error) {
 	rule.Name = strings.TrimSpace(rule.Name)
+	rule.GroupBy = normalizeGroupBy(rule.GroupBy)
 	rule.VulnMinSeverity = normalizeVulnMin(rule.VulnMinSeverity)
 	if err := ValidateRule(rule); err != nil {
 		return AlertRule{}, err
@@ -84,6 +86,8 @@ func (m *Manager) UpdateRule(id uint, rule AlertRule) (AlertRule, error) {
 		"status_severity":   rule.StatusSeverity,
 		"vuln_min_severity": rule.VulnMinSeverity,
 		"cooldown_minutes":  rule.CooldownMinutes,
+		"group_by":          rule.GroupBy,
+		"digest_minutes":    rule.DigestMinutes,
 		"channel_ids":       rule.ChannelIDs,
 		"enabled":           rule.Enabled,
 		"info":              rule.Info,

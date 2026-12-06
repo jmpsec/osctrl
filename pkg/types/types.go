@@ -1085,9 +1085,15 @@ type AlertRuleCreateRequest struct {
 	// critical, high, medium, low or any.
 	VulnMinSeverity string `json:"vuln_min_severity,omitempty"`
 	CooldownMinutes int    `json:"cooldown_minutes,omitempty"`
-	ChannelIDs      []uint `json:"channel_ids,omitempty"`
-	Enabled         bool   `json:"enabled"`
-	Info            string `json:"info,omitempty"`
+	// GroupBy selects what the cooldown/digest key keeps apart: detail
+	// (default), entity, node or rule.
+	GroupBy string `json:"group_by,omitempty"`
+	// DigestMinutes buffers hits for this many minutes and sends one
+	// summarized notification. 0 notifies immediately.
+	DigestMinutes int    `json:"digest_minutes,omitempty"`
+	ChannelIDs    []uint `json:"channel_ids,omitempty"`
+	Enabled       bool   `json:"enabled"`
+	Info          string `json:"info,omitempty"`
 }
 
 // AlertChannelCreateRequest is the body for POST /api/v1/alerts/channels

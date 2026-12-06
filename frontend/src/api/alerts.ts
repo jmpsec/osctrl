@@ -28,6 +28,10 @@ export interface AlertRule {
   status_severity: string;
   vuln_min_severity?: string;
   cooldown_minutes: number;
+  /** What the cooldown/digest key keeps apart: detail | entity | node | rule. */
+  group_by: string;
+  /** Buffer minutes before one summarized digest; 0 notifies immediately. */
+  digest_minutes: number;
   channel_ids: number[];
   enabled: boolean;
   info: string;
@@ -62,6 +66,10 @@ export interface AlertHistoryEntry {
   outcome?: string;
   /** Owner of the acknowledgement or silence that muted the hit. */
   suppressed_by?: string;
+  /** How many hits a digest notification summarized; 0 for an ordinary row. */
+  digest_count?: number;
+  /** The rule's digest window at dispatch time, in minutes. */
+  digest_minutes?: number;
 }
 
 /** Outcomes a history row can carry; mirrors alerts.HistoryOutcome*. */
@@ -144,6 +152,8 @@ export interface AlertRuleRequest {
   status_severity?: string;
   vuln_min_severity?: string;
   cooldown_minutes?: number;
+  group_by?: string;
+  digest_minutes?: number;
   channel_ids?: number[];
   enabled: boolean;
   info?: string;

@@ -96,6 +96,10 @@ func register(cfg *config.ServiceParameters) {
 		// Tag-scoped silences (maintenance windows). Re-runs AutoMigrate on
 		// AlertSilence to add tag_id without editing the applied 2750.
 		addModels(2760, "alert_silence_tags", &alerts.AlertSilence{})
+		// Alert grouping and digest windows. Re-runs AutoMigrate on AlertRule
+		// (group_by, digest_minutes) and AlertHistory (digest_count,
+		// digest_minutes) rather than editing the applied 2300/2750.
+		addModels(2770, "alert_grouping_digest", &alerts.AlertRule{}, &alerts.AlertHistory{})
 	}
 	if allFeatures || cfg.Service.PostureEnabled {
 		addRaw(2400, "posture", "posture-v1", posture.Migrate)

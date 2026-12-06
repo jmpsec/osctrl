@@ -41,6 +41,12 @@ type WorkerMetrics struct {
 	// Acknowledged and Silenced count hits muted by each workflow.
 	Acknowledged atomic.Uint64
 	Silenced     atomic.Uint64
+	// Digested counts hits buffered into a digest window, DigestsSent the
+	// summarized notifications delivered, and DigestFailed the digest
+	// deliveries that had to be requeued.
+	Digested     atomic.Uint64
+	DigestsSent  atomic.Uint64
+	DigestFailed atomic.Uint64
 	// Failed counts sink errors.
 	Failed atomic.Uint64
 }
@@ -64,6 +70,9 @@ type WorkerSnapshot struct {
 	Collapsed     uint64
 	Acknowledged  uint64
 	Silenced      uint64
+	Digested      uint64
+	DigestsSent   uint64
+	DigestFailed  uint64
 	Dropped       uint64
 	Failed        uint64
 }
@@ -81,6 +90,9 @@ func (w *Worker) MetricsSnapshot() WorkerSnapshot {
 		Collapsed:     w.metrics.Collapsed.Load(),
 		Acknowledged:  w.metrics.Acknowledged.Load(),
 		Silenced:      w.metrics.Silenced.Load(),
+		Digested:      w.metrics.Digested.Load(),
+		DigestsSent:   w.metrics.DigestsSent.Load(),
+		DigestFailed:  w.metrics.DigestFailed.Load(),
 		Dropped:       w.metrics.Dropped.Load(),
 		Failed:        w.metrics.Failed.Load(),
 	}
@@ -97,6 +109,15 @@ type claimGate interface {
 // flood does not turn into a history flood. *State implements it.
 type suppressionAuditGate interface {
 	ClaimSuppressionAudit(ctx context.Context, h Hit, suppressionID uint) (bool, error)
+}
+
+// digestGate buffers hits into windows and returns the ones whose deadline
+// has passed. *State implements it; a state without it (nil Redis, test
+// doubles) simply dispatches every hit immediately.
+type digestGate interface {
+	AddDigest(ctx context.Context, h Hit) (bool, error)
+	ClaimDueDigests(ctx context.Context, now time.Time, limit int) ([]Hit, error)
+	RequeueDigest(ctx context.Context, h Hit) error
 }
 
 // Worker is the dispatch pipeline behind the matcher.
@@ -119,6 +140,10 @@ type Worker struct {
 	syncFlush bool
 	// now is overridable in tests for silence/acknowledgement expiry.
 	now func() time.Time
+	// digestInterval is the flusher cadence; overridable in tests.
+	digestInterval time.Duration
+	// digestTimeout bounds one flusher pass.
+	digestTimeout time.Duration
 }
 
 // Worker defaults tuned for the ingest goroutine's non-blocking
@@ -127,6 +152,12 @@ type Worker struct {
 const (
 	defaultQueueSize = 8192
 	defaultWorkers   = 2
+	// defaultDigestFlushInterval is how often the worker checks for expired
+	// digest windows. A digest is at most this much late.
+	defaultDigestFlushInterval = 30 * time.Second
+	// digestFlushTimeout bounds one flusher pass so a slow sink cannot hold
+	// the goroutine (and shutdown) indefinitely.
+	digestFlushTimeout = 2 * time.Minute
 )
 
 // NewWorker builds and starts the dispatch worker pool. store is the
@@ -150,10 +181,16 @@ func NewWorker(store *Store, state claimGate, manager *Manager, sink DispatchSin
 		stop:            make(chan struct{}),
 		sinkSelfRecords: sink != nil && isSelfRecordingSink(sink),
 		now:             time.Now,
+		digestInterval:  defaultDigestFlushInterval,
+		digestTimeout:   digestFlushTimeout,
 	}
 	for i := 0; i < workers; i++ {
 		w.wg.Add(1)
 		go w.run()
+	}
+	if _, ok := state.(digestGate); ok {
+		w.wg.Add(1)
+		go w.runDigestFlusher()
 	}
 	return w
 }
@@ -281,6 +318,23 @@ func (w *Worker) dispatch(ctx context.Context, h Hit) bool {
 		}
 	}
 
+	// Digest gate. A rule with a digest window buffers the hit instead of
+	// notifying. It runs after suppression (a muted hit is not buffered) and
+	// before the cooldown, which a digest replaces. Hits carrying actions —
+	// Slack approval buttons — must stay individual, so they skip it. With
+	// no digest-capable state (no Redis) the hit dispatches immediately.
+	if h.DigestMinutes > 0 && len(h.Actions) == 0 {
+		if gate, ok := w.state.(digestGate); ok {
+			buffered, err := gate.AddDigest(ctx, h)
+			if err != nil {
+				log.Warn().Err(err).Msg("alert digest buffering failed — dispatching immediately")
+			} else if buffered {
+				w.metrics.Digested.Add(1)
+				return true
+			}
+		}
+	}
+
 	// Cooldown gate. A nil state (no Redis configured) fails open.
 	if w.state != nil {
 		ok, err := w.state.Claim(ctx, h)
@@ -315,12 +369,14 @@ func (w *Worker) dispatch(ctx context.Context, h Hit) bool {
 	// the no-channel bootstrap path in cmd/tls).
 	if w.manager != nil && !w.sinkSelfRecords {
 		if err := w.manager.RecordHistory(AlertHistory{
-			RuleID:      h.RuleID,
-			RuleName:    h.RuleName,
-			Environment: h.Environment,
-			NodeUUID:    h.NodeUUID,
-			Entity:      h.Entity,
-			Detail:      h.Detail,
+			RuleID:        h.RuleID,
+			RuleName:      h.RuleName,
+			Environment:   h.Environment,
+			NodeUUID:      h.NodeUUID,
+			Entity:        h.Entity,
+			Detail:        h.Detail,
+			DigestCount:   h.DigestCount,
+			DigestMinutes: h.DigestMinutes,
 		}); err != nil {
 			log.Err(err).Msg("recording alert history failed")
 		}
@@ -349,15 +405,137 @@ func (w *Worker) recordSuppressed(ctx context.Context, h Hit, sup *Suppression) 
 		detail = h.HistoryDetail
 	}
 	if err := w.manager.RecordHistory(AlertHistory{
-		RuleID:       h.RuleID,
-		RuleName:     h.RuleName,
-		Environment:  h.Environment,
-		NodeUUID:     h.NodeUUID,
-		Entity:       h.Entity,
-		Detail:       detail,
-		Outcome:      sup.Kind,
-		SuppressedBy: sup.Owner,
+		RuleID:        h.RuleID,
+		RuleName:      h.RuleName,
+		Environment:   h.Environment,
+		NodeUUID:      h.NodeUUID,
+		Entity:        h.Entity,
+		Detail:        detail,
+		Outcome:       sup.Kind,
+		SuppressedBy:  sup.Owner,
+		DigestCount:   h.DigestCount,
+		DigestMinutes: h.DigestMinutes,
 	}); err != nil {
 		log.Err(err).Msg("recording suppressed alert history failed")
 	}
+}
+
+// deliverDigest sends one claimed digest. It runs the same suppression check
+// as a live hit — a silence created after the window opened still mutes it —
+// and writes the same history row, with the summarized count. Delivery goes
+// through the sink once, not per original hit.
+func (w *Worker) deliverDigest(ctx context.Context, h Hit) bool {
+	ctx, span := tracing.StartSpan(ctx, "alerts.digest")
+	defer span.End()
+
+	if w.manager != nil {
+		now := time.Now()
+		if w.now != nil {
+			now = w.now()
+		}
+		sup, err := w.manager.ActiveSuppression(h, now)
+		if err != nil {
+			log.Warn().Err(err).Msg("alert digest suppression lookup failed — dispatching anyway")
+		} else if sup != nil {
+			switch sup.Kind {
+			case HistoryOutcomeAcknowledged:
+				w.metrics.Acknowledged.Add(1)
+			case HistoryOutcomeSilenced:
+				w.metrics.Silenced.Add(1)
+			}
+			w.recordSuppressed(ctx, h, sup)
+			return true
+		}
+	}
+
+	if w.sink != nil {
+		if err := w.sink.Dispatch(ctx, h); err != nil {
+			w.metrics.Failed.Add(1)
+			w.metrics.DigestFailed.Add(1)
+			log.Err(err).
+				Uint("rule_id", h.RuleID).
+				Int("digest_count", h.DigestCount).
+				Msg("alert digest dispatch failed")
+			// Put the window back so the next pass retries it, merging with
+			// any hits that arrived for the same key in the meantime.
+			if gate, ok := w.state.(digestGate); ok {
+				if err := gate.RequeueDigest(ctx, h); err != nil {
+					log.Warn().Err(err).Msg("alert digest requeue failed")
+				}
+			}
+			return false
+		}
+	}
+	w.metrics.Dispatched.Add(1)
+	w.metrics.DigestsSent.Add(1)
+	if w.manager != nil && !w.sinkSelfRecords {
+		if err := w.manager.RecordHistory(AlertHistory{
+			RuleID:        h.RuleID,
+			RuleName:      h.RuleName,
+			Environment:   h.Environment,
+			NodeUUID:      h.NodeUUID,
+			Entity:        h.Entity,
+			Detail:        h.Detail,
+			DigestCount:   h.DigestCount,
+			DigestMinutes: h.DigestMinutes,
+		}); err != nil {
+			log.Err(err).Msg("recording digest history failed")
+		}
+	}
+	return true
+}
+
+// runDigestFlusher periodically dispatches expired digest windows.
+func (w *Worker) runDigestFlusher() {
+	defer w.wg.Done()
+	interval := w.digestInterval
+	if interval <= 0 {
+		interval = defaultDigestFlushInterval
+	}
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-w.stop:
+			w.flushDigests(context.Background())
+			return
+		case <-ticker.C:
+			timeout := w.digestTimeout
+			if timeout <= 0 {
+				timeout = digestFlushTimeout
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), timeout)
+			w.flushDigests(ctx)
+			cancel()
+		}
+	}
+}
+
+// FlushDigests runs one flusher pass inline. The worker's own goroutine uses
+// it on a ticker; tests call it directly.
+func (w *Worker) FlushDigests(ctx context.Context) int {
+	if w == nil {
+		return 0
+	}
+	return w.flushDigests(ctx)
+}
+
+func (w *Worker) flushDigests(ctx context.Context) int {
+	gate, ok := w.state.(digestGate)
+	if !ok {
+		return 0
+	}
+	now := time.Now()
+	if w.now != nil {
+		now = w.now()
+	}
+	hits, err := gate.ClaimDueDigests(ctx, now, digestFlushBatch)
+	if err != nil {
+		log.Warn().Err(err).Msg("alert digest flush failed — will retry")
+		return 0
+	}
+	for _, h := range hits {
+		w.deliverDigest(ctx, h)
+	}
+	return len(hits)
 }

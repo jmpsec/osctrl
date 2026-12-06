@@ -286,6 +286,8 @@ func init() {
 						&cli.StringFlag{Name: "match-field", Usage: "Field to match (empty = any field)"},
 						&cli.StringFlag{Name: "match-value", Aliases: []string{"v"}, Usage: "Pattern to match"},
 						&cli.IntFlag{Name: "cooldown", Value: 0, Usage: "Cooldown minutes between repeat alerts"},
+						&cli.StringFlag{Name: "group-by", Value: "detail", Usage: "Collapse dimensions: detail | entity | node | rule"},
+						&cli.IntFlag{Name: "digest", Value: 0, Usage: "Buffer minutes before sending one summarized digest (0 = notify immediately)"},
 						&cli.StringFlag{Name: "channels", Usage: "Comma-separated channel IDs"},
 						&cli.BoolFlag{Name: "enabled", Value: true, Usage: "Create the rule enabled"},
 						&cli.UintFlag{Name: "environment", Aliases: []string{"e"}, Value: 0, Usage: "Environment ID (0 = global)"},

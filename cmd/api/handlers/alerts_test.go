@@ -161,6 +161,46 @@ func TestAlertRuleCRUDRoundTrip(t *testing.T) {
 	require.Equal(t, http.StatusNotFound, rr.Code)
 }
 
+func TestAlertRuleGroupingAndDigestRoundTrip(t *testing.T) {
+	h := setupAlertsHandler(t)
+
+	body := ruleBody()
+	body["group_by"] = "entity"
+	body["digest_minutes"] = 45
+	rr := call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", body)
+	require.Equal(t, http.StatusCreated, rr.Code)
+	var created alertRuleDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &created))
+	require.Equal(t, "entity", created.GroupBy)
+	require.Equal(t, 45, created.DigestMinutes)
+
+	// The grouping dimension is validated against the closed set.
+	bad := ruleBody()
+	bad["name"] = "bad-group"
+	bad["group_by"] = "hostname"
+	rr = call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", bad)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+
+	// The digest window is bounded.
+	bad = ruleBody()
+	bad["name"] = "bad-digest"
+	bad["digest_minutes"] = alerts.MaxDigestMinutes + 1
+	rr = call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", bad)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+
+	// Update round-trips both fields.
+	rr = callWithID(t, h.AlertRulesUpdateHandler, http.MethodPut, "/api/v1/alerts/rules/{id}", created.ID, map[string]any{
+		"name": "sudoers-write", "environment_id": 0, "source": "result_log",
+		"match_type": "substring", "match_value": "/etc/sudoers",
+		"group_by": "rule", "digest_minutes": 120, "enabled": true,
+	})
+	require.Equal(t, http.StatusOK, rr.Code)
+	var updated alertRuleDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &updated))
+	require.Equal(t, "rule", updated.GroupBy)
+	require.Equal(t, 120, updated.DigestMinutes)
+}
+
 func TestAlertRuleCreateRejectsInvalidSource(t *testing.T) {
 	h := setupAlertsHandler(t)
 	body := map[string]any{

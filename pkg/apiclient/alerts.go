@@ -47,6 +47,8 @@ type AlertRuleJSON struct {
 	StatusSeverity  string `json:"status_severity"`
 	VulnMinSeverity string `json:"vuln_min_severity"`
 	CooldownMinutes int    `json:"cooldown_minutes"`
+	GroupBy         string `json:"group_by"`
+	DigestMinutes   int    `json:"digest_minutes"`
 	ChannelIDs      []uint `json:"channel_ids"`
 	Enabled         bool   `json:"enabled"`
 	Info            string `json:"info"`
@@ -93,6 +95,8 @@ func (api *OsctrlAPI) CreateAlertRule(rule alerts.AlertRule) error {
 		StatusSeverity  string `json:"status_severity,omitempty"`
 		VulnMinSeverity string `json:"vuln_min_severity,omitempty"`
 		CooldownMinutes int    `json:"cooldown_minutes,omitempty"`
+		GroupBy         string `json:"group_by,omitempty"`
+		DigestMinutes   int    `json:"digest_minutes,omitempty"`
 		ChannelIDs      []uint `json:"channel_ids,omitempty"`
 		Enabled         bool   `json:"enabled"`
 		Info            string `json:"info,omitempty"`
@@ -101,6 +105,7 @@ func (api *OsctrlAPI) CreateAlertRule(rule alerts.AlertRule) error {
 		NodeUUID: rule.NodeUUID, VulnMinSeverity: rule.VulnMinSeverity,
 		MatchType: rule.MatchType, MatchField: rule.MatchField, MatchValue: rule.MatchValue,
 		StatusSeverity: rule.StatusSeverity, CooldownMinutes: rule.CooldownMinutes,
+		GroupBy: rule.GroupBy, DigestMinutes: rule.DigestMinutes,
 		ChannelIDs: alerts.DecodeChannelIDsOrEmpty(rule.ChannelIDs), Enabled: rule.Enabled, Info: rule.Info,
 	}
 	jsonMessage, err := json.Marshal(body)
