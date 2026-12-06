@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
@@ -51,6 +52,16 @@ func CreateQueryCarve(data ProcessingQuery, manager Managers, newQuery queries.D
 		}
 		return targetNodesID, nil
 	}
+	// Drop empty selector entries so unset CLI values ([""]) preserve active selectors.
+	// This runs after the empty-target check, so an all-blank request targets zero nodes.
+	dropEmpty := func(values []string) []string {
+		return slices.DeleteFunc(slices.Clone(values), func(v string) bool { return v == "" })
+	}
+	data.Envs = dropEmpty(data.Envs)
+	data.Platforms = dropEmpty(data.Platforms)
+	data.UUIDs = dropEmpty(data.UUIDs)
+	data.Hosts = dropEmpty(data.Hosts)
+	data.Tags = dropEmpty(data.Tags)
 	// Selectors combine with AND: the first one sets the candidates and each
 	// later one narrows them, so a selector that matches nothing leaves nothing.
 	filtered := false

@@ -75,6 +75,10 @@ func TestCreateQueryCarveEmptySelectorNarrowsToNothing(t *testing.T) {
 		{"platform matches nothing, host matches", ProcessingQuery{EnvID: env.ID, Platforms: []string{"darwin"}, Hosts: []string{"web-1"}}, nil},
 		{"unknown environment, platform matches", ProcessingQuery{EnvID: env.ID, Envs: []string{"missing"}, Platforms: []string{"linux"}}, nil},
 		{"both match", ProcessingQuery{EnvID: env.ID, Platforms: []string{"linux"}, Hosts: []string{"web-1"}}, []uint{node.ID}},
+		{"unset CLI selectors with matching uuid", ProcessingQuery{EnvID: env.ID, UUIDs: []string{"LINUX-1"}, Platforms: []string{""}, Hosts: []string{""}, Tags: []string{""}}, []uint{node.ID}},
+		{"mixed empty and matching entries", ProcessingQuery{EnvID: env.ID, UUIDs: []string{"", "LINUX-1"}, Platforms: []string{""}}, []uint{node.ID}},
+		{"only empty selectors", ProcessingQuery{EnvID: env.ID, Platforms: []string{""}, Hosts: []string{""}, Tags: []string{""}}, nil},
+		{"mismatching platform alongside empty tag", ProcessingQuery{EnvID: env.ID, Platforms: []string{"darwin"}, Hosts: []string{"web-1"}, Tags: []string{""}}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := CreateQueryCarve(tc.data, manager, queries.DistributedQuery{})

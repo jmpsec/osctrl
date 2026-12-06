@@ -30,7 +30,8 @@ package main
 //   - users: list, get, me, permissions GET/POST, permissions/all, token
 //     refresh/delete, user actions
 //   - settings: list, by service, by service+env, PATCH
-//   - carves: complete/delete/expire action
+//   - queries: run
+//   - carves: run, complete/delete/expire action
 //   - alerts: rules and channels CRUD, channel types/test, history, apply;
 //     silences and acknowledgements list/create/delete
 //   - santa: rules list and import
@@ -384,7 +385,10 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"POST /api/v1/alerts/acknowledgements", "AlertAcknowledgementsCreateHandler"},
 	{"DELETE /api/v1/alerts/acknowledgements/{id}", "AlertAcknowledgementsDeleteHandler"},
 	{"POST /api/v1/alerts/apply", "AlertsApplyHandler"},
+	// queries
+	{"POST /api/v1/queries/{env}", "QueriesRunHandler"},
 	// carves
+	{"POST /api/v1/carves/{env}", "CarvesRunHandler"},
 	{"POST /api/v1/carves/{env}/{action}/{name}", "CarvesActionHandler"},
 	// audit logs
 	{"GET /api/v1/audit-logs", "AuditLogsHandler"},
