@@ -274,7 +274,7 @@ sum by (class) (rate(osctrl_api_retention_pruned_total[1h]))
 
 - Standalone `osctrl-mcp` authenticates to `osctrl-api` with its configured bearer token. The token's per-environment permissions bound every tool call.
 - Hosted MCP accepts the same bearer-token or session identity as the surrounding API and dispatches calls through existing handlers, preserving endpoint-specific permission checks.
-- Read tools are always registered. Query and tag mutations are registered only when the independent MCP write switch is enabled; normal query/admin permissions still apply afterward. Alert tools follow the same split: rules, silences and acknowledgements are readable by alert and read-only admins, while creating or revoking them needs the write switch and the alert-admin role; the server records the caller as owner, and the tools bound every agent-created suppression to seven days.
+- Read tools are always registered. Query and tag mutations are registered only when the independent MCP write switch is enabled; normal query/admin permissions still apply afterward. Alert tools follow the same split: rules, silences and acknowledgements are readable by alert and read-only admins, while creating or revoking them needs the write switch and the alert-admin role; the server records the caller as owner, and the tools bound every agent-created suppression to seven days. Alert admins may also list tags (`GET /api/v1/tags`) so a silence can be scoped by tag name without granting the broader read-only role.
 - Hosted tool calls create MCP audit records. Standalone calls appear as ordinary authenticated REST operations in the API audit trail.
 
 ### Authorization

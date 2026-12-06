@@ -250,8 +250,8 @@ and `acknowledge_alert` are narrower than the REST endpoints they call:
   `all_alerts: true`, which cannot be combined with any of them. `tag` is
   given by name and resolved against the tags the token can list; a name
   that exists in several environments needs `environment` too. Listing
-  tags takes the read-only-admin role, so a token holding only the
-  alert-admin role cannot scope a silence by tag through this server.
+  tags takes the read-only-admin or alert-admin role, so the tag picker
+  resolves for an operator who only holds the alert-admin role.
 - **Every suppression ends within a week.** Give `duration_hours` (1 to 168)
   or an absolute end at most 168 hours ahead. The SPA and osctrl-cli accept
   longer windows; an operator who wants one drives those directly, so a mute
