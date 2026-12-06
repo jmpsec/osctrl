@@ -281,7 +281,7 @@ func init() {
 					Usage:   "Create an alert rule",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Rule name"},
-						&cli.StringFlag{Name: "source", Aliases: []string{"s"}, Usage: "Source: result_log | status_log | query_log | node_inactive | node_recovered | vuln_finding | santa_event"},
+						&cli.StringFlag{Name: "source", Aliases: []string{"s"}, Usage: "Source: result_log | status_log | query_log | node_inactive | node_recovered | vuln_finding | santa_event | santa_file_access"},
 						&cli.StringFlag{Name: "match-type", Aliases: []string{"m"}, Value: "substring", Usage: "Match type: substring | regex"},
 						&cli.StringFlag{Name: "match-field", Usage: "Field to match (empty = any field)"},
 						&cli.StringFlag{Name: "match-value", Aliases: []string{"v"}, Usage: "Pattern to match"},
@@ -319,7 +319,7 @@ func init() {
 					Usage:   "Create an alert channel",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Channel name"},
-						&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "Channel type: webhook | email"},
+						&cli.StringFlag{Name: "type", Aliases: []string{"t"}, Usage: "Channel type: webhook | email | slack | teams | pagerduty | opsgenie | sns"},
 						&cli.StringFlag{Name: "config", Usage: "Channel config as JSON"},
 						&cli.BoolFlag{Name: "enabled", Value: true, Usage: "Create the channel enabled"},
 						&cli.UintFlag{Name: "environment", Aliases: []string{"e"}, Value: 0, Usage: "Environment ID (0 = global)"},
@@ -412,10 +412,10 @@ func init() {
 			Commands: []*cli.Command{
 				{
 					Name:  "rules-export",
-					Usage: "Export the Santa rules of an environment as JSON",
+					Usage: "Export the Santa rules of an environment as JSON, or CSV when --file ends in .csv",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "environment", Aliases: []string{"e"}, Usage: "Environment name or UUID"},
-						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "File to write (default: standard output)"},
+						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "File to write; a .csv name writes CSV (default: JSON to standard output)"},
 					},
 					Action: cliWrapper(santaRulesExport),
 				},
