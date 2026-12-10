@@ -3,8 +3,11 @@ package environments
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"maps"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -370,6 +373,85 @@ func serializeSection(section string, v interface{}) (string, error) {
 		return "", fmt.Errorf("error serializing %s %w", section, err)
 	}
 	return string(out), nil
+}
+
+// ConfigSections validates an osquery configuration file and returns its
+// present sections keyed by Section*, formatted with two-space indentation.
+func ConfigSections(conf []byte) (map[string]string, error) {
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(conf, &raw); err != nil {
+		return nil, fmt.Errorf("error structuring configuration %w", err)
+	}
+	if raw == nil {
+		return nil, errors.New("error structuring configuration: expected JSON object")
+	}
+	var typed OsqueryConf
+	out := make(map[string]string, len(raw))
+	for _, s := range []struct {
+		key, name string
+		dst       any
+	}{
+		{"options", SectionOptions, &typed.Options},
+		{"schedule", SectionSchedule, &typed.Schedule},
+		{"packs", SectionPacks, &typed.Packs},
+		{"decorators", SectionDecorators, &typed.Decorators},
+		{"auto_table_construction", SectionATC, &typed.ATC},
+	} {
+		value, ok := raw[s.key]
+		if !ok {
+			continue
+		}
+		delete(raw, s.key)
+		if trimmed := bytes.TrimSpace(value); len(trimmed) == 0 || trimmed[0] != '{' {
+			return nil, fmt.Errorf("error structuring %s: expected JSON object", s.name)
+		}
+		if err := json.Unmarshal(value, s.dst); err != nil {
+			return nil, fmt.Errorf("error structuring %s %w", s.name, err)
+		}
+		var buf bytes.Buffer
+		if err := json.Indent(&buf, value, "", "  "); err != nil {
+			return nil, fmt.Errorf("error serializing %s %w", s.name, err)
+		}
+		out[s.name] = buf.String()
+	}
+	if len(raw) > 0 {
+		return nil, fmt.Errorf("osctrl stores no %s section", strings.Join(slices.Sorted(maps.Keys(raw)), ", "))
+	}
+	if len(out) == 0 {
+		return nil, errors.New("configuration has no section")
+	}
+	return out, nil
+}
+
+// SetSections updates the named configuration sections of environment name in
+// one write and refreshes the assembled configuration.
+func (environment *EnvManager) SetSections(name string, sections map[string]string) error {
+	if len(sections) == 0 {
+		return nil
+	}
+	cols := make(map[string]any, len(sections))
+	for section, value := range sections {
+		switch section {
+		case SectionOptions, SectionSchedule, SectionPacks, SectionDecorators, SectionATC:
+			if !json.Valid([]byte(value)) {
+				return fmt.Errorf("section %q is not valid JSON", section)
+			}
+			cols[section] = value
+		default:
+			return fmt.Errorf("unknown configuration section %q", section)
+		}
+	}
+	env, err := environment.Get(name)
+	if err != nil {
+		return fmt.Errorf("error getting environment %w", err)
+	}
+	if err := environment.DB.Model(&env).Updates(cols).Error; err != nil {
+		return fmt.Errorf("error updating sections %w", err)
+	}
+	if err := environment.RefreshConfiguration(env.UUID); err != nil {
+		return fmt.Errorf("sections saved, but refreshing the assembled configuration failed: %w", err)
+	}
+	return nil
 }
 
 // SetOption returns options section current with option set to value.

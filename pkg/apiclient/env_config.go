@@ -30,22 +30,34 @@ func (api *OsctrlAPI) GetEnvConfig(env string) (types.EnvConfigResponse, error) 
 }
 
 // PatchEnvConfig replaces one whole configuration section (options, schedule,
-// packs, decorators, atc or flags) of an environment with value
+// packs, decorators, atc or flags) of an environment with value.
 func (api *OsctrlAPI) PatchEnvConfig(env, section, value string) error {
+	return api.PatchEnvConfigSections(env, map[string]string{section: value})
+}
+
+// PatchEnvConfigSections updates the named configuration sections (options,
+// schedule, packs, decorators, atc or flags) of env in one PATCH request.
+func (api *OsctrlAPI) PatchEnvConfigSections(env string, sections map[string]string) error {
+	if len(sections) == 0 {
+		return nil
+	}
 	var req types.EnvConfigPatchRequest
-	field := map[string]**string{
+	fields := map[string]**string{
 		"options": &req.Options, "schedule": &req.Schedule, "packs": &req.Packs,
 		"decorators": &req.Decorators, "atc": &req.ATC, "flags": &req.Flags,
-	}[section]
-	if field == nil {
-		return fmt.Errorf("unknown configuration section %q", section)
 	}
-	*field = &value
-	jsonMessage, err := json.Marshal(req)
+	for section, value := range sections {
+		field := fields[section]
+		if field == nil {
+			return fmt.Errorf("unknown configuration section %q", section)
+		}
+		*field = &value
+	}
+	body, err := json.Marshal(req)
 	if err != nil {
 		return fmt.Errorf("error marshaling data - %w", err)
 	}
-	if raw, err := api.ReqGeneric(http.MethodPatch, api.envConfigURL(env), bytes.NewReader(jsonMessage)); err != nil {
+	if raw, err := api.ReqGeneric(http.MethodPatch, api.envConfigURL(env), bytes.NewReader(body)); err != nil {
 		return fmt.Errorf("error api request - %w - %s", err, string(raw))
 	}
 	return nil

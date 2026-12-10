@@ -7,7 +7,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -1173,5 +1175,39 @@ func removePackQuery(ctx context.Context, cmd *cli.Command) error {
 		return err
 	}
 	fmt.Printf("✅ query %s was removed from pack %s successfully\n", queryName, packName)
+	return nil
+}
+
+func importConfig(ctx context.Context, cmd *cli.Command) error {
+	envName, file := cmd.String("name"), cmd.String("file")
+	if envName == "" {
+		return errors.New("environment name is required")
+	}
+	if file == "" {
+		return errors.New("configuration file is required")
+	}
+	conf, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	sections, err := environments.ConfigSections(conf)
+	if err != nil {
+		return err
+	}
+	if dbFlag {
+		e, err := envs.Get(envName)
+		if err != nil {
+			return err
+		}
+		if err := envs.SetSections(e.UUID, sections); err != nil {
+			return err
+		}
+		auditlogsmgr.ConfAction(getShellUsername(), "config patch on env "+e.Name, "CLI", e.ID)
+	} else if apiFlag {
+		if err := osctrlAPI.PatchEnvConfigSections(envName, sections); err != nil {
+			return err
+		}
+	}
+	fmt.Printf("✅ %s imported successfully\n", strings.Join(slices.Sorted(maps.Keys(sections)), ", "))
 	return nil
 }
