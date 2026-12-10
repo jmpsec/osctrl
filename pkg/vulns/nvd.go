@@ -355,12 +355,17 @@ func parseNVD(c nvdCVE) (parsedAdvisory, []CPEProduct, error) {
 					products = append(products, CPEProduct{Vendor: n.Vendor, Product: n.Product})
 				}
 				if n.Version != "*" && n.Version != "" {
-					pr.versions = append(pr.versions, n.Version)
+					if n.Target == "" {
+						pr.versions = append(pr.versions, n.Version)
+					} else if _, ok := dottedVersion(n.Version); ok {
+						// versions carry no target: a one-version range does
+						pr.ranges = append(pr.ranges, cpeRange{StartIncluding: n.Version, EndIncluding: n.Version, Target: n.Target})
+					}
 					continue
 				}
 				pr.ranges = append(pr.ranges, cpeRange{
 					StartIncluding: m.VersionStartIncluding, StartExcluding: m.VersionStartExcluding,
-					EndIncluding: m.VersionEndIncluding, EndExcluding: m.VersionEndExcluding,
+					EndIncluding: m.VersionEndIncluding, EndExcluding: m.VersionEndExcluding, Target: n.Target,
 				})
 			}
 		}
