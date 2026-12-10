@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -108,6 +110,75 @@ func TestEnvConfigCommandsParity(t *testing.T) {
 	require.Contains(t, conf["packs"], `"custom": true`)
 	require.Contains(t, conf["packs"], "select 99")
 	require.Contains(t, conf["configuration"], "select 99")
+}
+
+// TestImportConfigParity imports one file in DB mode on pdb and in API mode
+// on papi: both store the same bytes, write one audit row, heal a malformed
+// section when overwritten, and write nothing on error.
+func TestImportConfigParity(t *testing.T) {
+	rig := newParityRig(t)
+	for _, name := range []string{"pdb", "papi"} {
+		rig.SeedEnv(name)
+		require.NoError(t, rig.Envs.UpdateOptions(name, `{"keep_opt":"v"}`))
+		require.NoError(t, rig.Envs.UpdateSchedule(name, `{"old":{"query":"select 0","interval":10}}`))
+		require.NoError(t, rig.Envs.RefreshConfiguration(name))
+		// Corrupt decorators to verify batch import heals it before refresh.
+		require.NoError(t, rig.Envs.UpdateDecorators(name, `[]`))
+	}
+	write := func(conf string) string {
+		file := filepath.Join(t.TempDir(), "osquery.conf")
+		require.NoError(t, os.WriteFile(file, []byte(conf), 0o600))
+		return file
+	}
+	file := write(`{
+		"decorators": {"load": ["SELECT 1;"]},
+		"schedule": {"posture": {"query": "SELECT 2;", "interval": 60, "snapshot": true}}
+	}`)
+	outDB, errDB := rig.RunDB("env", "import-config", "-n", "pdb", "-f", file)
+	outAPI, errAPI := rig.RunAPI("env", "import-config", "-n", "papi", "-f", file)
+	require.NoError(t, errDB)
+	require.NoError(t, errAPI)
+	require.Equal(t, "✅ decorators, schedule imported successfully\n", outDB)
+	require.Equal(t, outDB, outAPI)
+	conf := storedConf(t, rig, "pdb")
+	require.Equal(t, conf, storedConf(t, rig, "papi"))
+	require.Equal(t, `{"keep_opt":"v"}`, conf["options"], "omitted section is kept")
+	require.NotContains(t, conf["schedule"], "old", "included section is overwritten")
+	require.Contains(t, conf["configuration"], `"snapshot": true`)
+	require.Contains(t, conf["configuration"], "SELECT 1;")
+	for _, name := range []string{"pdb", "papi"} {
+		require.Len(t, envAuditRows(t, rig, name), 1, "%s: one audit row per import", name)
+	}
+
+	errCases := []struct {
+		name string
+		args []string
+		want string
+	}{
+		{name: "unknown section", args: []string{"-f", write(`{"schedule": {}, "yara": {}}`)}, want: "osctrl stores no yara section"},
+		{name: "null section", args: []string{"-f", write(`{"schedule": null}`)}, want: "error structuring schedule: expected JSON object"},
+		{name: "malformed query", args: []string{"-f", write(`{"schedule": {"q": "SELECT"}}`)}, want: "error structuring schedule"},
+		{name: "missing file", args: []string{"-f", filepath.Join(t.TempDir(), "missing")}, want: "no such file"},
+		{name: "empty file flag", args: []string{"-f", ""}, want: "configuration file is required"},
+	}
+	for _, tc := range errCases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, errDB := rig.RunDB(append([]string{"env", "import-config", "-n", "pdb"}, tc.args...)...)
+			_, errAPI := rig.RunAPI(append([]string{"env", "import-config", "-n", "papi"}, tc.args...)...)
+			require.ErrorContains(t, errDB, tc.want)
+			require.ErrorContains(t, errAPI, tc.want)
+			require.Equal(t, conf, storedConf(t, rig, "pdb"), "nothing is written")
+			require.Equal(t, conf, storedConf(t, rig, "papi"), "nothing is written")
+			require.Empty(t, envAuditRows(t, rig, "pdb"))
+			require.Empty(t, envAuditRows(t, rig, "papi"))
+		})
+	}
+	t.Run("missing env name", func(t *testing.T) {
+		_, errDB := rig.RunDB("env", "import-config", "-f", file)
+		_, errAPI := rig.RunAPI("env", "import-config", "-f", file)
+		require.ErrorContains(t, errDB, "environment name is required")
+		require.ErrorContains(t, errAPI, "environment name is required")
+	})
 }
 
 // TestEditSectionEmptyAndMalformedStored: an empty or null section is edited
