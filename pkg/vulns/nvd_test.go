@@ -261,6 +261,21 @@ func TestParseNVDGroupsVulnerableApplicationCPEs(t *testing.T) {
 	assert.Len(t, products, 2, "the not-applicable (-) version and the platform CPE are dropped")
 }
 
+func TestParseNVDKeepsTheTarget(t *testing.T) {
+	c := nvdCVE{ID: "CVE-2026-2002", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{Nodes: []nvdNode{{CPEMatch: []nvdCPEMatch{
+		{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:*:*:*:*:*:windows:*:*", VersionEndExcluding: "11.5"},
+		{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:7.21:*:*:*:*:windows:*:*"},
+		{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:beta:*:*:*:*:windows:*:*"},
+		{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:6.0:*:*:*:*:*:*:*"},
+	}}}}}}
+	p, _, err := parseNVD(c)
+	require.NoError(t, err)
+	require.Len(t, p.Affected, 1)
+	assert.JSONEq(t, `[{"end_excluding":"11.5","target":"windows"},{"start_including":"7.21","end_including":"7.21","target":"windows"}]`, p.Affected[0].Ranges,
+		"a targeted exact version is a one-version range; one without a digit never matched")
+	assert.JSONEq(t, `["6.0"]`, p.Affected[0].Versions)
+}
+
 // A short or empty answer must not pass for a complete sync: the cursor would
 // move past CVEs that were never read.
 func TestNVDIncompleteAnswersFailTheSync(t *testing.T) {

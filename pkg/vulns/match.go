@@ -189,7 +189,7 @@ func (m *Matcher) matchCPE(nodeUUID string, envID uint, pkgs []NodeSoftware, fou
 				continue
 			}
 			for _, sw := range byKey[a.Package] {
-				hit, fixed, err := cpeAffected(sw.Version, ranges, versions)
+				hit, fixed, err := cpeAffected(sw.Version, cpeRangesFor(ranges, sw.Category), versions)
 				if err != nil {
 					unassessed[sw.ID] = true
 					continue

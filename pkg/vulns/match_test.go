@@ -281,6 +281,23 @@ func TestMatchCPEKnownVendorBlocksTheFallback(t *testing.T) {
 	assert.Empty(t, f.findings(t, "M1"))
 }
 
+// iCloud for Windows (CVE-2020-27932) is not the iCloud app macOS ships.
+func TestMatchCPESkipsAnotherOperatingSystem(t *testing.T) {
+	f := newMatchFixture(t)
+	f.matcher.CPE = true
+	f.node(t, "M1", "darwin", "14.5", "14",
+		NodeSoftware{Category: CategoryApps, Name: "iCloud", Version: "1.0", Vendor: "com.apple.CloudKit.ShareBear"})
+	f.node(t, "W1", "windows", "10.0.22631", "10",
+		NodeSoftware{Category: CategoryPrograms, Name: "iCloud", Version: "7.21", Vendor: "Apple Inc."})
+	f.cpe(t, "CVE-2026-4000", SeverityHigh, "apple:icloud", []cpeRange{{EndExcluding: "11.5", Target: "windows"}}, nil)
+	require.NoError(t, f.matcher.MatchNode("M1"))
+	require.NoError(t, f.matcher.MatchNode("W1"))
+	assert.Empty(t, f.findings(t, "M1"))
+	got := f.findings(t, "W1")
+	require.Len(t, got, 1)
+	assert.Equal(t, "11.5", got[0].FixedVersion)
+}
+
 // A re-match that sees a raised severity before refreshFlags did records the
 // escalation too.
 func TestMatchRecordsEscalations(t *testing.T) {

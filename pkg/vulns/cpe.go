@@ -21,8 +21,21 @@ var cpeCategories = map[string]bool{
 	CategoryHomebrew: true, CategoryPrograms: true, CategoryApps: true, CategoryChocolatey: true,
 }
 
+// cpeTargets maps each target_sw that names an operating system to the
+// categories inventoried there. Any other target_sw limits nothing.
+var cpeTargets = map[string][]string{
+	"windows":   {CategoryPrograms, CategoryChocolatey},
+	"macos":     {CategoryApps, CategoryHomebrew},
+	"mac_os_x":  {CategoryApps, CategoryHomebrew},
+	"mac_os":    {CategoryApps, CategoryHomebrew},
+	"linux":     {CategoryHomebrew},
+	"android":   {},
+	"iphone_os": {},
+	"ipados":    {},
+}
+
 // cpeName is the part of a CPE 2.3 name matching uses.
-type cpeName struct{ Part, Vendor, Product, Version string }
+type cpeName struct{ Part, Vendor, Product, Version, Target string }
 
 // parseCPE splits a CPE 2.3 formatted string ("cpe:2.3:a:vendor:product:
 // version:..."). Backslash escapes are honored and removed, so
@@ -57,6 +70,11 @@ func parseCPE(s string) (cpeName, bool) {
 	if n.Vendor == "" || n.Vendor == "*" || n.Product == "" || n.Product == "*" {
 		return cpeName{}, false
 	}
+	if len(fields) > 8 {
+		if _, ok := cpeTargets[fields[8]]; ok {
+			n.Target = fields[8]
+		}
+	}
 	return n, true
 }
 
@@ -68,6 +86,14 @@ type cpeRange struct {
 	StartExcluding string `json:"start_excluding,omitempty"`
 	EndIncluding   string `json:"end_including,omitempty"`
 	EndExcluding   string `json:"end_excluding,omitempty"`
+	Target         string `json:"target,omitempty"` // a cpeTargets key
+}
+
+// cpeRangesFor drops the ranges of another operating system.
+func cpeRangesFor(ranges []cpeRange, category string) []cpeRange {
+	return slices.DeleteFunc(slices.Clone(ranges), func(r cpeRange) bool {
+		return r.Target != "" && !slices.Contains(cpeTargets[r.Target], category)
+	})
 }
 
 // cpeAffected compares version against an NVD product's exact versions and
