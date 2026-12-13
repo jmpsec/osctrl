@@ -87,3 +87,36 @@ func TestEnvConfigPatchStillValidatesJSONSections(t *testing.T) {
 	rr := patchEnvConfig(t, h, map[string]string{"options": "--not-json"})
 	require.Equal(t, http.StatusBadRequest, rr.Code)
 }
+
+func TestEnvConfigPatchWritesSectionsInOneUpdate(t *testing.T) {
+	h, envs := setupEnvConfigPatch(t)
+	require.NoError(t, envs.DB.Model(&environments.TLSEnvironment{}).Where("name = ?", "a").Updates(map[string]any{
+		"options": "{}", "schedule": "{}", "packs": "{}", "decorators": "{}", "atc": "{}",
+	}).Error)
+
+	var updates int
+	require.NoError(t, envs.DB.Callback().Update().Before("gorm:update").Register("test:count_env_updates", func(tx *gorm.DB) {
+		if tx.Statement.Table == "tls_environments" {
+			updates++
+		}
+	}))
+
+	rr := patchEnvConfig(t, h, map[string]string{
+		"options":    `{"schedule_splay_percent":10}`,
+		"schedule":   `{"q":{"query":"SELECT 1;","interval":60}}`,
+		"decorators": `{"load":["SELECT 2;"]}`,
+		"flags":      "--verbose=true",
+	})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	// One UPDATE persists every patched column; one UPDATE refreshes configuration.
+	require.Equal(t, 2, updates)
+
+	env, err := envs.Get("a")
+	require.NoError(t, err)
+	require.Equal(t, `{"schedule_splay_percent":10}`, env.Options)
+	require.Equal(t, `{"q":{"query":"SELECT 1;","interval":60}}`, env.Schedule)
+	require.Equal(t, `{"load":["SELECT 2;"]}`, env.Decorators)
+	require.Equal(t, "--verbose=true", env.Flags)
+	require.Contains(t, env.Configuration, "SELECT 1;")
+	require.Contains(t, env.Configuration, "SELECT 2;")
+}

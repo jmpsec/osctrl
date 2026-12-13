@@ -303,7 +303,7 @@ func (environment *EnvManager) GenEmptyConfiguration(indent bool) string {
 	return str
 }
 
-// Configuration sections EditSection and the pure edit functions work on.
+// Configuration sections EditSection, SetSections, and the pure edit functions work on.
 const (
 	SectionOptions    = "options"
 	SectionSchedule   = "schedule"
@@ -311,6 +311,15 @@ const (
 	SectionDecorators = "decorators"
 	SectionATC        = "atc"
 )
+
+// sectionFields maps each Section* name to its field on TLSEnvironment.
+var sectionFields = map[string]func(*TLSEnvironment) string{
+	SectionOptions:    func(e *TLSEnvironment) string { return e.Options },
+	SectionSchedule:   func(e *TLSEnvironment) string { return e.Schedule },
+	SectionPacks:      func(e *TLSEnvironment) string { return e.Packs },
+	SectionDecorators: func(e *TLSEnvironment) string { return e.Decorators },
+	SectionATC:        func(e *TLSEnvironment) string { return e.ATC },
+}
 
 // EditSection reads one stored configuration section of environment name,
 // applies edit to it, stores the result and refreshes the assembled
@@ -320,32 +329,20 @@ func (environment *EnvManager) EditSection(name, section string, edit func(curre
 	if err != nil {
 		return fmt.Errorf("error getting environment %w", err)
 	}
-	var current string
-	var update func(string, string) error
-	switch section {
-	case SectionOptions:
-		current, update = env.Options, environment.UpdateOptions
-	case SectionSchedule:
-		current, update = env.Schedule, environment.UpdateSchedule
-	case SectionPacks:
-		current, update = env.Packs, environment.UpdatePacks
-	case SectionDecorators:
-		current, update = env.Decorators, environment.UpdateDecorators
-	case SectionATC:
-		current, update = env.ATC, environment.UpdateATC
-	default:
+	get, ok := sectionFields[section]
+	if !ok {
 		return fmt.Errorf("unknown configuration section %q", section)
 	}
-	updated, err := edit(current)
+	updated, err := edit(get(&env))
 	if err != nil {
 		return err
 	}
-	if err := update(name, updated); err != nil {
+	if err := environment.DB.Model(&env).Update(section, updated).Error; err != nil {
 		return fmt.Errorf("error updating %s %w", section, err)
 	}
 	// The section is stored; a failure here means another stored section is
 	// malformed and the assembled configuration was not rebuilt.
-	if err := environment.RefreshConfiguration(name); err != nil {
+	if err := environment.RefreshConfiguration(env.UUID); err != nil {
 		return fmt.Errorf("%s saved, but refreshing the assembled configuration failed: %w", section, err)
 	}
 	return nil
@@ -431,15 +428,13 @@ func (environment *EnvManager) SetSections(name string, sections map[string]stri
 	}
 	cols := make(map[string]any, len(sections))
 	for section, value := range sections {
-		switch section {
-		case SectionOptions, SectionSchedule, SectionPacks, SectionDecorators, SectionATC:
-			if !json.Valid([]byte(value)) {
-				return fmt.Errorf("section %q is not valid JSON", section)
-			}
-			cols[section] = value
-		default:
+		if _, ok := sectionFields[section]; !ok {
 			return fmt.Errorf("unknown configuration section %q", section)
 		}
+		if !json.Valid([]byte(value)) {
+			return fmt.Errorf("section %q is not valid JSON", section)
+		}
+		cols[section] = value
 	}
 	env, err := environment.Get(name)
 	if err != nil {

@@ -1095,7 +1095,7 @@ func init() {
 				{
 					Name:        "import-config",
 					Usage:       "Import an osquery configuration file, replacing each section it has",
-					Description: envCacheNote,
+					Description: envImportConfigNote,
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name to be updated"},
 						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "osquery configuration file (JSON) to be imported"},
