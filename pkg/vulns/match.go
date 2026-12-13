@@ -114,7 +114,7 @@ func (m *Matcher) MatchNode(nodeUUID string) error {
 			}
 		}
 	}
-	if err := m.matchCPE(nodeUUID, envID, cpePackages, found, unassessed); err != nil {
+	if err := m.matchCPE(nodeUUID, envID, state.OSPlatform, cpePackages, found, unassessed); err != nil {
 		return err
 	}
 	confirmed := 0
@@ -133,7 +133,7 @@ func (m *Matcher) MatchNode(nodeUUID string) error {
 
 // matchCPE adds possible findings for packages matched by name against NVD
 // CPE data. A version that cannot be compared is not assessed.
-func (m *Matcher) matchCPE(nodeUUID string, envID uint, pkgs []NodeSoftware, found map[findingKey]Finding, unassessed map[uint]bool) error {
+func (m *Matcher) matchCPE(nodeUUID string, envID uint, platform string, pkgs []NodeSoftware, found map[findingKey]Finding, unassessed map[uint]bool) error {
 	if len(pkgs) == 0 {
 		return nil
 	}
@@ -189,7 +189,11 @@ func (m *Matcher) matchCPE(nodeUUID string, envID uint, pkgs []NodeSoftware, fou
 				continue
 			}
 			for _, sw := range byKey[a.Package] {
-				hit, fixed, err := cpeAffected(sw.Version, cpeRangesFor(ranges, sw.Category), versions)
+				applicable := cpeRangesFor(ranges, sw.Category, platform)
+				if len(applicable) == 0 && len(versions) == 0 {
+					continue
+				}
+				hit, fixed, err := cpeAffected(sw.Version, applicable, versions)
 				if err != nil {
 					unassessed[sw.ID] = true
 					continue

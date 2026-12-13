@@ -298,6 +298,41 @@ func TestMatchCPESkipsAnotherOperatingSystem(t *testing.T) {
 	assert.Equal(t, "11.5", got[0].FixedVersion)
 }
 
+// Homebrew packages use the node platform to separate macOS and Linux targets.
+func TestMatchCPEHomebrewUsesNodePlatform(t *testing.T) {
+	f := newMatchFixture(t)
+	f.matcher.CPE = true
+	f.node(t, "M1", "darwin", "14.5", "14",
+		NodeSoftware{Category: CategoryHomebrew, Name: "tool", Version: "1.0"})
+	f.node(t, "L1", "ubuntu", "24.04", "24",
+		NodeSoftware{Category: CategoryHomebrew, Name: "tool", Version: "1.0"})
+	f.cpe(t, "CVE-2026-4001", SeverityHigh, "acme:tool", []cpeRange{{EndExcluding: "2.0", Target: "macos"}}, nil)
+	f.cpe(t, "CVE-2026-4002", SeverityHigh, "acme:tool", []cpeRange{{EndExcluding: "2.0", Target: "linux"}}, nil)
+
+	require.NoError(t, f.matcher.MatchNode("M1"))
+	require.NoError(t, f.matcher.MatchNode("L1"))
+	macFindings := f.findings(t, "M1")
+	require.Len(t, macFindings, 1)
+	assert.Equal(t, "CVE-2026-4001", macFindings[0].AdvisoryID)
+	linuxFindings := f.findings(t, "L1")
+	require.Len(t, linuxFindings, 1)
+	assert.Equal(t, "CVE-2026-4002", linuxFindings[0].AdvisoryID)
+}
+
+// matchCPE skips cpeAffected when no range or exact version applies to the node.
+func TestMatchCPESkipsIrrelevantRangesBeforeVersionCheck(t *testing.T) {
+	f := newMatchFixture(t)
+	f.matcher.CPE = true
+	f.cpe(t, "CVE-2026-4003", SeverityHigh, "apple:icloud", []cpeRange{{EndExcluding: "next", Target: "windows"}}, nil)
+
+	found := map[findingKey]Finding{}
+	unassessed := map[uint]bool{}
+	pkgs := []NodeSoftware{{ID: 1, Category: CategoryApps, Name: "iCloud", Version: "unknown", Vendor: "com.apple.CloudKit.ShareBear"}}
+	require.NoError(t, f.matcher.matchCPE("M1", 1, "darwin", pkgs, found, unassessed))
+	assert.Empty(t, found)
+	assert.Empty(t, unassessed)
+}
+
 // A re-match that sees a raised severity before refreshFlags did records the
 // escalation too.
 func TestMatchRecordsEscalations(t *testing.T) {
