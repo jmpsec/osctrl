@@ -241,6 +241,18 @@ nfpms:
     package_name: osctrl-tls
     maintainer: jmpsec/osctrl
     description: osctrl TLS component
+    # Weak dependencies: many deployments use a remote database and Redis.
+    suggests:
+      - osquery
+    overrides:
+      deb:
+        recommends:
+          - postgresql
+          - redis-server | valkey-server
+      rpm:
+        recommends:
+          - postgresql-server
+          - (redis or valkey)
     homepage: https://github.com/jmpsec/osctrl
     license: MIT
     formats:
@@ -248,8 +260,11 @@ nfpms:
       - rpm
     bindir: /opt/osctrl/bin
     contents:
-      - src: ./dist/osctrl-tls-{{ .Os }}-{{ .Arch }}
+      # GoReleaser already installs the binary in bindir under its build
+      # name; link the plain name to it instead of shipping a second copy.
+      - src: osctrl-tls-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-tls
+        type: symlink
       - src: deploy/config/tls.yml
         dst: /opt/osctrl/config/tls.yml.example
         file_info:
@@ -279,6 +294,18 @@ nfpms:
     package_name: osctrl-api
     maintainer: jmpsec/osctrl
     description: osctrl API component
+    # Weak dependencies: many deployments use a remote database and Redis.
+    suggests:
+      - osquery
+    overrides:
+      deb:
+        recommends:
+          - postgresql
+          - redis-server | valkey-server
+      rpm:
+        recommends:
+          - postgresql-server
+          - (redis or valkey)
     homepage: https://github.com/jmpsec/osctrl
     license: MIT
     formats:
@@ -286,8 +313,11 @@ nfpms:
       - rpm
     bindir: /opt/osctrl/bin
     contents:
-      - src: ./dist/osctrl-api-{{ .Os }}-{{ .Arch }}
+      # GoReleaser already installs the binary in bindir under its build
+      # name; link the plain name to it instead of shipping a second copy.
+      - src: osctrl-api-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-api
+        type: symlink
       - src: deploy/config/api.yml
         dst: /opt/osctrl/config/api.yml.example
         file_info:
@@ -324,8 +354,56 @@ nfpms:
       - rpm
     bindir: /opt/osctrl/bin
     contents:
-      - src: ./dist/osctrl-cli-{{ .Os }}-{{ .Arch }}
+      # GoReleaser already installs the binary in bindir under its build
+      # name; link the plain name to it instead of shipping a second copy.
+      - src: osctrl-cli-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-cli
+        type: symlink
+
+  - id: osctrl-mcp
+    ids:
+      - osctrl-mcp
+    package_name: osctrl-mcp
+    maintainer: jmpsec/osctrl
+    description: osctrl MCP stdio server
+    homepage: https://github.com/jmpsec/osctrl
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    bindir: /opt/osctrl/bin
+    contents:
+      # GoReleaser already installs the binary in bindir under its build
+      # name; link the plain name to it instead of shipping a second copy.
+      - src: osctrl-mcp-{{ .Os }}-{{ .Arch }}
+        dst: /opt/osctrl/bin/osctrl-mcp
+        type: symlink
+
+  # No binary: the React UI bundle built into frontend/dist/ before GoReleaser
+  # runs, plus an nginx example that is installed but never enabled. ids only
+  # picks the platforms to package for.
+  - id: osctrl-frontend
+    ids:
+      - osctrl-tls
+    meta: true
+    package_name: osctrl-frontend
+    maintainer: jmpsec/osctrl
+    description: osctrl web UI (React bundle served by nginx)
+    homepage: https://github.com/jmpsec/osctrl
+    license: MIT
+    formats:
+      - deb
+      - rpm
+    dependencies:
+      - nginx
+    contents:
+      - src: frontend/dist/
+        dst: /opt/osctrl/frontend
+        type: tree
+      - src: deploy/nginx/frontend.conf
+        dst: /opt/osctrl/config/nginx-frontend.conf.example
+        file_info:
+          mode: 0644
 
 release:
   draft: false
