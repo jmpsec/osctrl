@@ -13,14 +13,35 @@ RestartSec=10
 WorkingDirectory=_DEST
 ExecStart=_DEST/bin/_NAME _ARGS
 
-# make sure log directory exists and owned by syslog
-PermissionsStartOnly=true
-ExecStartPre=/bin/mkdir -p /var/log/_NAME
-ExecStartPre=/bin/chown _UU:_GG /var/log/_NAME
-ExecStartPre=/bin/chmod 755 /var/log/_NAME
-StandardOutput=syslog
-StandardError=syslog
+# /var/log/_NAME, owned by the service user, for file log sinks
+LogsDirectory=_NAME
 SyslogIdentifier=_NAME
+
+# Hardening. ProtectSystem=full (not strict) keeps file log sinks and other
+# paths an admin configured writable; _DEST stays writable for the service
+# configuration file and SQLite, even when it is under /home.
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=-_DEST
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
 
 [Install]
 WantedBy=multi-user.target
