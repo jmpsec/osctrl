@@ -1,0 +1,12 @@
+[Unit]
+Description=osctrl setup: PostgreSQL role and database (skipped if they exist)
+PartOf=osctrl.target
+After=postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=postgres
+Group=postgres
+ExecStart=/usr/bin/psql -X -q -v ON_ERROR_STOP=1 -f /opt/osctrl/setup/setup-db.sql

@@ -1,0 +1,9 @@
+[Unit]
+Description=osctrl setup: JWT secret and self-signed certificate (only if missing)
+PartOf=osctrl.target
+Before=osctrl-tls.service osctrl-api.service osctrl-web.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/opt/osctrl/setup/make-keys

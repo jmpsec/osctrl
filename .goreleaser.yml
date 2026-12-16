@@ -335,6 +335,11 @@ nfpms:
         dst: /usr/lib/systemd/system/osctrl-api.service
         file_info:
           mode: 0644
+      # osquery table schemas; api.yml's osquery.tablesFile (./data/...) is
+      # relative to the service's working directory, /opt/osctrl.
+      - src: deploy/osquery/data/
+        dst: /opt/osctrl/data
+        type: tree
     scripts:
       preinstall: deploy/cicd/package/pre-install.sh
       postinstall: deploy/cicd/package/post-install.sh
@@ -404,6 +409,99 @@ nfpms:
         dst: /opt/osctrl/config/nginx-frontend.conf.example
         file_info:
           mode: 0644
+
+  # osctrl on one machine: everything above, plus osctrl.target, which an
+  # admin turns on with `systemctl enable --now osctrl.target` to set up the
+  # local database, keys, schema and environment and run it all. Installing
+  # starts nothing. DEB only for now: RPM needs its own PostgreSQL setup.
+  - id: osctrl
+    ids:
+      - osctrl-tls
+    meta: true
+    package_name: osctrl
+    maintainer: jmpsec/osctrl
+    description: osctrl on one machine, set up by osctrl.target
+    homepage: https://github.com/jmpsec/osctrl
+    license: MIT
+    formats:
+      - deb
+    dependencies:
+      - osctrl-tls
+      - osctrl-api
+      - osctrl-cli
+      - osctrl-frontend
+      - postgresql
+      - redis-server | valkey-server
+      - nginx
+      - openssl
+    suggests:
+      - osquery
+    contents:
+      - src: deploy/cicd/package/setup/osctrl.target
+        dst: /usr/lib/systemd/system/osctrl.target
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-db.service
+        dst: /usr/lib/systemd/system/osctrl-db.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-keys.service
+        dst: /usr/lib/systemd/system/osctrl-keys.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-migrate.service
+        dst: /usr/lib/systemd/system/osctrl-migrate.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-env.service
+        dst: /usr/lib/systemd/system/osctrl-env.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-enroll.service
+        dst: /usr/lib/systemd/system/osctrl-enroll.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-osqueryd.service
+        dst: /usr/lib/systemd/system/osctrl-osqueryd.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-web.service
+        dst: /usr/lib/systemd/system/osctrl-web.service
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-target.conf
+        dst: /usr/lib/systemd/system/osctrl-tls.service.d/osctrl-target.conf
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-target.conf
+        dst: /usr/lib/systemd/system/osctrl-api.service.d/osctrl-target.conf
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/make-keys
+        dst: /opt/osctrl/setup/make-keys
+        file_info:
+          mode: 0755
+      - src: deploy/cicd/package/setup/setup-db.sql
+        dst: /opt/osctrl/setup/setup-db.sql
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/setup.env
+        dst: /opt/osctrl/config/setup.env
+        type: "config|noreplace"
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-web.conf
+        dst: /opt/osctrl/config/osctrl-web.conf
+        type: "config|noreplace"
+        file_info:
+          mode: 0640
+          owner: root
+          group: osctrl
+    scripts:
+      preinstall: deploy/cicd/package/pre-install.sh
+      postinstall: deploy/cicd/package/post-install.sh
+      preremove: deploy/cicd/package/pre-remove-osctrl.sh
+      postremove: deploy/cicd/package/post-remove.sh
 
 release:
   draft: false

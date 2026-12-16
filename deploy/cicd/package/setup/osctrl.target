@@ -1,0 +1,21 @@
+# osctrl on this machine, as one switch (package osctrl). Based on the Arch
+# package's design: https://github.com/grenudi/osctrl-arch
+#   on:  systemctl enable --now osctrl.target
+#   off: systemctl disable --now osctrl.target
+# Each setup step skips what is already done, or is safe to run again.
+# Stopping the target stops osctrl and its osqueryd; PostgreSQL, Redis and
+# the data are left alone.
+[Unit]
+Description=osctrl, set up and running on this machine
+Documentation=https://github.com/jmpsec/osctrl
+Requires=osctrl-db.service osctrl-keys.service osctrl-migrate.service osctrl-env.service
+Requires=osctrl-tls.service osctrl-api.service osctrl-web.service
+# Missing units are ignored: one of redis-server and valkey-server is installed.
+Wants=postgresql.service redis-server.service valkey-server.service
+Wants=osctrl-enroll.service osctrl-osqueryd.service
+After=osctrl-db.service osctrl-keys.service osctrl-migrate.service osctrl-env.service
+After=osctrl-tls.service osctrl-api.service osctrl-web.service
+After=osctrl-enroll.service osctrl-osqueryd.service
+
+[Install]
+WantedBy=multi-user.target

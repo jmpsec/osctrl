@@ -1,0 +1,27 @@
+#!/bin/sh
+# osctrl-keys.service: make what osctrl.target needs and the admin has not
+# set. Prints no secret, and keeps it off command lines.
+#   - the API's JWT secret, written into api.yml if jwtSecret is empty
+#   - a self-signed certificate for localhost, used by osctrl-web (nginx)
+#     and by the local osqueryd
+set -eu
+umask 077
+cfg=/opt/osctrl/config
+
+if grep -q '^  jwtSecret: ""$' "${cfg}/api.yml"; then
+    JWT_SECRET=$(openssl rand -hex 32) awk '
+        $0 == "  jwtSecret: \"\"" { print "  jwtSecret: \"" ENVIRON["JWT_SECRET"] "\""; next }
+        { print }' "${cfg}/api.yml" > "${cfg}/api.yml.new"
+    # Rewrite in place to keep the file's owner and mode.
+    cat "${cfg}/api.yml.new" > "${cfg}/api.yml"
+    rm -f "${cfg}/api.yml.new"
+fi
+
+if [ ! -e "${cfg}/osctrl.key" ]; then
+    openssl req -x509 -newkey rsa:4096 -sha256 -days 3650 -nodes \
+        -keyout "${cfg}/osctrl.key" -out "${cfg}/osctrl.crt" \
+        -subj '/CN=localhost' -addext 'subjectAltName=DNS:localhost,IP:127.0.0.1'
+    chown root:osctrl "${cfg}/osctrl.key"
+    chmod 0640 "${cfg}/osctrl.key"
+    chmod 0644 "${cfg}/osctrl.crt"
+fi
