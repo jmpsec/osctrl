@@ -590,9 +590,11 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
   - systemd unit template in `deploy/config/systemd.service`
   - nginx config in `deploy/nginx/` (extension uploads need `client_max_body_size` of 65m on the API location; the direct API vhost from `provision.sh` inherits 20M, see the osquery extensions section)
   - Dockerfiles in `deploy/cicd/docker/` and `deploy/docker/dockerfiles/`
-- Tagged releases publish direct `osctrl-mcp` binaries for Linux, macOS, and Windows on amd64 and arm64. Branch CI retains snapshot MCP binaries as workflow artifacts. MCP is not currently shipped as a container or native OS package.
-- GoReleaser creates DEB and RPM packages for `osctrl-tls`, `osctrl-api`, and `osctrl-cli`.
-  - TLS/API binaries install under `/opt/osctrl/bin`.
+- Tagged releases publish direct `osctrl-mcp` binaries for Linux, macOS, and Windows on amd64 and arm64. Branch CI retains snapshot MCP binaries as workflow artifacts. MCP is not currently shipped as a container.
+- GoReleaser creates DEB and RPM packages for `osctrl-tls`, `osctrl-api`, `osctrl-cli`, `osctrl-mcp`, and `osctrl-frontend`.
+  - Binaries install under `/opt/osctrl/bin` with their build name (`osctrl-api-linux-amd64`), and the plain name (`osctrl-api`) is a symlink to it.
+  - `osctrl-frontend` is architecture-independent: it installs the built React bundle under `/opt/osctrl/frontend`, depends on nginx, and installs `deploy/nginx/frontend.conf` as `/opt/osctrl/config/nginx-frontend.conf.example` without enabling it.
+  - TLS/API packages only recommend PostgreSQL and Redis/Valkey, since many deployments use remote ones, and suggest osquery.
   - Live configuration and `.yml.example` files install under `/opt/osctrl/config` with mode `0640` and `config|noreplace` upgrade semantics.
   - TLS/API systemd units are rendered from `deploy/config/systemd.service` and installed under `/usr/lib/systemd/system`.
   - Package hooks create the shared unprivileged `osctrl` account, reload systemd, and stop/disable the relevant service on removal without deleting the shared account.
