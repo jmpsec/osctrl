@@ -65,7 +65,8 @@ service:
   # trusted reverse proxy that forwards client IPs. Empty (default)
   # prevents header-spoofed enroll-rate-limit bypass and audit-log
   # poisoning.
-  trustedProxies: ""
+  # The packaged default trusts only a proxy on this machine (osctrl-web).
+  trustedProxies: "127.0.0.1/32"
   # Path to a MaxMind GeoLite2-Country .mmdb file. Currently consumed by
   # osctrl-api node responses; kept here so the shared service section is
   # complete across sample configs. Empty disables GeoIP.
@@ -123,16 +124,20 @@ service:
 db:
   # Valid values: "postgres", "mysql", "sqlite".
   type: postgres
-  # Database host. Ignored by sqlite.
-  host: 127.0.0.1
+  # Database host, or the directory of a local socket. The default is
+  # the local PostgreSQL socket with peer authentication, as osctrl.target
+  # (package osctrl) sets up: the role is the system user, osctrl. Ignored
+  # by sqlite.
+  host: /run/postgresql
   # Database port. Defaults match PostgreSQL.
   port: 5432
   # Database/schema name.
   name: osctrl
   # Database username.
-  username: postgres
-  # Database password. Prefer env vars/secrets in production.
-  password: postgres
+  username: osctrl
+  # Database password. Prefer env vars/secrets in production. Peer
+  # authentication ignores it, but it must not be empty.
+  password: unused-peer-auth
   # PostgreSQL SSL mode, for example disable, require, verify-full.
   sslmode: disable
   # Maximum idle DB connections retained by the pool.
@@ -325,7 +330,7 @@ logger:
   # Optional multi-destination logging/export. Empty uses `type`.
   types: []
   # Reuse the main db section for DB logging when true.
-  loggerDBSame: false
+  loggerDBSame: true
   # Also persist status/on-demand query logs in DB even with external exporters.
   alwaysLog: false
   # Separate DB destination for log records when loggerDBSame is false.

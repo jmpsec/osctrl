@@ -1,0 +1,20 @@
+[Unit]
+Description=osctrl setup: enroll secret and flags for this machine's osqueryd
+# osquery is optional: without it, this step and osctrl-osqueryd are skipped.
+ConditionPathExists=/usr/bin/osqueryd
+PartOf=osctrl.target
+After=osctrl-env.service
+Requires=osctrl-env.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=osctrl
+Group=osctrl
+EnvironmentFile=/opt/osctrl/config/setup.env
+# Made again at each start and removed at stop: /etc/osquery is not touched.
+RuntimeDirectory=osctrl-enroll
+RuntimeDirectoryMode=0700
+UMask=0077
+ExecStart=/bin/sh -c '/opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml env node-actions secret --name "$OSCTRL_ENV" > /run/osctrl-enroll/osctrl.secret'
+ExecStart=/bin/sh -c '/opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml env node-actions gen-flags --name "$OSCTRL_ENV" --certificate /opt/osctrl/config/osctrl.crt --secret /run/osctrl-enroll/osctrl.secret > /run/osctrl-enroll/osquery.flags'

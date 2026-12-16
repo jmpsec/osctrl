@@ -34,8 +34,8 @@ service:
   tracingSampleRatio: 0.1
   # Address to bind. Use 0.0.0.0 inside containers or behind a proxy.
   listener: 127.0.0.1
-  # TCP port for osctrl-api.
-  port: 9000
+  # TCP port for osctrl-api. osctrl-tls defaults to 9000.
+  port: 9002
   # Valid values: "debug", "info", "warn", "error"
   logLevel: info
   # Valid values: "json", "console"
@@ -82,7 +82,8 @@ service:
   # bypass and audit-log poisoning. Set to your edge proxy's CIDR(s)
   # when osctrl-api sits behind a trusted reverse proxy (e.g.
   # `10.0.0.0/8` or `192.0.2.1/32,2001:db8::/64`).
-  trustedProxies: ""
+  # The packaged default trusts only a proxy on this machine (osctrl-web).
+  trustedProxies: "127.0.0.1/32"
   # Public URL prefix the SPA and API are served under (e.g. "/osctrl"), when
   # osctrl shares a hostname behind a reverse proxy. The proxy must strip the
   # prefix before forwarding (see deploy/nginx/frontend.conf); osctrl uses it
@@ -173,16 +174,20 @@ service:
 db:
   # Valid values: "postgres", "mysql", "sqlite".
   type: postgres
-  # Database host. Ignored by sqlite.
-  host: 127.0.0.1
+  # Database host, or the directory of a local socket. The default is
+  # the local PostgreSQL socket with peer authentication, as osctrl.target
+  # (package osctrl) sets up: the role is the system user, osctrl. Ignored
+  # by sqlite.
+  host: /run/postgresql
   # Database port. Defaults match PostgreSQL.
   port: 5432
   # Database/schema name.
   name: osctrl
   # Database username.
-  username: postgres
-  # Database password. Prefer env vars/secrets in production.
-  password: postgres
+  username: osctrl
+  # Database password. Prefer env vars/secrets in production. Peer
+  # authentication ignores it, but it must not be empty.
+  password: unused-peer-auth
   # PostgreSQL SSL mode, for example disable, require, verify-full.
   sslmode: disable
   # Maximum idle DB connections retained by the pool.
@@ -462,7 +467,7 @@ logger:
   # Optional multi-destination logging/export. Empty uses `type`.
   types: []
   # Reuse the main db section for DB logging when true.
-  loggerDBSame: false
+  loggerDBSame: true
   # Also persist status/on-demand query logs in DB even with external exporters.
   alwaysLog: false
   # Separate DB destination for log records when loggerDBSame is false.

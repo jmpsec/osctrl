@@ -1,0 +1,13 @@
+[Unit]
+Description=osctrl setup: bring the database schema up to this osctrl version
+PartOf=osctrl.target
+After=osctrl-db.service redis-server.service valkey-server.service
+Requires=osctrl-db.service
+Before=osctrl-tls.service osctrl-api.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+User=osctrl
+Group=osctrl
+ExecStart=/opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml migrate

@@ -1,0 +1,30 @@
+[Unit]
+Description=osctrl-web (nginx: osquery on 127.0.0.1:8443, web UI on 127.0.0.1:8444)
+Documentation=https://github.com/jmpsec/osctrl
+PartOf=osctrl.target
+After=network.target osctrl-keys.service osctrl-tls.service osctrl-api.service
+Requires=osctrl-keys.service
+
+[Service]
+# Its own nginx instance, run as osctrl: the system nginx and /etc/nginx are
+# not touched.
+Type=forking
+PIDFile=/run/osctrl-web/nginx.pid
+User=osctrl
+Group=osctrl
+RuntimeDirectory=osctrl-web
+ExecStartPre=/usr/sbin/nginx -e stderr -t -q -c /opt/osctrl/config/osctrl-web.conf
+ExecStart=/usr/sbin/nginx -e stderr -c /opt/osctrl/config/osctrl-web.conf
+ExecReload=/usr/sbin/nginx -e stderr -c /opt/osctrl/config/osctrl-web.conf -s reload
+Restart=on-failure
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes

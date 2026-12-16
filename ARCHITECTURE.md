@@ -591,14 +591,24 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
   - nginx config in `deploy/nginx/` (extension uploads need `client_max_body_size` of 65m on the API location; the direct API vhost from `provision.sh` inherits 20M, see the osquery extensions section)
   - Dockerfiles in `deploy/cicd/docker/` and `deploy/docker/dockerfiles/`
 - Tagged releases publish direct `osctrl-mcp` binaries for Linux, macOS, and Windows on amd64 and arm64. Branch CI retains snapshot MCP binaries as workflow artifacts. MCP is not currently shipped as a container.
-- GoReleaser creates DEB and RPM packages for `osctrl-tls`, `osctrl-api`, `osctrl-cli`, `osctrl-mcp`, and `osctrl-frontend`.
+- GoReleaser creates DEB and RPM packages for `osctrl-tls`, `osctrl-api`, `osctrl-cli`, `osctrl-mcp`, and `osctrl-frontend`, plus a DEB-only `osctrl` package for a single machine.
   - Binaries install under `/opt/osctrl/bin` with their build name (`osctrl-api-linux-amd64`), and the plain name (`osctrl-api`) is a symlink to it.
   - `osctrl-frontend` is architecture-independent: it installs the built React bundle under `/opt/osctrl/frontend`, depends on nginx, and installs `deploy/nginx/frontend.conf` as `/opt/osctrl/config/nginx-frontend.conf.example` without enabling it.
+  - `osctrl-api` also installs the osquery table schemas from `deploy/osquery/data` under `/opt/osctrl/data`, where `osquery.tablesFile` looks for them.
   - TLS/API packages only recommend PostgreSQL and Redis/Valkey, since many deployments use remote ones, and suggest osquery.
   - Live configuration and `.yml.example` files install under `/opt/osctrl/config` with mode `0640` and `config|noreplace` upgrade semantics.
   - TLS/API systemd units are rendered from `deploy/config/systemd.service` and installed under `/usr/lib/systemd/system`.
   - Package hooks create the shared unprivileged `osctrl` account, reload systemd, and stop/disable the relevant service on removal without deleting the shared account.
-- Packages do not start services automatically because the samples contain deployment-specific credentials and an unset API JWT secret. Configure them first, then use `systemctl enable --now osctrl-tls.service` and `systemctl enable --now osctrl-api.service`.
+- Packages do not start services automatically because the samples need deployment-specific settings and an API JWT secret. Configure them first, then use `systemctl enable --now osctrl-tls.service` and `systemctl enable --now osctrl-api.service`.
+- The sample configs default to a local setup: PostgreSQL over its Unix socket (`/run/postgresql`) as role `osctrl` with peer authentication, Redis on 127.0.0.1, `osctrl-tls` on port 9000, `osctrl-api` on port 9002, and only 127.0.0.1 as a trusted proxy.
+- The `osctrl` package depends on all of the above, PostgreSQL, Redis or Valkey, nginx and OpenSSL, and suggests osquery. It adds `osctrl.target`, which still starts nothing until an admin runs `systemctl enable --now osctrl.target`. Each step is its own unit under `deploy/cicd/package/setup/`, adapted from the Arch package's design:
+  - `osctrl-db`: the PostgreSQL role and database, if missing;
+  - `osctrl-keys`: the JWT secret in `api.yml` if empty, and a self-signed certificate for localhost in `/opt/osctrl/config/osctrl.{crt,key}` if missing;
+  - `osctrl-migrate`: `osctrl-cli migrate`, at each start;
+  - `osctrl-env`: the environment from `/opt/osctrl/config/setup.env` (`local`), if missing;
+  - `osctrl-web`: its own nginx instance run as `osctrl` from `/opt/osctrl/config/osctrl-web.conf`, osquery on 127.0.0.1:8443 and the UI on 127.0.0.1:8444; the system nginx is not touched;
+  - `osctrl-enroll` and `osctrl-osqueryd`, only when `/usr/bin/osqueryd` exists: enroll this machine with its own osqueryd, flags in `/run/osctrl-enroll`, leaving `/etc/osquery` and `osqueryd.service` alone.
+  - Drop-ins make `osctrl-tls` and `osctrl-api` part of the target. `systemctl disable --now osctrl.target` stops all of it and keeps the data. The admin user is then `sudo -u osctrl /opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml user add --admin ...`.
 - TLS termination can happen in the service itself (`tls.termination=true`) or at nginx.
 - `osctrl-api` commonly runs with `service.auth=jwt`.
 - `osctrl-tls` commonly runs with `service.auth=none`; osquery trust is based on per-environment secrets and `node_key` exchange rather than user auth.
