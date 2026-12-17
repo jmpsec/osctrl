@@ -59,7 +59,9 @@ start_target() {
 }
 
 # The container may still be booting: apt fails until /tmp is set up.
-# "degraded" (a unit failed, common in containers) still exits non-zero.
+# Wait for systemd to start, then for it to finish booting; "degraded" (a
+# unit failed, common in containers) still exits non-zero.
+until_ok 60 test -S /run/systemd/private || fail "systemd did not start"
 timeout 120 systemctl is-system-running --wait >/dev/null || true
 
 # --- prerequisites: osquery from its official repository
