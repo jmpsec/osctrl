@@ -501,7 +501,7 @@ nfpms:
       preinstall: deploy/cicd/package/pre-install.sh
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-osctrl.sh
-      postremove: deploy/cicd/package/post-remove.sh
+      postremove: deploy/cicd/package/post-remove-osctrl.sh
 
 release:
   draft: false

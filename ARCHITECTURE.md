@@ -609,6 +609,8 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
   - `osctrl-web`: its own nginx instance run as `osctrl` from `/opt/osctrl/config/osctrl-web.conf`, osquery on 127.0.0.1:8443 and the UI on 127.0.0.1:8444; the system nginx is not touched;
   - `osctrl-enroll` and `osctrl-osqueryd`, only when `/usr/bin/osqueryd` exists: enroll this machine with its own osqueryd, flags in `/run/osctrl-enroll`, leaving `/etc/osquery` and `osqueryd.service` alone.
   - Drop-ins make `osctrl-tls` and `osctrl-api` part of the target. `systemctl disable --now osctrl.target` stops all of it and keeps the data. The admin user is then `sudo -u osctrl /opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml user add --admin ...`.
+  - Removing the package stops the target and its units; purging it also deletes the generated certificate and key. The database is kept.
+- [`.github/workflows/packages.yml`](./.github/workflows/packages.yml) tests the DEB packages on pull requests that touch packaging, and gates `release.yml` before anything is published. It runs [`deploy/cicd/package/test/install-test.sh`](./deploy/cicd/package/test/install-test.sh) in systemd containers of Debian 12 and 13 and Ubuntu 22.04 and 24.04, on amd64 and arm64: install, `osctrl.target`, local osqueryd enrollment, an on-demand query, off and on again, purge. Two jobs install over the latest published release first.
 - TLS termination can happen in the service itself (`tls.termination=true`) or at nginx.
 - `osctrl-api` commonly runs with `service.auth=jwt`.
 - `osctrl-tls` commonly runs with `service.auth=none`; osquery trust is based on per-environment secrets and `node_key` exchange rather than user auth.
