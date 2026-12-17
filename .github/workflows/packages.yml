@@ -1,0 +1,129 @@
+name: Packages - Install tests
+
+# Builds the DEB packages with GoReleaser and tests them end to end in clean
+# Debian and Ubuntu containers booted with systemd, with
+# deploy/cicd/package/test/install-test.sh: install, osctrl.target, osqueryd
+# enrollment, an on-demand query, off and on again, purge. Two jobs install
+# over the latest published release first. release.yml calls this before it
+# publishes anything.
+
+on:
+  pull_request:
+    branches: [main, develop]
+    paths:
+      - ".goreleaser.yml"
+      - "deploy/cicd/package/**"
+      - "deploy/config/**"
+      - "deploy/nginx/**"
+      - "deploy/osquery/data/**"
+      - ".github/workflows/packages.yml"
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: packages-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+env:
+  GOLANG_VERSION: 1.27.3
+  NODE_VERSION: "22"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ env.GOLANG_VERSION }}
+          cache: true
+
+      - name: Set up Node
+        uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend bundle
+        run: make frontend
+
+      - name: Build snapshot packages
+        uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
+        with:
+          distribution: goreleaser
+          version: latest
+          args: release --snapshot --clean --skip=docker,sign,publish,validate
+        env:
+          DOCKER_HUB_ORG: local
+
+      - name: Upload DEB packages
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: debs
+          path: dist/*.deb
+          retention-days: 7
+
+  install:
+    needs: build
+    name: install (${{ matrix.image }}, ${{ matrix.arch }}${{ matrix.upgrade && ', upgrade' || '' }})
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        image: ["debian:12", "debian:13", "ubuntu:22.04", "ubuntu:24.04"]
+        arch: [amd64, arm64]
+        upgrade: [false]
+        include:
+          - image: "debian:12"
+            arch: amd64
+            upgrade: true
+          - image: "ubuntu:24.04"
+            arch: amd64
+            upgrade: true
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Download DEB packages
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          name: debs
+          path: new
+
+      - name: Download the latest release's DEB packages
+        if: matrix.upgrade
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p old
+          gh release download --repo "${GITHUB_REPOSITORY}" --dir old --pattern '*.deb'
+          ls old
+
+      - name: Build the systemd container image
+        run: docker build -q --build-arg IMAGE=${{ matrix.image }} -t osctrl-install-test deploy/cicd/package/test
+
+      - name: Install test
+        run: |
+          set -euo pipefail
+          mkdir -p old
+          id=$(docker run -d --privileged --cgroupns=private --tmpfs /run --tmpfs /tmp \
+            -v "${PWD}/deploy/cicd/package/test:/t:ro" -v "${PWD}/new:/new:ro" -v "${PWD}/old:/old:ro" \
+            osctrl-install-test)
+          trap 'docker rm -f "${id}" >/dev/null' EXIT
+          if [ "${{ matrix.upgrade }}" = "true" ]; then
+            docker exec "${id}" bash /t/install-test.sh /new /old
+          else
+            docker exec "${id}" bash /t/install-test.sh /new
+          fi

@@ -19,7 +19,14 @@ env:
   NODE_VERSION: "22"
 
 jobs:
+  # Install, upgrade and purge the DEB packages before anything is published.
+  packages:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/packages.yml
+
   release:
+    needs: packages
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
