@@ -58,6 +58,10 @@ start_target() {
     ok "osctrl.target: database, keys, schema, environment, enrollment and services active"
 }
 
+# The container may still be booting: apt fails until /tmp is set up.
+# "degraded" (a unit failed, common in containers) still exits non-zero.
+timeout 120 systemctl is-system-running --wait >/dev/null || true
+
 # --- prerequisites: osquery from its official repository
 systemctl is-system-running --wait >/dev/null 2>&1 || true
 apt-get update -qq
