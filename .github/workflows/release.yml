@@ -142,3 +142,71 @@ jobs:
                 "${image}@${digest}" >/dev/null
             done
           done
+
+  # Add the release's DEB packages to the APT repository at packages.osctrl.net:
+  # signed index to jmpsec/packages.osctrl.net; the packages stay release assets.
+  apt:
+    needs: release
+    if: github.repository == 'jmpsec/osctrl'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout the APT repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jmpsec/packages.osctrl.net
+          ssh-key: ${{ secrets.APT_REPO_DEPLOY_KEY }}
+          path: apt-repo
+
+      - name: Download the release's DEB packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir debs --pattern '*.deb'
+
+      - name: Build and sign the index
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          command -v apt-ftparchive >/dev/null || sudo apt-get install -y -q apt-utils
+          printf '%s\n' "${APT_GPG_PRIVATE_KEY}" | gpg --batch --import
+          deploy/cicd/apt/publish.sh debs apt-repo/web "${GITHUB_REF_NAME}"
+
+      - name: Publish the index
+        run: |
+          set -euo pipefail
+          cd apt-repo
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "osctrl ${GITHUB_REF_NAME}"
+          git push -q
+
+      - name: Verify the live repository
+        run: |
+          set -euo pipefail
+          # Wait for GitHub Pages to serve the new index.
+          for _ in $(seq 60); do
+            if curl -fsS https://packages.osctrl.net/dists/stable/InRelease | cmp -s - apt-repo/web/dists/stable/InRelease; then
+              break
+            fi
+            sleep 10
+          done
+          curl -fsS https://packages.osctrl.net/dists/stable/InRelease | cmp - apt-repo/web/dists/stable/InRelease
+          version="${GITHUB_REF_NAME#v}"
+          docker run --rm -e version="${version}" debian:12 bash -euo pipefail -c '
+            apt-get update -qq && apt-get install -y -qq curl ca-certificates >/dev/null
+            install -d -m 0755 /etc/apt/keyrings
+            curl -fsSL -o /etc/apt/keyrings/osctrl.gpg https://packages.osctrl.net/osctrl.gpg
+            curl -fsSL -o /etc/apt/sources.list.d/osctrl.sources https://packages.osctrl.net/osctrl.sources
+            apt-get update -qq
+            DEBIAN_FRONTEND=noninteractive apt-get install -y -qq osctrl-tls osctrl-api osctrl-cli osctrl-frontend >/dev/null
+            for p in osctrl-tls osctrl-api osctrl-cli osctrl-frontend; do
+              test "$(dpkg-query -W -f "\${Version}" "$p")" = "${version}"
+            done
+            /opt/osctrl/bin/osctrl-cli --version
+          '
