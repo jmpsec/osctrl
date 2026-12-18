@@ -20,6 +20,11 @@ const envConfigEditNote = "In API mode the edit is read-modify-write: the CLI re
 	"changes it and writes the whole section back. It is not atomic: a change saved by someone else " +
 	"in between (for example in the UI) is overwritten. " + envCacheNote
 
+// envImportConfigNote is the help Description of environment import-config.
+const envImportConfigNote = "The file requires strict JSON without comments. Accepted sections are options, " +
+	"schedule, packs, decorators, and auto_table_construction; other osquery keys (file_paths, yara, events, views) " +
+	"fail validation. " + envCacheNote
+
 // envConfigSections maps a section to its field in the API config response.
 var envConfigSections = map[string]func(types.EnvConfigResponse) string{
 	environments.SectionOptions:    func(c types.EnvConfigResponse) string { return c.Options },
