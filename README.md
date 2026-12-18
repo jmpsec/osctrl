@@ -255,7 +255,17 @@ See [MCP.md](./MCP.md) for the complete tool list, authentication model, and cli
 
 Tagged releases publish platform archives for `osctrl-tls`, `osctrl-api`, and `osctrl-cli`, plus standalone `osctrl-mcp` binaries for Linux, macOS, and Windows on amd64 and arm64. Continuous builds from `main` and `develop` retain the MCP binaries as downloadable workflow artifacts.
 
-Linux releases also include DEB and RPM packages for `osctrl-tls`, `osctrl-api`, and `osctrl-cli`. The TLS and API packages install:
+Linux releases also include DEB and RPM packages for `osctrl-tls`, `osctrl-api`, `osctrl-cli`, `osctrl-mcp`, and `osctrl-frontend`, plus a DEB-only `osctrl` package that sets up a single machine. On Debian 12 or later and Ubuntu 22.04 or later (amd64 and arm64), install them from the signed APT repository to get updates with `apt upgrade`:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+sudo curl -fsSL -o /etc/apt/keyrings/osctrl.gpg https://packages.osctrl.net/osctrl.gpg
+sudo curl -fsSL -o /etc/apt/sources.list.d/osctrl.sources https://packages.osctrl.net/osctrl.sources
+sudo apt-get update
+sudo apt-get install osctrl-tls osctrl-api osctrl-cli osctrl-frontend
+```
+
+The TLS and API packages install:
 
 - the executable under `/opt/osctrl/bin`
 - an editable configuration and `.yml.example` under `/opt/osctrl/config`
