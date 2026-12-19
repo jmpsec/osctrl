@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/jmpsec/osctrl/pkg/authproviders"
 	"github.com/jmpsec/osctrl/pkg/config"
 )
 
@@ -132,6 +133,40 @@ func TestAuthMethodsUnderBasePath(t *testing.T) {
 	}
 	if len(resp.Methods) != len(want) {
 		t.Fatalf("methods: got %d want %d", len(resp.Methods), len(want))
+	}
+	for _, m := range resp.Methods {
+		if m.LoginURL != want[m.Type] {
+			t.Errorf("%s loginUrl: got %q want %q", m.Type, m.LoginURL, want[m.Type])
+		}
+	}
+}
+
+// TestAuthMethodsFromRegistry: production always wires the registry, and
+// its loginUrl must match the static /auth/{type}/login routes registered
+// in cmd/api/main.go. Advertising /auth/{type}/{id}/login 404'd (#1308).
+func TestAuthMethodsFromRegistry(t *testing.T) {
+	h := &HandlersApi{
+		BasePath: "/osctrl",
+		AuthProviders: NewAuthProviderRegistry([]authproviders.ProviderEntry{
+			{ID: 1, Name: "seeded-oidc", Type: "oidc"},
+			{ID: 2, Name: "seeded-saml", Type: "saml"},
+		}),
+		DebugHTTPConfig: &config.YAMLConfigurationDebug{},
+	}
+	w := httptest.NewRecorder()
+	h.AuthMethodsHandler(w, httptest.NewRequest(http.MethodGet, "/api/v1/auth/methods", nil))
+
+	var resp AuthMethodsResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	want := map[string]string{
+		"password": "/osctrl/api/v1/login",
+		"oidc":     "/osctrl/api/v1/auth/oidc/login",
+		"saml":     "/osctrl/api/v1/auth/saml/login",
+	}
+	if len(resp.Methods) != len(want) {
+		t.Fatalf("methods: got %d want %d (body=%s)", len(resp.Methods), len(want), w.Body.String())
 	}
 	for _, m := range resp.Methods {
 		if m.LoginURL != want[m.Type] {
