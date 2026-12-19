@@ -446,11 +446,11 @@ func (h *HandlersApi) EnvironmentConfigPatchHandler(w http.ResponseWriter, r *ht
 	// (osquery config generation, admin JSON view) trip on the empty
 	// string and behave inconsistently with the validated shape.
 	sections := map[string]*string{
-		"options":    body.Options,
-		"schedule":   body.Schedule,
-		"packs":      body.Packs,
-		"decorators": body.Decorators,
-		"atc":        body.ATC,
+		environments.SectionOptions:    body.Options,
+		environments.SectionSchedule:   body.Schedule,
+		environments.SectionPacks:      body.Packs,
+		environments.SectionDecorators: body.Decorators,
+		environments.SectionATC:        body.ATC,
 	}
 	normalized := map[string]string{}
 	for name, val := range sections {
@@ -478,58 +478,27 @@ func (h *HandlersApi) EnvironmentConfigPatchHandler(w http.ResponseWriter, r *ht
 		}
 		normalized["flags"] = flags
 	}
-	if v, ok := normalized["options"]; ok {
-		if err := h.Envs.UpdateOptions(envVar, v); err != nil {
-			apiErrorResponse(w, "error updating options", http.StatusInternalServerError, err)
+	if len(normalized) > 0 {
+		cols := make(map[string]any, len(normalized))
+		for k, v := range normalized {
+			cols[k] = v
+		}
+		if err := h.Envs.DB.Model(&env).Updates(cols).Error; err != nil {
+			apiErrorResponse(w, "error updating configuration", http.StatusInternalServerError, err)
 			return
 		}
 	}
-	if v, ok := normalized["schedule"]; ok {
-		if err := h.Envs.UpdateSchedule(envVar, v); err != nil {
-			apiErrorResponse(w, "error updating schedule", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	if v, ok := normalized["packs"]; ok {
-		if err := h.Envs.UpdatePacks(envVar, v); err != nil {
-			apiErrorResponse(w, "error updating packs", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	if v, ok := normalized["decorators"]; ok {
-		if err := h.Envs.UpdateDecorators(envVar, v); err != nil {
-			apiErrorResponse(w, "error updating decorators", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	if v, ok := normalized["atc"]; ok {
-		if err := h.Envs.UpdateATC(envVar, v); err != nil {
-			apiErrorResponse(w, "error updating atc", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	if v, ok := normalized["flags"]; ok {
-		if err := h.Envs.DB.Model(&env).Update("flags", v).Error; err != nil {
-			apiErrorResponse(w, "error updating flags", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	// Recompose the assembled `configuration` blob from the (possibly just-
-	// updated) parts. The Update* calls above only write their own column;
-	// without this recompose the env's `configuration` field — which is what
-	// GET .../configuration/assembled returns and what agents receive on
-	// their next /config refresh — stays at the pre-patch value, so edits made
-	// here never show up on the enroll page's Configuration tab. Flags is not
-	// part of the composed osquery config, so a flags-only patch skips it.
+	// Recompose the assembled configuration blob when any JSON section changed.
+	// Flags stay outside the composed osquery config, so a flags-only patch skips it.
 	composedChanged := false
-	for _, k := range []string{"options", "schedule", "packs", "decorators", "atc"} {
-		if _, ok := normalized[k]; ok {
+	for k := range normalized {
+		if k != "flags" {
 			composedChanged = true
 			break
 		}
 	}
 	if composedChanged {
-		if err := h.Envs.RefreshConfiguration(envVar); err != nil {
+		if err := h.Envs.RefreshConfiguration(env.UUID); err != nil {
 			apiErrorResponse(w, "error refreshing configuration", http.StatusInternalServerError, err)
 			return
 		}
