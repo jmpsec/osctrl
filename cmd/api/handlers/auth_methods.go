@@ -36,9 +36,11 @@ func (h *HandlersApi) AuthMethodsHandler(w http.ResponseWriter, r *http.Request)
 	// This supports multiple OIDC/SAML providers with a selector.
 	if h.AuthProviders != nil {
 		for _, p := range h.AuthProviders.AllProviders() {
+			// Only the static per-type routes are registered and the
+			// login handlers use one provider per type, so no {id}.
 			methods = append(methods, AuthMethod{
 				Type:     p.Type,
-				LoginURL: h.pub(fmt.Sprintf("/api/v1/auth/%s/%d/login", p.Type, p.ID)),
+				LoginURL: h.pub(fmt.Sprintf("/api/v1/auth/%s/login", p.Type)),
 				Name:     p.Name,
 				ID:       p.ID,
 			})
