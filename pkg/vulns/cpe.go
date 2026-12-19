@@ -21,8 +21,21 @@ var cpeCategories = map[string]bool{
 	CategoryHomebrew: true, CategoryPrograms: true, CategoryApps: true, CategoryChocolatey: true,
 }
 
+// cpeTargets maps each target_sw that names an operating system to its
+// operating system family. Any other target_sw limits nothing.
+var cpeTargets = map[string]string{
+	"windows":   "windows",
+	"macos":     "macos",
+	"mac_os_x":  "macos",
+	"mac_os":    "macos",
+	"linux":     "linux",
+	"android":   "android",
+	"iphone_os": "ios",
+	"ipados":    "ios",
+}
+
 // cpeName is the part of a CPE 2.3 name matching uses.
-type cpeName struct{ Part, Vendor, Product, Version string }
+type cpeName struct{ Part, Vendor, Product, Version, Target string }
 
 // parseCPE splits a CPE 2.3 formatted string ("cpe:2.3:a:vendor:product:
 // version:..."). Backslash escapes are honored and removed, so
@@ -57,6 +70,12 @@ func parseCPE(s string) (cpeName, bool) {
 	if n.Vendor == "" || n.Vendor == "*" || n.Product == "" || n.Product == "*" {
 		return cpeName{}, false
 	}
+	if len(fields) > 8 {
+		target := strings.ToLower(fields[8])
+		if _, ok := cpeTargets[target]; ok {
+			n.Target = target
+		}
+	}
 	return n, true
 }
 
@@ -68,6 +87,39 @@ type cpeRange struct {
 	StartExcluding string `json:"start_excluding,omitempty"`
 	EndIncluding   string `json:"end_including,omitempty"`
 	EndExcluding   string `json:"end_excluding,omitempty"`
+	Target         string `json:"target,omitempty"` // a cpeTargets key
+}
+
+// cpeRangesFor drops ranges that target another operating system.
+func cpeRangesFor(ranges []cpeRange, category, platform string) []cpeRange {
+	return slices.DeleteFunc(slices.Clone(ranges), func(r cpeRange) bool {
+		return r.Target != "" && !cpeTargetMatches(r.Target, category, platform)
+	})
+}
+
+func cpeTargetMatches(target, category, platform string) bool {
+	osFamily, ok := cpeTargets[target]
+	if !ok {
+		return false
+	}
+	switch category {
+	case CategoryPrograms, CategoryChocolatey:
+		return osFamily == "windows"
+	case CategoryApps:
+		return osFamily == "macos"
+	case CategoryHomebrew:
+		switch strings.ToLower(platform) {
+		case "darwin":
+			return osFamily == "macos"
+		case "":
+			return osFamily == "macos" || osFamily == "linux"
+		case "windows":
+			return false
+		default:
+			return osFamily == "linux"
+		}
+	}
+	return false
 }
 
 // cpeAffected compares version against an NVD product's exact versions and

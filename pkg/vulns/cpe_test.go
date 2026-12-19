@@ -25,6 +25,20 @@ func TestParseCPE(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, "o", n.Part)
 
+	for target, want := range map[string]string{
+		"windows":   "windows",
+		"Windows":   "windows",
+		"mac_os_x":  "mac_os_x",
+		"Mac_OS_X":  "mac_os_x",
+		"iphone_os": "iphone_os",
+		"wordpress": "",
+		"*":         "",
+	} {
+		n, ok = parseCPE("cpe:2.3:a:apple:icloud:*:*:*:*:*:" + target + ":*:*")
+		require.True(t, ok)
+		assert.Equal(t, want, n.Target)
+	}
+
 	for _, bad := range []string{"", "cpe:/a:mozilla:firefox", "cpe:2.3:a", "cpe:2.3:a:*:firefox:1:*:*:*:*:*:*:*", "cpe:2.3:a:mozilla:*:1:*:*:*:*:*:*:*"} {
 		_, ok := parseCPE(bad)
 		assert.False(t, ok, bad)
@@ -82,6 +96,23 @@ func TestCPEAffected(t *testing.T) {
 	assert.ErrorIs(t, err, ErrUnassessable)
 	_, _, err = cpeAffected("1.0", []cpeRange{{EndExcluding: "next"}}, nil)
 	assert.ErrorIs(t, err, ErrUnassessable)
+}
+
+func TestCPERangesFor(t *testing.T) {
+	ranges := []cpeRange{
+		{EndExcluding: "1.0"},
+		{EndExcluding: "2.0", Target: "windows"},
+		{EndExcluding: "3.0", Target: "macos"},
+		{EndExcluding: "4.0", Target: "linux"},
+		{EndExcluding: "5.0", Target: "iphone_os"},
+	}
+	assert.Equal(t, []cpeRange{ranges[0], ranges[1]}, cpeRangesFor(ranges, CategoryPrograms, "windows"))
+	assert.Equal(t, []cpeRange{ranges[0], ranges[2]}, cpeRangesFor(ranges, CategoryApps, "darwin"))
+	assert.Equal(t, []cpeRange{ranges[0], ranges[2]}, cpeRangesFor(ranges, CategoryHomebrew, "darwin"))
+	assert.Equal(t, []cpeRange{ranges[0], ranges[3]}, cpeRangesFor(ranges, CategoryHomebrew, "ubuntu"))
+	assert.Equal(t, []cpeRange{ranges[0], ranges[2], ranges[3]}, cpeRangesFor(ranges, CategoryHomebrew, ""))
+	assert.Equal(t, []cpeRange{ranges[0]}, cpeRangesFor(ranges, CategoryHomebrew, "windows"))
+	assert.Len(t, ranges, 5, "the input is left alone")
 }
 
 func TestCPECandidates(t *testing.T) {
