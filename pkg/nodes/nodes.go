@@ -122,7 +122,7 @@ func (n *NodeManager) getByKeyFromDB(nodekey string) (OsqueryNode, error) {
 // GetByKey to retrieve full node object from DB or cache, by node_key
 // node_key is expected lowercase
 func (n *NodeManager) GetByKey(nodekey string) (OsqueryNode, error) {
-	// Currently, the the cache would not be updated frequently
+	// Currently, the cache would not be updated frequently
 	// It should only be used for fetching the node object that is rarely updated
 	return n.Cache.GetByKey(context.Background(), strings.ToLower(nodekey))
 }

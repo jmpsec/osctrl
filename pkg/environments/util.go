@@ -26,9 +26,9 @@ func IsItExpired(t time.Time) bool {
 	return (int(t.Sub(now).Seconds()) <= 0)
 }
 
-// IsPlatformQuery to know if a plaform is going to trigger a query
+// IsPlatformQuery to know if a platform is going to trigger a query
 func IsPlatformQuery(pQuery, pCheck string) bool {
-	// Empty plaform means all platforms
+	// Empty platform means all platforms
 	if pQuery == "" || pQuery == "all" || pQuery == "any" {
 		return true
 	}

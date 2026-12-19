@@ -118,7 +118,7 @@ func carveBlocks(t *testing.T, c *Carves, chunks ...string) []byte {
 	var all []byte
 	for i, chunk := range chunks {
 		data := base64.StdEncoding.EncodeToString([]byte(chunk))
-		block := c.InitateBlock("dev", "NODE-1", "req-1", "sess-1", data, i, 1)
+		block := c.InitiateBlock("dev", "NODE-1", "req-1", "sess-1", data, i, 1)
 		require.NoError(t, c.CreateBlock(block, "NODE-1", data))
 		all = append(all, chunk...)
 	}
@@ -170,7 +170,7 @@ func TestCarverS3WithoutClientErrorsInsteadOfPanicking(t *testing.T) {
 	c := CreateFileCarves(testCarvesDB(t), config.CarverS3, nil)
 	require.NoError(t, c.CreateCarve(CarvedFile{CarveID: "c", SessionID: "sess-1", Environment: "dev"}))
 
-	block := c.InitateBlock("dev", "NODE-1", "req-1", "sess-1", "aGk=", 0, 1)
+	block := c.InitiateBlock("dev", "NODE-1", "req-1", "sess-1", "aGk=", 0, 1)
 	assert.ErrorContains(t, c.CreateBlock(block, "NODE-1", "aGk="), "s3 carver not initialized")
 	_, err := c.Archive("sess-1", "")
 	assert.ErrorContains(t, err, "s3 carver not initialized")
@@ -255,7 +255,7 @@ func TestCarverS3FailedUploadStoresNoBlock(t *testing.T) {
 	db := testCarvesDB(t)
 	c := CreateFileCarves(db, config.CarverS3, &CarverS3{S3Config: config.S3Carver{Bucket: "carves"}, Client: client})
 	data := base64.StdEncoding.EncodeToString([]byte("hi"))
-	require.Error(t, c.CreateBlock(c.InitateBlock("dev", "NODE-1", "req-1", "sess-1", data, 0, 1), "NODE-1", data))
+	require.Error(t, c.CreateBlock(c.InitiateBlock("dev", "NODE-1", "req-1", "sess-1", data, 0, 1), "NODE-1", data))
 	var n int64
 	require.NoError(t, db.Model(&CarvedBlock{}).Count(&n).Error)
 	require.Zero(t, n)
