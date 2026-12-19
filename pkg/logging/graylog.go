@@ -90,7 +90,7 @@ func (logGL *LoggerGraylog) Send(logType string, data []byte, environment, uuid 
 			log.Err(err).Msg("error parsing log")
 			continue
 		}
-		messsageData := GraylogMessage{
+		messageData := GraylogMessage{
 			Version:      GraylogVersion,
 			Host:         logGL.Configuration.Host,
 			ShortMessage: string(logMessage),
@@ -101,7 +101,7 @@ func (logGL *LoggerGraylog) Send(logType string, data []byte, environment, uuid 
 			UUID:         uuid,
 		}
 		// Serialize data using GELF
-		jsonMessage, err := json.Marshal(messsageData)
+		jsonMessage, err := json.Marshal(messageData)
 		if err != nil {
 			log.Err(err).Msg("error marshaling data")
 		}

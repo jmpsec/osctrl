@@ -163,8 +163,8 @@ func (c *Carves) GetCheckCarve(sessionid, requestid string) (CarvedFile, error) 
 	return carve, nil
 }
 
-// InitateBlock to initiate a block based on the configured carver
-func (c *Carves) InitateBlock(env, uuid, requestid, sessionid, data string, blockid int, envid uint) CarvedBlock {
+// InitiateBlock to initiate a block based on the configured carver
+func (c *Carves) InitiateBlock(env, uuid, requestid, sessionid, data string, blockid int, envid uint) CarvedBlock {
 	var cData string
 	if c.Carver != config.CarverS3 || c.S3 == nil {
 		cData = data
@@ -366,7 +366,7 @@ func (c *Carves) StoreBlock(carve CarvedFile, env, uuid string, req types.CarveB
 	// GetBlocks and the distinct count ignore the extra row. A unique
 	// (session_id, block_id) index would close it but fails to build on
 	// tables that already hold duplicates.
-	return c.CreateBlock(c.InitateBlock(env, uuid, req.RequestID, carve.SessionID, req.Data, req.BlockID, carve.EnvironmentID), uuid, req.Data)
+	return c.CreateBlock(c.InitiateBlock(env, uuid, req.RequestID, carve.SessionID, req.Data, req.BlockID, carve.EnvironmentID), uuid, req.Data)
 }
 
 // ErrBlockRejected means a carve block failed validation; the caller must

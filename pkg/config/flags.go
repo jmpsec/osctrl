@@ -1013,7 +1013,7 @@ func initS3LoggingFlags(params *ServiceParameters) []cli.Flag {
 func initKafkaFlags(params *ServiceParameters) []cli.Flag {
 	return []cli.Flag{
 		&cli.StringFlag{
-			Name:        "log-kafka-boostrap-servers",
+			Name:        "log-kafka-bootstrap-servers",
 			Value:       "",
 			Usage:       "Kafka bootstrap servers to be used as configuration for logging",
 			Sources:     cli.EnvVars("LOG_KAFKA_BOOTSTRAP_SERVERS"),
