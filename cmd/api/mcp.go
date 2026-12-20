@@ -144,7 +144,7 @@ func (r *responseRecorder) result(req *http.Request) *http.Response {
 // just another authenticated HTTP client — indistinguishable from
 // osctrl-cli — and its calls are audited the same way any REST client's
 // would be, with no special tagging.
-func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabled, alertsEnabled bool, auditLog mcpAuditLog) http.Handler {
+func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabled, alertsEnabled, baselinesEnabled bool, auditLog mcpAuditLog) http.Handler {
 	getServer := func(r *http.Request) *sdk.Server {
 		// Captured once per session (getServer runs at session creation, not
 		// per tool call — see mcp.NewStreamableHTTPHandler), same lifetime
@@ -177,6 +177,9 @@ func mcpHandler(apiHandler http.Handler, version string, allowWrites, santaEnabl
 		}
 		if !alertsEnabled {
 			opts = append(opts, osctrlmcp.WithoutAlerts())
+		}
+		if !baselinesEnabled {
+			opts = append(opts, osctrlmcp.WithoutBaselines())
 		}
 		srv := osctrlmcp.NewServer(client, version, opts...)
 		srv.AddReceivingMiddleware(auditToolCalls(auditLog, username, ip))

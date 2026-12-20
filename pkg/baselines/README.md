@@ -97,6 +97,30 @@ Call the drift route before placing work on a node and proceed only when
 `status` is `baseline`. `drifted`, `unknown` and `none` (no baseline
 applies) all mean "do not assume the node matches".
 
+From a script: `osctrl-cli -o json baseline drift -e <env> -u <uuid>` and read
+`status`.
+
+## CLI and MCP
+
+`osctrl-cli baseline` works through the API only (not with `--db`), so the
+API's access checks apply. Without `--baseline-enabled` every command answers
+"baselines are not enabled".
+
+| Command | Does |
+|---|---|
+| `list -e ENV` | Baselines with node counts |
+| `show -e ENV -i ID` | One baseline as JSON |
+| `nodes -e ENV -i ID [--status S] [--page N] [--page-size N]` | A baseline's nodes and their status |
+| `drift -e ENV -u UUID` | A node's overall and per-baseline status |
+| `evidence -e ENV -u UUID -c CATEGORY` | A node's latest stored result, as JSON |
+| `create -e ENV -n NAME -c CATEGORY --expected JSON\|@file [--tag TAG] [--max-age MIN] [--disabled]` | Create (environment admin) |
+| `update -e ENV -i ID [fields] [--enabled=BOOL]` | Change only the fields given (environment admin) |
+| `delete -e ENV -i ID` | Delete (environment admin) |
+
+The MCP servers offer three read-only tools, `list_baselines`,
+`list_baseline_nodes` and `get_node_drift`, listed only when the feature is on
+(see [MCP.md](../../MCP.md)).
+
 ## Alerts
 
 With `--alerts-enabled` also on in `osctrl-tls`, an alert rule with source

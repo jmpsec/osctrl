@@ -406,6 +406,7 @@ func init() {
 				},
 			},
 		},
+		baselineCommand(),
 		{
 			Name:  "santa",
 			Usage: "Commands for the Santa sync server",

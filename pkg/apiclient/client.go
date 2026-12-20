@@ -226,9 +226,19 @@ func (api *OsctrlAPI) ReqGeneric(reqType string, url string, body io.Reader) ([]
 	// Check response code: any 2xx is success (201 Created, 204 No
 	// Content, etc.). Redirects are followed by the http client itself.
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
-		return bodyBytes, fmt.Errorf("HTTP Code %d", resp.StatusCode)
+		return bodyBytes, &HTTPError{Code: resp.StatusCode}
 	}
 	return bodyBytes, nil
+}
+
+// HTTPError is a non-2xx answer from osctrl-api. Its text is the same
+// "HTTP Code N" callers have always seen; errors.As gives them the code.
+type HTTPError struct {
+	Code int
+}
+
+func (e *HTTPError) Error() string {
+	return fmt.Sprintf("HTTP Code %d", e.Code)
 }
 
 // CheckApiAuth to check if API authentication is working

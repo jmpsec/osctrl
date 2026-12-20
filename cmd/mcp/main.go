@@ -149,16 +149,20 @@ func run(ctx context.Context, _ *cli.Command) error {
 		opts = append(opts, osctrlmcp.WithWrites(client))
 	}
 	// Santa tools only when osctrl-api runs Santa, alert tools only when it
-	// runs alerting. If the switches cannot be read, keep the tools: each
-	// call then gets the API's own answer.
+	// runs alerting, baseline tools only with --baseline-enabled. If the
+	// switches cannot be read, keep the tools: each call then gets the API's
+	// own answer.
 	if f, err := client.GetFeatures(); err != nil {
-		log.Warn().Err(err).Msg("cannot read osctrl-api features; registering the Santa and alert tools")
+		log.Warn().Err(err).Msg("cannot read osctrl-api features; registering the Santa, alert and baseline tools")
 	} else {
 		if !f.Santa {
 			opts = append(opts, osctrlmcp.WithoutSanta())
 		}
 		if !f.Alerts {
 			opts = append(opts, osctrlmcp.WithoutAlerts())
+		}
+		if !f.Baselines {
+			opts = append(opts, osctrlmcp.WithoutBaselines())
 		}
 	}
 	srv := osctrlmcp.NewServer(client, buildVersion, opts...)

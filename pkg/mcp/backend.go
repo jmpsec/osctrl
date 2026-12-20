@@ -30,6 +30,7 @@ package mcp
 import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/apiclient"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/posture"
@@ -80,6 +81,13 @@ type Backend interface {
 	GetAlertRules(envID *uint) ([]apiclient.AlertRuleJSON, error)
 	GetAlertSilences(envID *uint) ([]apiclient.AlertSilenceJSON, error)
 	GetAlertAcknowledgements(envID *uint) ([]apiclient.AlertAcknowledgementJSON, error)
+
+	// Baseline drift. All need data scope in the environment (a query or
+	// carve tier, or the read-only admin role); without --baseline-enabled
+	// they answer apiclient.ErrBaselinesNotEnabled.
+	GetBaselines(env string) ([]baselines.View, error)
+	GetBaselineNodes(env string, id uint, status string, page, pageSize int) (baselines.NodesResponse, error)
+	GetNodeDrift(env, uuid string) (baselines.DriftResponse, error)
 
 	// GetAllTags lists every tag the token can see, so a silence's tag scope
 	// can be given by name.

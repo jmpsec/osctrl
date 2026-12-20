@@ -170,6 +170,9 @@ Always available. Nothing here mutates anything.
 | `list_alert_rules` | The alert rules: what osctrl watches and notifies on, with the rule id the suppression tools scope by, plus its cooldown, grouping dimension and digest window. Patterns are left out. Capped by `limit` (default 100, maximum 500). |
 | `list_alert_silences` | The alert silences and maintenance windows: what is muted, by whom and until when, with status `active`, `scheduled` or `expired`. Live rows first; optionally only one environment. Same cap. |
 | `list_alert_acknowledgements` | The acknowledgements: who owns which rule's alerts, narrowed by node or entity, until when. Live rows first, same cap. |
+| `list_baselines` | Baselines of an environment: category, tag, expected values, whether the schedule collects the query, and how many nodes match, drifted or are unknown. |
+| `list_baseline_nodes` | A baseline's nodes with status, differences and drifted-since, optionally one status. Paged (default 50, maximum 200 per page). |
+| `get_node_drift` | One node's overall status and its status per baseline. Only `baseline` means the node matches. |
 
 The Santa tools need admin permission on the environment, like the Santa
 page. They are listed only where Santa is enabled (`--santa-enabled`): the
@@ -184,6 +187,14 @@ same rule as the Santa tools. Alert channels are not exposed at all: their
 configurations hold webhook URLs and API keys. Neither is alert history,
 whose detail is log text from endpoints. An agent that needs to know why a
 rule fires should ask the operator, not read a pattern.
+
+The baseline tools need query or carve access in the environment, or the
+read-only admin role, like the Baselines page. They are listed only where
+baseline drift detection is enabled (`--baseline-enabled`), by the same rule
+as the Santa tools; a call to a server without it answers "baselines are not
+enabled". There are no baseline write tools: baselines are created and
+changed in the UI, the CLI or the API. Hostnames and the found values of a
+drifted node come from endpoints.
 
 ### Write tools
 
