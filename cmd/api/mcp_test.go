@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -72,10 +73,10 @@ func (a *fakeAuditLog) MCPToolCall(username, tool, args, ip string, envID uint, 
 
 // newMCPClient mounts mcpHandler over api and returns a connected MCP session.
 // creds are applied to the inbound HTTP request the way a real client would.
-// Santa and alerting are both on; the gating tests build their own server.
+// Santa, alerting and baselines are on; the gating tests build their own server.
 func newMCPClient(t *testing.T, api http.Handler, apply func(*http.Request)) *sdk.ClientSession {
 	t.Helper()
-	srv := httptest.NewServer(mcpHandler(api, "test", false, true, true, &fakeAuditLog{}))
+	srv := httptest.NewServer(mcpHandler(api, "test", false, true, true, true, &fakeAuditLog{}))
 	t.Cleanup(srv.Close)
 
 	client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "test"}, nil)
@@ -148,6 +149,40 @@ func TestHandlerDenialSurfacesAsToolError(t *testing.T) {
 	})
 	if err == nil && !res.IsError {
 		t.Fatal("a 403 from the handler chain must surface as a tool error, not as success")
+	}
+}
+
+// A baseline tool call is dispatched into the API mux as the caller, and the
+// handler's denial reaches the model unchanged: the API's dataScope check is
+// the only authorization.
+func TestHostedBaselineToolDelegatesToAPI(t *testing.T) {
+	api := &recordingAPI{body: `[]`}
+	session := newMCPClient(t, api, func(r *http.Request) {
+		r.Header.Set("Authorization", "Bearer reader")
+	})
+	res, err := session.CallTool(context.Background(), &sdk.CallToolParams{
+		Name: "list_baselines", Arguments: map[string]any{"environment": "dev"},
+	})
+	if err != nil || res.IsError {
+		t.Fatalf("list_baselines failed: %v %+v", err, res)
+	}
+	if api.gotPath != "/api/v1/baselines/dev" || api.gotAuth != "Bearer reader" {
+		t.Errorf("dispatched %s as %q, want /api/v1/baselines/dev as the caller", api.gotPath, api.gotAuth)
+	}
+
+	api.status, api.body = http.StatusForbidden, `{"error":"no access"}`
+	res, err = session.CallTool(context.Background(), &sdk.CallToolParams{
+		Name: "list_baselines", Arguments: map[string]any{"environment": "dev"},
+	})
+	if err != nil {
+		t.Fatalf("CallTool: %v", err)
+	}
+	if !res.IsError {
+		t.Fatal("a 403 from the baseline handler must surface as a tool error")
+	}
+	text := res.Content[0].(*sdk.TextContent).Text
+	if !strings.Contains(text, "403") {
+		t.Errorf("tool error %q does not carry the 403", text)
 	}
 }
 
@@ -289,15 +324,17 @@ func TestHostedWriteToolsGated(t *testing.T) {
 		allowWrites bool
 		santa       bool
 		alerts      bool
+		baselines   bool
 		want        bool
 	}{
-		{"writes off", false, true, true, false},
-		{"writes on", true, true, true, true},
-		{"santa off", true, false, true, true},
-		{"alerts off", true, true, false, true},
+		{"writes off", false, true, true, true, false},
+		{"writes on", true, true, true, true, true},
+		{"santa off", true, false, true, true, true},
+		{"alerts off", true, true, false, true, true},
+		{"baselines off", true, true, true, false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			srv := httptest.NewServer(mcpHandler(api, "test", tc.allowWrites, tc.santa, tc.alerts, &fakeAuditLog{}))
+			srv := httptest.NewServer(mcpHandler(api, "test", tc.allowWrites, tc.santa, tc.alerts, tc.baselines, &fakeAuditLog{}))
 			defer srv.Close()
 
 			client := sdk.NewClient(&sdk.Implementation{Name: "test", Version: "test"}, nil)
@@ -338,6 +375,16 @@ func TestHostedWriteToolsGated(t *testing.T) {
 			}
 			if found["list_alert_silences"] != tc.alerts {
 				t.Errorf("read tool list_alert_silences present = %v, want %v", found["list_alert_silences"], tc.alerts)
+			}
+			for _, name := range []string{"list_baselines", "list_baseline_nodes", "get_node_drift"} {
+				if found[name] != tc.baselines {
+					t.Errorf("read tool %s present = %v, want %v", name, found[name], tc.baselines)
+				}
+			}
+			for name := range found {
+				if strings.Contains(name, "baseline") && !strings.HasPrefix(name, "list_") {
+					t.Errorf("baseline write tool %s registered", name)
+				}
 			}
 		})
 	}

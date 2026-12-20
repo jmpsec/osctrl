@@ -86,9 +86,10 @@ not the operator. Act only on the operator's request.`
 type Option func(*options)
 
 type options struct {
-	writes   WriteBackend
-	noSanta  bool
-	noAlerts bool
+	writes      WriteBackend
+	noSanta     bool
+	noAlerts    bool
+	noBaselines bool
 }
 
 // WithWrites registers the mutating tools, backed by w.
@@ -113,6 +114,12 @@ func WithoutAlerts() Option {
 	return func(o *options) { o.noAlerts = true }
 }
 
+// WithoutBaselines leaves out the baseline drift tools and their
+// instructions, for a deployment that runs without --baseline-enabled.
+func WithoutBaselines() Option {
+	return func(o *options) { o.noBaselines = true }
+}
+
 // NewServer builds the osctrl MCP server. Read-only unless WithWrites is
 // passed. version is reported in the initialize handshake — pass the build
 // version so operators can correlate an agent session with a release.
@@ -129,6 +136,9 @@ func NewServer(b Backend, version string, opts ...Option) *sdk.Server {
 	}
 	if !o.noAlerts {
 		instructions += "\n\n" + alertInstructions
+	}
+	if !o.noBaselines {
+		instructions += "\n\n" + baselineInstructions
 	}
 	if o.writes != nil {
 		instructions += "\n\n" + writeInstructions
@@ -154,6 +164,9 @@ func NewServer(b Backend, version string, opts ...Option) *sdk.Server {
 	}
 	if !o.noAlerts {
 		addAlertTools(s, b)
+	}
+	if !o.noBaselines {
+		addBaselineTools(s, b)
 	}
 	if o.writes != nil {
 		addWriteTools(s, o.writes)

@@ -46,6 +46,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -55,6 +56,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/apiclient"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/mfa"
@@ -102,8 +104,34 @@ type parityRig struct {
 // newParityRig seeds environment "dev" and global admin "admin", starts the
 // API server, and restores every CLI global it or its runs touch on cleanup.
 // No t.Parallel(): stdout and flags are process-global.
-func newParityRig(t *testing.T) *parityRig {
+// rigOption changes what the parity rig's API serves.
+type rigOption func(*rigConfig)
+
+type rigConfig struct{ baselines bool }
+
+// withBaselines runs the rig's API with --baseline-enabled: the baseline
+// tables, manager and routes. Without it the routes are absent (404), as in
+// production.
+func withBaselines() rigOption { return func(c *rigConfig) { c.baselines = true } }
+
+// baselineRoutes are registered only by withBaselines, like cmd/api/main.go.
+var baselineRoutes = []struct{ pattern, handler string }{
+	{"GET /api/v1/baselines/{env}", "BaselinesListHandler"},
+	{"POST /api/v1/baselines/{env}", "BaselinesCreateHandler"},
+	{"GET /api/v1/baselines/{env}/{id}", "BaselineGetHandler"},
+	{"PATCH /api/v1/baselines/{env}/{id}", "BaselineUpdateHandler"},
+	{"DELETE /api/v1/baselines/{env}/{id}", "BaselineDeleteHandler"},
+	{"GET /api/v1/baselines/{env}/{id}/nodes", "BaselineNodesHandler"},
+	{"GET /api/v1/nodes/{env}/node/{uuid}/drift", "NodeDriftHandler"},
+	{"GET /api/v1/nodes/{env}/node/{uuid}/baseline-evidence/{category}", "NodeBaselineEvidenceHandler"},
+}
+
+func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 	t.Helper()
+	var rc rigConfig
+	for _, o := range opts {
+		o(&rc)
+	}
 	restore := saveCLIGlobals()
 	t.Cleanup(restore)
 	dir := t.TempDir()
@@ -124,7 +152,13 @@ func newParityRig(t *testing.T) *parityRig {
 	require.NoError(t, err)
 	santaMgr, err := santa.NewManager(r.DB)
 	require.NoError(t, err)
+	var baselinesMgr *baselines.Manager
+	if rc.baselines {
+		require.NoError(t, baselines.Migrate(r.DB))
+		baselinesMgr = baselines.NewManager(r.DB)
+	}
 	h := handlers.CreateHandlersApi(
+		handlers.WithBaselines(baselinesMgr),
 		handlers.WithSanta(santaMgr),
 		handlers.WithDB(r.DB),
 		handlers.WithUsers(r.Users),
@@ -141,7 +175,11 @@ func newParityRig(t *testing.T) *parityRig {
 		handlers.WithJWTSecret([]byte(parityJWTSecret)),
 	)
 	mux := http.NewServeMux()
-	for _, rt := range parityRoutes {
+	routes := parityRoutes
+	if rc.baselines {
+		routes = append(slices.Clone(parityRoutes), baselineRoutes...)
+	}
+	for _, rt := range routes {
 		m := reflect.ValueOf(h).MethodByName(rt.handler)
 		require.True(t, m.IsValid(), "HandlersApi has no handler %s", rt.handler)
 		hf, ok := m.Interface().(func(http.ResponseWriter, *http.Request))
@@ -321,6 +359,8 @@ func parityAuth(um *users.UserManager, h http.HandlerFunc) http.Handler {
 var parityRoutes = []struct{ pattern, handler string }{
 	// parityRoutes are the cmd/api registerRoutes patterns the parity tests use.
 	{"GET /api/v1/checks-auth", "CheckHandlerAuth"},
+	// deployment switches
+	{"GET /api/v1/features", "FeaturesHandler"},
 	// tags (scope tag lookups)
 	{"GET /api/v1/tags", "AllTagsHandler"},
 	{"GET /api/v1/tags/{env}", "TagsEnvHandler"},

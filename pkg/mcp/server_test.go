@@ -28,6 +28,8 @@ type fakeBackend struct {
 	// holding that many queries; lastLimit records the cap it was given.
 	manyQueries int
 	lastLimit   int
+	// baselineNodesCalls records GetBaselineNodes arguments.
+	baselineNodesCalls []baselineNodesCall
 }
 
 func (f *fakeBackend) GetEnvironments() ([]environments.TLSEnvironment, error) {
@@ -200,6 +202,7 @@ func TestAllToolsRegistered(t *testing.T) {
 		"list_santa_rules", "list_santa_machines", "list_santa_events", "get_santa_node_rules",
 		"get_santa_config", "list_santa_mode_overrides", "get_santa_report", "list_santa_file_access_events", "get_santa_binary",
 		"list_alert_rules", "list_alert_silences", "list_alert_acknowledgements",
+		"list_baselines", "list_baseline_nodes", "get_node_drift",
 	}
 	for _, w := range want {
 		if !got[w] {

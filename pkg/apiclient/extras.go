@@ -291,4 +291,5 @@ type FeaturesResponse struct {
 	FileExplorer  bool `json:"file_explorer"`
 	Santa         bool `json:"santa"`
 	Alerts        bool `json:"alerts"`
+	Baselines     bool `json:"baselines"`
 }
