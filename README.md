@@ -275,6 +275,13 @@ printf '[osctrl]\nSigLevel = Required\nServer = https://packages.osctrl.net/arch
 sudo pacman -Syu osctrl-tls osctrl-api osctrl-cli osctrl-frontend
 ```
 
+On RHEL, Rocky Linux and AlmaLinux 8 or later and Fedora (x86_64 and aarch64), use the signed dnf repository; dnf asks to import its key, whose fingerprint is on [packages.osctrl.net/rpm](https://packages.osctrl.net/rpm/):
+
+```bash
+sudo curl -fsSL -o /etc/yum.repos.d/osctrl.repo https://packages.osctrl.net/rpm/osctrl.repo
+sudo dnf install osctrl-tls osctrl-api osctrl-cli osctrl-frontend
+```
+
 The TLS and API packages install:
 
 - the executable under `/opt/osctrl/bin`

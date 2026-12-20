@@ -292,6 +292,11 @@ nfpms:
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-tls.sh
       postremove: deploy/cicd/package/post-remove.sh
+    # Signed with the key in RPM_GPG_KEY_FILE when it is set (release.yml);
+    # snapshots are unsigned.
+    rpm: &rpm_signature
+      signature:
+        key_file: '{{ index .Env "RPM_GPG_KEY_FILE" }}'
     archlinux:
       scripts:
         postupgrade: deploy/cicd/package/post-install.sh
@@ -358,6 +363,7 @@ nfpms:
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-api.sh
       postremove: deploy/cicd/package/post-remove.sh
+    rpm: *rpm_signature
     archlinux:
       scripts:
         postupgrade: deploy/cicd/package/post-install.sh
@@ -381,6 +387,7 @@ nfpms:
       - src: osctrl-cli-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-cli
         type: symlink
+    rpm: *rpm_signature
 
   - id: osctrl-mcp
     ids:
@@ -401,6 +408,7 @@ nfpms:
       - src: osctrl-mcp-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-mcp
         type: symlink
+    rpm: *rpm_signature
 
   # No binary: the React UI bundle built into frontend/dist/ before GoReleaser
   # runs, plus an nginx example that is installed but never enabled. ids only
@@ -428,6 +436,7 @@ nfpms:
         dst: /opt/osctrl/config/nginx-frontend.conf.example
         file_info:
           mode: 0644
+    rpm: *rpm_signature
 
   # osctrl on one machine: everything above, plus osctrl.target, which an
   # admin turns on with `systemctl enable --now osctrl.target` to set up the

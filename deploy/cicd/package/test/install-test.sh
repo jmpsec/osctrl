@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# End-to-end test of the DEB or Arch Linux packages, run as root inside a
-# clean Debian, Ubuntu or Arch Linux container booted with systemd (see
-# .github/workflows/packages.yml):
+# End-to-end test of the DEB, Arch Linux or RPM packages, run as root inside
+# a clean Debian, Ubuntu, Arch Linux or RHEL-like container booted with
+# systemd (see .github/workflows/packages.yml):
 #
 #   install-test.sh NEW_DIR [OLD_DIR]
 #
 # Installs the packages in NEW_DIR (over the release in OLD_DIR, if given),
 # turns on osctrl.target, checks the local osqueryd enrolls and answers an
 # on-demand query, turns the target off and on over the kept data, then
-# purges everything. Based on the Arch package's smoke test,
+# purges everything. RPM has no osctrl package, so there it checks the install
+# and removal only. Based on the Arch package's smoke test,
 # https://github.com/grenudi/osctrl-arch.
 set -euo pipefail
 
@@ -19,14 +20,16 @@ export DEBIAN_FRONTEND=noninteractive
 # Snapshot builds (0.7.1~SNAPSHOT-...) sort before their release.
 apt_install=(apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --allow-downgrades)
 if command -v pacman >/dev/null; then
-    pacman=true
+    pm=pacman
     ext=pkg.tar.zst
-    arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+elif command -v dnf >/dev/null; then
+    pm=dnf
+    ext=rpm
 else
-    pacman=false
+    pm=apt
     ext=deb
-    arch=$(dpkg --print-architecture)
 fi
+arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
 cli=(setpriv --reuid=osctrl --regid=osctrl --init-groups /opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml)
 services=(osctrl-tls osctrl-api osctrl-web osctrl-osqueryd)
 packages=(osctrl osctrl-tls osctrl-api osctrl-cli osctrl-mcp osctrl-frontend)
@@ -56,10 +59,34 @@ inactive() { for u in "$@"; do ! systemctl is-active -q "$u" || return 1; done; 
 psql_osctrl() { setpriv --reuid=postgres --regid=postgres --init-groups psql -X -d osctrl -Atc "$1"; }
 # The packages for this system in a directory; install, version, remove.
 pkgs() { find "$1" -maxdepth 1 \( -name "*_${arch}.${ext}" -o -name "*_all.${ext}" \) | sort; }
-pkg_install() { if "${pacman}"; then pacman -U --noconfirm "$@"; else "${apt_install[@]}" "$@"; fi; }
-pkg_version() { if "${pacman}"; then pacman -Q "$1" | cut -d' ' -f2; else dpkg-query -W -f '${Version}' "$1"; fi; }
-pkg_installed() { if "${pacman}"; then pacman -Q "$1"; else dpkg-query -W "$1"; fi; }
-pkg_purge() { if "${pacman}"; then pacman -Rn --noconfirm "$@"; else apt-get purge -y -q "$@"; fi; }
+pkg_install() {
+    case "${pm}" in
+        pacman) pacman -U --noconfirm "$@" ;;
+        dnf) dnf install -y -q "$@" ;;
+        apt) "${apt_install[@]}" "$@" ;;
+    esac
+}
+pkg_version() {
+    case "${pm}" in
+        pacman) pacman -Q "$1" | cut -d' ' -f2 ;;
+        dnf) rpm -q --qf '%{VERSION}-%{RELEASE}' "$1" ;;
+        apt) dpkg-query -W -f '${Version}' "$1" ;;
+    esac
+}
+pkg_installed() {
+    case "${pm}" in
+        pacman) pacman -Q "$1" ;;
+        dnf) rpm -q "$1" ;;
+        apt) dpkg-query -W "$1" ;;
+    esac
+}
+pkg_purge() {
+    case "${pm}" in
+        pacman) pacman -Rn --noconfirm "$@" ;;
+        dnf) dnf remove -y -q "$@" ;;
+        apt) apt-get purge -y -q "$@" ;;
+    esac
+}
 
 # Turn on osctrl.target and check everything it sets up and runs.
 start_target() {
@@ -78,10 +105,13 @@ start_target() {
 until_ok 60 test -S /run/systemd/private || fail "systemd did not start"
 timeout 120 systemctl is-system-running --wait >/dev/null || true
 
-# --- prerequisites: osquery from Arch's repositories, or osquery's own
+# --- prerequisites: osquery from Arch's repositories, or osquery's own; none
+# for RPM, which does not run osctrl.target
 systemctl is-system-running --wait >/dev/null 2>&1 || true
-if "${pacman}"; then
+if [ "${pm}" = pacman ]; then
     pacman -Syu --noconfirm --needed curl procps-ng openssl osquery >/dev/null
+elif [ "${pm}" = dnf ]; then
+    dnf install -y -q procps-ng >/dev/null
 else
     apt-get update -qq
     apt-get install -y -qq curl ca-certificates gnupg procps openssl >/dev/null
@@ -91,7 +121,9 @@ else
     apt-get update -qq
     apt-get install -y -qq osquery >/dev/null
 fi
-ok "$(. /etc/os-release && echo "${PRETTY_NAME}") ${arch}, osquery $(pkg_version osquery)"
+osquery=none
+pkg_installed osquery >/dev/null 2>&1 && osquery=$(pkg_version osquery)
+ok "$(. /etc/os-release && echo "${PRETTY_NAME}") ${arch}, osquery ${osquery}"
 
 # --- previous release, if given
 old_target=false
@@ -116,14 +148,26 @@ if ! "${old_target}"; then
     inactive osctrl.target "${services[@]}" || fail "installing started a service"
 fi
 grep -q '^  port: 9002$' /opt/osctrl/config/api.yml || fail "api.yml is not the new sample"
-for f in tls.yml api.yml osctrl-web.conf; do
+configs=(tls.yml api.yml)
+pkg_installed osctrl >/dev/null 2>&1 && configs+=(osctrl-web.conf)
+for f in "${configs[@]}"; do
     test "$(stat -c '%U %G %a' "/opt/osctrl/config/${f}")" = "root osctrl 640" || fail "${f} is not root:osctrl 640"
 done
 ls /opt/osctrl/data/*.json >/dev/null || fail "no osquery table data"
 for b in tls api cli mcp; do
     /opt/osctrl/bin/osctrl-${b} --version >/dev/null || fail "osctrl-${b} does not run"
 done
-ok "installed $(pkg_version osctrl), nothing started"
+ok "installed $(pkg_version osctrl-tls), nothing started"
+
+# --- without the osctrl package (RPM) there is no osctrl.target: remove
+if ! pkg_installed osctrl >/dev/null 2>&1; then
+    pkg_purge osctrl-tls osctrl-api osctrl-cli osctrl-mcp osctrl-frontend >/dev/null || fail "remove failed"
+    test -z "$(find /usr/lib/systemd/system /lib/systemd/system -name 'osctrl*' 2>/dev/null)" || fail "units left behind"
+    ! pkg_installed osctrl-tls >/dev/null 2>&1 || fail "osctrl-tls is still installed"
+    ok "removed: no units"
+    echo "PASS"
+    exit 0
+fi
 
 # --- turn it on
 if "${old_target}"; then
@@ -175,6 +219,6 @@ nothing_left() { ! pgrep -u osctrl && ! pgrep -f /run/osctrl-enroll; }
 until_ok 30 nothing_left || fail "still running: $(pgrep -a -u osctrl; pgrep -af /run/osctrl-enroll)"
 test -z "$(find /usr/lib/systemd/system /lib/systemd/system -name 'osctrl*' 2>/dev/null)" || fail "units left behind"
 # pacman has no purge: like edited config, the generated key stays.
-"${pacman}" || test ! -e /opt/osctrl/config/osctrl.key || fail "the TLS key was left behind"
+[ "${pm}" = pacman ] || test ! -e /opt/osctrl/config/osctrl.key || fail "the TLS key was left behind"
 ok "purged: nothing running, no units, no keys"
 echo "PASS"

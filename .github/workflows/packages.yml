@@ -1,12 +1,12 @@
 name: Packages - Install tests
 
-# Builds the DEB and Arch Linux packages with GoReleaser and tests them end
-# to end in clean Debian, Ubuntu and Arch Linux containers booted with systemd,
-# with
-# deploy/cicd/package/test/install-test.sh: install, osctrl.target, osqueryd
-# enrollment, an on-demand query, off and on again, purge. Two jobs install
-# over the latest published release first. release.yml calls this before it
-# publishes anything.
+# Builds the DEB, Arch Linux and RPM packages with GoReleaser and tests them
+# end to end in clean Debian, Ubuntu, Arch Linux and AlmaLinux containers
+# booted with systemd, with deploy/cicd/package/test/install-test.sh: install,
+# osctrl.target, osqueryd enrollment, an on-demand query, off and on again,
+# purge (RPM, which has no osctrl package: install and remove). Two jobs
+# install over the latest published release first. release.yml calls this
+# before it publishes anything.
 
 on:
   pull_request:
@@ -67,13 +67,14 @@ jobs:
         env:
           DOCKER_HUB_ORG: local
 
-      - name: Upload DEB and Arch Linux packages
+      - name: Upload DEB, Arch Linux and RPM packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
           name: packages
           path: |
             dist/*.deb
             dist/*.pkg.tar.zst
+            dist/*.rpm
           retention-days: 7
 
   install:
@@ -97,6 +98,16 @@ jobs:
           # Arch Linux's image is x86_64 only.
           - image: "archlinux:latest"
             arch: amd64
+            upgrade: false
+          # EL8's rpm is the oldest the RPM packages support.
+          - image: "almalinux:8"
+            arch: amd64
+            upgrade: false
+          - image: "almalinux:9"
+            arch: amd64
+            upgrade: false
+          - image: "almalinux:9"
+            arch: arm64
             upgrade: false
     steps:
       - name: Checkout
