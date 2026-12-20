@@ -380,6 +380,8 @@ func (m *Manager) LoadSnapshot(store *Store) error {
 			rs.nodeRecovered = append(rs.nodeRecovered, cr)
 		case SourceVulnFinding:
 			rs.vulnFinding = append(rs.vulnFinding, cr)
+		case SourceBaselineDrift:
+			rs.baselineDrift = append(rs.baselineDrift, cr)
 		case SourceSantaEvent:
 			rs.santa = append(rs.santa, cr)
 		case SourceSantaFileAccess:

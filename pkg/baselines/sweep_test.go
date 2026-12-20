@@ -2,6 +2,7 @@ package baselines
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -34,7 +35,7 @@ func TestSweepEvaluatesAndRecordsTransition(t *testing.T) {
 
 	tr := f.sweep()
 	require.Len(t, tr, 1)
-	require.Equal(t, Transition{BaselineID: b.ID, BaselineName: "drivers", EnvironmentID: f.env.ID, NodeID: bad.ID, NodeUUID: "BAD",
+	require.Equal(t, Transition{BaselineID: b.ID, BaselineName: "drivers", EnvironmentID: f.env.ID, Environment: "env", NodeID: bad.ID, NodeUUID: "BAD",
 		Differences: []Difference{{Column: "driver", Found: "550.54", Expected: []string{"560.35.*"}}}}, tr[0])
 	require.Equal(t, StatusBaseline, f.status(b, good).Status)
 	st := f.status(b, bad)
@@ -250,4 +251,59 @@ func TestSweepSkipsRowsOfUnchangedNodes(t *testing.T) {
 	}))
 	f.sweep()
 	require.Zero(t, loads)
+}
+
+func TestSweepTransitionCarriesNodeAndEnvironment(t *testing.T) {
+	f := newFixture(t)
+	n := nodes.OsqueryNode{UUID: "GPU29", Hostname: "gpu-node-29", EnvironmentID: f.env.ID, Environment: f.env.Name}
+	n.CreatedAt = f.clk.now().Add(-30 * 24 * time.Hour)
+	require.NoError(t, f.db.Create(&n).Error)
+	f.evidence(n, "gpu", `[{"driver":"550.54"}]`, time.Minute)
+	f.baseline("drivers", "gpu", gpuExpected, 0)
+
+	tr := f.sweep()
+	require.Len(t, tr, 1)
+	require.Equal(t, "gpu-node-29", tr[0].Hostname)
+	require.Equal(t, "env", tr[0].Environment)
+	require.Equal(t, "GPU29", tr[0].NodeUUID)
+	require.Len(t, tr[0].Differences, 1)
+}
+
+func TestSweepTransitionNoRowsHasReason(t *testing.T) {
+	f := newFixture(t)
+	n := f.node("EMPTY")
+	f.evidence(n, "gpu", `[]`, time.Minute)
+	f.baseline("drivers", "gpu", gpuExpected, 0)
+
+	tr := f.sweep()
+	require.Len(t, tr, 1)
+	require.Equal(t, "no rows", tr[0].Reason)
+	require.Empty(t, tr[0].Differences)
+}
+
+// Status rows are stored node by node, so a transition stored before a
+// later error must still be reported, and only once.
+func TestSweepReportsStoredTransitionsWhenItFails(t *testing.T) {
+	f := newFixture(t)
+	n := f.node("BAD")
+	f.evidence(n, "gpu", `[{"driver":"550.54"}]`, time.Minute)
+	first := f.baseline("first", "gpu", gpuExpected, 0)
+	second := f.baseline("second", "gpu", gpuExpected, 0)
+	fail := true
+	require.NoError(t, f.db.Callback().Create().Before("gorm:create").Register("fail_second", func(tx *gorm.DB) {
+		if st, ok := tx.Statement.Dest.(*Status); ok && fail && st.BaselineID == second.ID {
+			_ = tx.AddError(errors.New("injected"))
+		}
+	}))
+
+	var got []Transition
+	s := &Sweeper{DB: f.db, now: f.clk.now, OnDrift: func(tr []Transition) { got = append(got, tr...) }}
+	require.Error(t, s.Sweep(context.Background()))
+	require.Len(t, got, 1)
+	require.Equal(t, first.ID, got[0].BaselineID)
+
+	fail, got = false, nil
+	require.NoError(t, s.Sweep(context.Background()))
+	require.Len(t, got, 1)
+	require.Equal(t, second.ID, got[0].BaselineID)
 }

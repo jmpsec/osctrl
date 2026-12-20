@@ -1100,8 +1100,12 @@ function RuleEditorModal({
       // Log-content sources need superuser or full query tier in the rule's environment.
       (!PATTERN_SOURCES.has(s.value) || canLogContent(envID)),
   );
+  // A source this form does not offer (added by a newer API) is kept as is,
+  // with its match fields: falling back would silently turn the rule into another.
+  const unknownSource = existing && !RULE_SOURCES.some((s) => s.value === existing.source) ? existing.source : null;
   // The state may hold a source the current env no longer allows; fall back to the first offered one.
-  const source = sourceOptions.some((s) => s.value === rawSource) ? rawSource : sourceOptions[0].value;
+  const source =
+    unknownSource ?? (sourceOptions.some((s) => s.value === rawSource) ? rawSource : sourceOptions[0].value);
   const [cooldown, setCooldown] = useState(existing?.cooldown_minutes ?? 0);
   const [groupBy, setGroupBy] = useState(existing?.group_by || 'detail');
   const [digestMinutes, setDigestMinutes] = useState(existing?.digest_minutes ?? 0);
@@ -1156,9 +1160,9 @@ function RuleEditorModal({
       environment_id: envID,
       source,
       node_uuid: nodeScope || undefined,
-      match_type: needsPattern ? matchType : 'substring',
-      match_field: needsPattern ? matchField : '',
-      match_value: needsPattern ? matchValue : '',
+      match_type: needsPattern || unknownSource ? matchType : 'substring',
+      match_field: needsPattern || unknownSource ? matchField : '',
+      match_value: needsPattern || unknownSource ? matchValue : '',
       status_severity: source === 'status_log' ? statusSeverity : 'any',
       vuln_min_severity: source === 'vuln_finding' ? vulnMin : undefined,
       cooldown_minutes: cooldown,
@@ -1246,8 +1250,10 @@ function RuleEditorModal({
               id="rule-source"
               value={source}
               onChange={(e) => setSource(e.target.value)}
+              disabled={unknownSource !== null}
               className={inputClass}
             >
+              {unknownSource && <option value={unknownSource}>{unknownSource}</option>}
               {sourceOptions.map((s) => (
                 <option key={s.value} value={s.value}>
                   {t(`alertsPage.sources.${s.value}`)}

@@ -25,9 +25,13 @@ type Transition struct {
 	BaselineID    uint
 	BaselineName  string
 	EnvironmentID uint
+	Environment   string // environment name
 	NodeID        uint
 	NodeUUID      string
-	Differences   []Difference
+	Hostname      string
+	// Reason is set when the drift has no differences, such as "no rows".
+	Reason      string
+	Differences []Difference
 }
 
 // Locker lets one osctrl-tls replica sweep at a time.
@@ -80,24 +84,31 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 		now = s.now()
 	}
 	db := s.DB.WithContext(ctx)
+	// Status is stored node by node: transitions stored before an error are
+	// still reported, or they would never alert.
+	var transitions []Transition
+	defer func() {
+		if s.OnDrift != nil && len(transitions) > 0 {
+			s.OnDrift(transitions)
+		}
+	}()
 	var list []Baseline
 	if err := db.Where("enabled = ?", true).Order("id").Find(&list).Error; err != nil {
 		return err
 	}
-	var transitions []Transition
 	for _, b := range list {
-		var envs int64
-		if err := db.Model(&environments.TLSEnvironment{}).Where("id = ?", b.EnvironmentID).Count(&envs).Error; err != nil {
+		var envNames []string
+		if err := db.Model(&environments.TLSEnvironment{}).Where("id = ?", b.EnvironmentID).Limit(1).Pluck("name", &envNames).Error; err != nil {
 			return err
 		}
-		if envs == 0 {
+		if len(envNames) == 0 {
 			continue
 		}
-		tr, err := s.sweepBaseline(db, b, now)
+		tr, err := s.sweepBaseline(db, b, envNames[0], now)
+		transitions = append(transitions, tr...)
 		if err != nil {
 			return err
 		}
-		transitions = append(transitions, tr...)
 	}
 	// Disabled or deleted baselines keep no status, and evidence of deleted
 	// nodes is dropped.
@@ -108,9 +119,6 @@ func (s *Sweeper) Sweep(ctx context.Context) error {
 	if err := db.Where("node_id NOT IN (?)", db.Model(&nodes.OsqueryNode{}).Select("id")).
 		Delete(&Evidence{}).Error; err != nil {
 		return err
-	}
-	if s.OnDrift != nil && len(transitions) > 0 {
-		s.OnDrift(transitions)
 	}
 	return nil
 }
@@ -126,7 +134,7 @@ func ScopedNodes(db *gorm.DB, b Baseline) *gorm.DB {
 	return q
 }
 
-func (s *Sweeper) sweepBaseline(db *gorm.DB, b Baseline, now time.Time) ([]Transition, error) {
+func (s *Sweeper) sweepBaseline(db *gorm.DB, b Baseline, envName string, now time.Time) ([]Transition, error) {
 	exp, err := ParseExpected(b.Expected)
 	if err != nil {
 		log.Warn().Err(err).Uint("baseline", b.ID).Msg("baselines: invalid expected values, skipped")
@@ -137,19 +145,19 @@ func (s *Sweeper) sweepBaseline(db *gorm.DB, b Baseline, now time.Time) ([]Trans
 	var lastID uint
 	for {
 		var batch []nodes.OsqueryNode
-		if err := ScopedNodes(db, b).Select("id", "uuid", "environment_id", "created_at").
+		if err := ScopedNodes(db, b).Select("id", "uuid", "hostname", "environment_id", "created_at").
 			Where("osquery_nodes.id > ?", lastID).Order("osquery_nodes.id").Limit(sweepBatch).Find(&batch).Error; err != nil {
-			return nil, err
+			return transitions, err
 		}
 		if len(batch) == 0 {
 			break
 		}
 		lastID = batch[len(batch)-1].ID
-		tr, err := s.sweepNodes(db, b, exp, maxAge, batch, now)
-		if err != nil {
-			return nil, err
-		}
+		tr, err := s.sweepNodes(db, b, envName, exp, maxAge, batch, now)
 		transitions = append(transitions, tr...)
+		if err != nil {
+			return transitions, err
+		}
 	}
 	// Nodes that left the scope, or were deleted, keep no status.
 	err = db.Where("baseline_id = ? AND node_id NOT IN (?)", b.ID, ScopedNodes(db, b).Select("osquery_nodes.id")).
@@ -157,7 +165,7 @@ func (s *Sweeper) sweepBaseline(db *gorm.DB, b Baseline, now time.Time) ([]Trans
 	return transitions, err
 }
 
-func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, exp Expected, maxAge time.Duration, batch []nodes.OsqueryNode, now time.Time) ([]Transition, error) {
+func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, envName string, exp Expected, maxAge time.Duration, batch []nodes.OsqueryNode, now time.Time) ([]Transition, error) {
 	ids := make([]uint, len(batch))
 	for i, n := range batch {
 		ids[i] = n.ID
@@ -202,7 +210,7 @@ func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, exp Expected, maxAge time.
 		if usable {
 			var raw string
 			if err := db.Model(&Evidence{}).Where("id = ?", ev.ID).Pluck("rows", &raw).Error; err != nil {
-				return nil, err
+				return transitions, err
 			}
 			var rows []map[string]json.RawMessage
 			if err := json.Unmarshal([]byte(raw), &rows); err != nil {
@@ -223,6 +231,7 @@ func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, exp Expected, maxAge time.
 		if hasPrev {
 			st.DriftedSince = prev.DriftedSince
 		}
+		var drift *Transition
 		switch res.Status {
 		case StatusBaseline:
 			st.DriftedSince = nil
@@ -230,8 +239,9 @@ func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, exp Expected, maxAge time.
 			if st.DriftedSince == nil {
 				at := now
 				st.DriftedSince = &at
-				transitions = append(transitions, Transition{BaselineID: b.ID, BaselineName: b.Name,
-					EnvironmentID: b.EnvironmentID, NodeID: n.ID, NodeUUID: n.UUID, Differences: res.Differences})
+				drift = &Transition{BaselineID: b.ID, BaselineName: b.Name, EnvironmentID: b.EnvironmentID,
+					Environment: envName, NodeID: n.ID, NodeUUID: n.UUID, Hostname: n.Hostname,
+					Reason: res.Reason, Differences: res.Differences}
 			}
 		}
 		if err := db.Clauses(clause.OnConflict{
@@ -239,7 +249,11 @@ func (s *Sweeper) sweepNodes(db *gorm.DB, b Baseline, exp Expected, maxAge time.
 			DoUpdates: clause.AssignmentColumns([]string{"status", "reason", "differences", "evidence_received_at",
 				"collected_at", "baseline_revision", "drifted_since", "evaluated_at"}),
 		}).Create(&st).Error; err != nil {
-			return nil, err
+			return transitions, err
+		}
+		// Reported only once stored: an unstored one is found again next sweep.
+		if drift != nil {
+			transitions = append(transitions, *drift)
 		}
 	}
 	return transitions, nil

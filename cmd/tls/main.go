@@ -503,8 +503,10 @@ func osctrlService() {
 	}
 	// Attach the alert matcher to the ingest path. When alerts are
 	// disabled the matcher stays nil and every hook site is a no-op.
+	var alertsMatcher *alerts.IngestMatcher
 	if alertsWorker != nil {
-		loggerTLS.Alerts = alerts.NewIngestMatcher(alertsStore, alertsWorker)
+		alertsMatcher = alerts.NewIngestMatcher(alertsStore, alertsWorker)
+		loggerTLS.Alerts = alertsMatcher
 		log.Info().Msg("Alert matcher attached to log ingest")
 	}
 	// Periodic alert-rule snapshot refresh so rule edits (Stage 4 API
@@ -556,11 +558,12 @@ func osctrlService() {
 	}
 	// Baseline drift sweep: re-evaluates nodes against declared baselines
 	// every minute. A Redis lock lets one replica sweep at a time. Drift
-	// alerts are not wired yet (OnDrift nil).
+	// alerts need --alerts-enabled too; without it OnDrift stays nil.
 	var baselineSweepStop chan struct{}
 	if baselineStore != nil {
 		baselineSweepStop = make(chan struct{})
-		sweeper := &baselines.Sweeper{DB: db.Conn, Lock: baselines.NewRedisLocker(redis.Client)}
+		sweeper := &baselines.Sweeper{DB: db.Conn, Lock: baselines.NewRedisLocker(redis.Client),
+			OnDrift: baselineDriftHook(alertsMatcher)}
 		go sweeper.Run(baselineSweepStop, baselineSweepInterval)
 		log.Info().Msg("Baseline drift sweep started")
 	}

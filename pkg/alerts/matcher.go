@@ -522,7 +522,8 @@ func truncateDetail(s string) string {
 
 // matchesText reports whether a source's rules match log text.
 func matchesText(source string) bool {
-	return source != SourceNodeInactive && source != SourceNodeRecovered && source != SourceVulnFinding
+	return source != SourceNodeInactive && source != SourceNodeRecovered && source != SourceVulnFinding &&
+		source != SourceBaselineDrift
 }
 
 // CompileRule validates and compiles one rule into its matcher form.
@@ -545,6 +546,9 @@ func CompileRule(rule AlertRule) (compiledRule, error) {
 	// Node-state and vulnerability rules match no text: their pattern
 	// fields are ignored, as validation ignores them, so stray values never
 	// keep a stored rule from loading.
+	if rule.Source == SourceBaselineDrift {
+		cr.baselineName = strings.TrimSpace(rule.MatchValue)
+	}
 	if !matchesText(rule.Source) {
 		return cr, validateChannels(rule.ChannelIDs, &cr)
 	}
