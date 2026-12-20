@@ -10,8 +10,10 @@ Description=osctrl, set up and running on this machine
 Documentation=https://github.com/jmpsec/osctrl
 Requires=osctrl-db.service osctrl-keys.service osctrl-migrate.service osctrl-env.service
 Requires=osctrl-tls.service osctrl-api.service osctrl-web.service
-# Missing units are ignored: one of redis-server and valkey-server is installed.
-Wants=postgresql.service redis-server.service valkey-server.service
+# Missing units are ignored: one of redis-server and valkey-server (Debian)
+# or valkey and redis (Arch Linux) is installed.
+Wants=postgresql.service redis-server.service valkey-server.service valkey.service redis.service
+Wants=osctrl-initdb.service
 Wants=osctrl-enroll.service osctrl-osqueryd.service
 After=osctrl-db.service osctrl-keys.service osctrl-migrate.service osctrl-env.service
 After=osctrl-tls.service osctrl-api.service osctrl-web.service

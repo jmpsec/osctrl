@@ -1,7 +1,8 @@
 name: Packages - Install tests
 
-# Builds the DEB packages with GoReleaser and tests them end to end in clean
-# Debian and Ubuntu containers booted with systemd, with
+# Builds the DEB and Arch Linux packages with GoReleaser and tests them end
+# to end in clean Debian, Ubuntu and Arch Linux containers booted with systemd,
+# with
 # deploy/cicd/package/test/install-test.sh: install, osctrl.target, osqueryd
 # enrollment, an on-demand query, off and on again, purge. Two jobs install
 # over the latest published release first. release.yml calls this before it
@@ -66,11 +67,13 @@ jobs:
         env:
           DOCKER_HUB_ORG: local
 
-      - name: Upload DEB packages
+      - name: Upload DEB and Arch Linux packages
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
-          name: debs
-          path: dist/*.deb
+          name: packages
+          path: |
+            dist/*.deb
+            dist/*.pkg.tar.zst
           retention-days: 7
 
   install:
@@ -91,14 +94,18 @@ jobs:
           - image: "ubuntu:24.04"
             arch: amd64
             upgrade: true
+          # Arch Linux's image is x86_64 only.
+          - image: "archlinux:latest"
+            arch: amd64
+            upgrade: false
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Download DEB packages
+      - name: Download packages
         uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         with:
-          name: debs
+          name: packages
           path: new
 
       - name: Download the latest release's DEB packages

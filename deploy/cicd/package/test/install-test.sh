@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# End-to-end test of the DEB packages, run as root inside a clean Debian or
-# Ubuntu container booted with systemd (see .github/workflows/packages.yml):
+# End-to-end test of the DEB or Arch Linux packages, run as root inside a
+# clean Debian, Ubuntu or Arch Linux container booted with systemd (see
+# .github/workflows/packages.yml):
 #
 #   install-test.sh NEW_DIR [OLD_DIR]
 #
@@ -14,10 +15,18 @@ set -euo pipefail
 new_dir=$1
 old_dir=${2:-}
 export DEBIAN_FRONTEND=noninteractive
-arch=$(dpkg --print-architecture)
 # Keep edited config on upgrade, as an admin answering dpkg's prompt would.
 # Snapshot builds (0.7.1~SNAPSHOT-...) sort before their release.
 apt_install=(apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --allow-downgrades)
+if command -v pacman >/dev/null; then
+    pacman=true
+    ext=pkg.tar.zst
+    arch=$(uname -m | sed 's/x86_64/amd64/; s/aarch64/arm64/')
+else
+    pacman=false
+    ext=deb
+    arch=$(dpkg --print-architecture)
+fi
 cli=(setpriv --reuid=osctrl --regid=osctrl --init-groups /opt/osctrl/bin/osctrl-cli --db --db-file /opt/osctrl/config/api.yml)
 services=(osctrl-tls osctrl-api osctrl-web osctrl-osqueryd)
 packages=(osctrl osctrl-tls osctrl-api osctrl-cli osctrl-mcp osctrl-frontend)
@@ -45,7 +54,12 @@ until_ok() {
 active() { for u in "$@"; do systemctl is-active -q "$u" || return 1; done; }
 inactive() { for u in "$@"; do ! systemctl is-active -q "$u" || return 1; done; }
 psql_osctrl() { setpriv --reuid=postgres --regid=postgres --init-groups psql -X -d osctrl -Atc "$1"; }
-debs() { find "$1" -maxdepth 1 \( -name "*_${arch}.deb" -o -name '*_all.deb' \) | sort; }
+# The packages for this system in a directory; install, version, remove.
+pkgs() { find "$1" -maxdepth 1 \( -name "*_${arch}.${ext}" -o -name "*_all.${ext}" \) | sort; }
+pkg_install() { if "${pacman}"; then pacman -U --noconfirm "$@"; else "${apt_install[@]}" "$@"; fi; }
+pkg_version() { if "${pacman}"; then pacman -Q "$1" | cut -d' ' -f2; else dpkg-query -W -f '${Version}' "$1"; fi; }
+pkg_installed() { if "${pacman}"; then pacman -Q "$1"; else dpkg-query -W "$1"; fi; }
+pkg_purge() { if "${pacman}"; then pacman -Rn --noconfirm "$@"; else apt-get purge -y -q "$@"; fi; }
 
 # Turn on osctrl.target and check everything it sets up and runs.
 start_target() {
@@ -64,25 +78,29 @@ start_target() {
 until_ok 60 test -S /run/systemd/private || fail "systemd did not start"
 timeout 120 systemctl is-system-running --wait >/dev/null || true
 
-# --- prerequisites: osquery from its official repository
+# --- prerequisites: osquery from Arch's repositories, or osquery's own
 systemctl is-system-running --wait >/dev/null 2>&1 || true
-apt-get update -qq
-apt-get install -y -qq curl ca-certificates gnupg procps openssl >/dev/null
-install -d -m 0755 /etc/apt/keyrings
-curl -fsSL https://pkg.osquery.io/deb/pubkey.gpg | gpg --dearmor -o /etc/apt/keyrings/osquery.gpg
-echo "deb [arch=${arch} signed-by=/etc/apt/keyrings/osquery.gpg] https://pkg.osquery.io/deb deb main" > /etc/apt/sources.list.d/osquery.list
-apt-get update -qq
-apt-get install -y -qq osquery >/dev/null
-ok "$(. /etc/os-release && echo "${PRETTY_NAME}") ${arch}, osquery $(dpkg-query -W -f '${Version}' osquery)"
+if "${pacman}"; then
+    pacman -Syu --noconfirm --needed curl procps-ng openssl osquery >/dev/null
+else
+    apt-get update -qq
+    apt-get install -y -qq curl ca-certificates gnupg procps openssl >/dev/null
+    install -d -m 0755 /etc/apt/keyrings
+    curl -fsSL https://pkg.osquery.io/deb/pubkey.gpg | gpg --dearmor -o /etc/apt/keyrings/osquery.gpg
+    echo "deb [arch=${arch} signed-by=/etc/apt/keyrings/osquery.gpg] https://pkg.osquery.io/deb deb main" > /etc/apt/sources.list.d/osquery.list
+    apt-get update -qq
+    apt-get install -y -qq osquery >/dev/null
+fi
+ok "$(. /etc/os-release && echo "${PRETTY_NAME}") ${arch}, osquery $(pkg_version osquery)"
 
 # --- previous release, if given
 old_target=false
 if [ -n "${old_dir}" ]; then
-    mapfile -t old_debs < <(debs "${old_dir}")
-    "${apt_install[@]}" "${old_debs[@]}" >/dev/null || fail "could not install the previous release"
+    mapfile -t old_pkgs < <(pkgs "${old_dir}")
+    pkg_install "${old_pkgs[@]}" >/dev/null || fail "could not install the previous release"
     inactive osctrl-tls osctrl-api || fail "installing the previous release started a service"
-    ok "previous release $(dpkg-query -W -f '${Version}' osctrl-tls) installed, nothing started"
-    if dpkg-query -W osctrl >/dev/null 2>&1; then
+    ok "previous release $(pkg_version osctrl-tls) installed, nothing started"
+    if pkg_installed osctrl >/dev/null 2>&1; then
         start_target
         "${cli[@]}" user add --admin --username admin --fullname admin --environment local --password "${password}" >/dev/null || fail "admin user"
         old_target=true
@@ -91,18 +109,21 @@ if [ -n "${old_dir}" ]; then
 fi
 
 # --- install (or upgrade to) the new packages
-mapfile -t new_debs < <(debs "${new_dir}")
-"${apt_install[@]}" "${new_debs[@]}" >/dev/null || fail "could not install the packages"
+mapfile -t new_pkgs < <(pkgs "${new_dir}")
+pkg_install "${new_pkgs[@]}" >/dev/null || fail "could not install the packages"
 id osctrl >/dev/null || fail "no osctrl user"
 if ! "${old_target}"; then
     inactive osctrl.target "${services[@]}" || fail "installing started a service"
 fi
 grep -q '^  port: 9002$' /opt/osctrl/config/api.yml || fail "api.yml is not the new sample"
+for f in tls.yml api.yml osctrl-web.conf; do
+    test "$(stat -c '%U %G %a' "/opt/osctrl/config/${f}")" = "root osctrl 640" || fail "${f} is not root:osctrl 640"
+done
 ls /opt/osctrl/data/*.json >/dev/null || fail "no osquery table data"
 for b in tls api cli mcp; do
     /opt/osctrl/bin/osctrl-${b} --version >/dev/null || fail "osctrl-${b} does not run"
 done
-ok "installed $(dpkg-query -W -f '${Version}' osctrl), nothing started"
+ok "installed $(pkg_version osctrl), nothing started"
 
 # --- turn it on
 if "${old_target}"; then
@@ -148,11 +169,12 @@ journalctl --no-pager -u osctrl-env | grep "Skipped due to 'exec-condition'" >/d
 ok "on again: environment and admin kept"
 
 # --- purge
-apt-get purge -y -q "${packages[@]}" >/dev/null || fail "purge failed"
+pkg_purge "${packages[@]}" >/dev/null || fail "purge failed"
 until_ok 30 inactive osctrl.target "${services[@]}" || fail "something is still running after purge"
 nothing_left() { ! pgrep -u osctrl && ! pgrep -f /run/osctrl-enroll; }
 until_ok 30 nothing_left || fail "still running: $(pgrep -a -u osctrl; pgrep -af /run/osctrl-enroll)"
 test -z "$(find /usr/lib/systemd/system /lib/systemd/system -name 'osctrl*' 2>/dev/null)" || fail "units left behind"
-test ! -e /opt/osctrl/config/osctrl.key || fail "the TLS key was left behind"
+# pacman has no purge: like edited config, the generated key stays.
+"${pacman}" || test ! -e /opt/osctrl/config/osctrl.key || fail "the TLS key was left behind"
 ok "purged: nothing running, no units, no keys"
 echo "PASS"

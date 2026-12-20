@@ -1,7 +1,7 @@
 [Unit]
 Description=osctrl setup: bring the database schema up to this osctrl version
 PartOf=osctrl.target
-After=osctrl-db.service redis-server.service valkey-server.service
+After=osctrl-db.service redis-server.service valkey-server.service valkey.service redis.service
 Requires=osctrl-db.service
 Before=osctrl-tls.service osctrl-api.service
 
