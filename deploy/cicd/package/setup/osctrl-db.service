@@ -1,7 +1,7 @@
 [Unit]
 Description=osctrl setup: PostgreSQL role and database (skipped if they exist)
 PartOf=osctrl.target
-After=postgresql.service
+After=postgresql.service osctrl-initdb.service
 Requires=postgresql.service
 
 [Service]

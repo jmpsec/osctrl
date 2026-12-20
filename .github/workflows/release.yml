@@ -19,7 +19,8 @@ env:
   NODE_VERSION: "22"
 
 jobs:
-  # Install, upgrade and purge the DEB packages before anything is published.
+  # Install, upgrade and purge the DEB and Arch Linux packages before anything
+  # is published.
   packages:
     permissions:
       contents: read
@@ -184,6 +185,8 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "osctrl ${GITHUB_REF_NAME}"
+          # The pacman job pushes to the same repository.
+          git pull -q --rebase
           git push -q
 
       - name: Verify the live repository
@@ -207,6 +210,99 @@ jobs:
             DEBIAN_FRONTEND=noninteractive apt-get install -y -qq osctrl-tls osctrl-api osctrl-cli osctrl-frontend >/dev/null
             for p in osctrl-tls osctrl-api osctrl-cli osctrl-frontend; do
               test "$(dpkg-query -W -f "\${Version}" "$p")" = "${version}"
+            done
+            /opt/osctrl/bin/osctrl-cli --version
+          '
+
+  # Rebuild the pacman repository at packages.osctrl.net/arch from the release's
+  # Arch Linux packages: signed database to jmpsec/packages.osctrl.net; the
+  # packages stay release assets. A pacman repository offers one version, so
+  # only the latest release is published.
+  pacman:
+    needs: release
+    if: github.repository == 'jmpsec/osctrl'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Is this the latest release?
+        id: latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          latest=$(gh release view --repo "${GITHUB_REPOSITORY}" --json tagName -q .tagName)
+          if [ "${latest}" = "${GITHUB_REF_NAME}" ]; then
+            echo "publish=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "::notice::${GITHUB_REF_NAME} is not the latest release (${latest}): the pacman repository keeps ${latest}"
+          fi
+
+      - name: Checkout
+        if: steps.latest.outputs.publish
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout the package repository
+        if: steps.latest.outputs.publish
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jmpsec/packages.osctrl.net
+          ssh-key: ${{ secrets.APT_REPO_DEPLOY_KEY }}
+          path: apt-repo
+
+      - name: Download the release's Arch Linux packages
+        if: steps.latest.outputs.publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir pkgs --pattern '*.pkg.tar.zst'
+
+      - name: Build and sign the database
+        if: steps.latest.outputs.publish
+        env:
+          APT_GPG_PRIVATE_KEY: ${{ secrets.APT_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          docker run --rm -e APT_GPG_PRIVATE_KEY -e OWNER="$(id -u):$(id -g)" -v "${PWD}:/w" -w /w archlinux:latest bash -euo pipefail -c '
+            pacman -Syu --noconfirm --needed gnupg >/dev/null
+            printf "%s\n" "${APT_GPG_PRIVATE_KEY}" | gpg --batch --import
+            deploy/cicd/pacman/publish.sh pkgs apt-repo/web
+            chown -R "${OWNER}" apt-repo/web/arch'
+
+      - name: Publish the database
+        if: steps.latest.outputs.publish
+        run: |
+          set -euo pipefail
+          cd apt-repo
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "osctrl ${GITHUB_REF_NAME} for Arch Linux"
+          # The apt job pushes to the same repository.
+          git pull -q --rebase
+          git push -q
+
+      - name: Verify the live repository
+        if: steps.latest.outputs.publish
+        run: |
+          set -euo pipefail
+          # Wait for GitHub Pages to serve the new database.
+          db=https://packages.osctrl.net/arch/x86_64/osctrl.db.sig
+          for _ in $(seq 60); do
+            if curl -fsS "${db}" | cmp -s - apt-repo/web/arch/x86_64/osctrl.db.sig; then
+              break
+            fi
+            sleep 10
+          done
+          curl -fsS "${db}" | cmp - apt-repo/web/arch/x86_64/osctrl.db.sig
+          fingerprint=$(gpg --show-keys --with-colons apt-repo/web/arch/osctrl.asc | awk -F: '/^fpr/ {print $10; exit}')
+          docker run --rm -e version="${GITHUB_REF_NAME#v}-1" -e fingerprint="${fingerprint}" archlinux:latest bash -euo pipefail -c '
+            curl -fsSL -o /tmp/osctrl.asc https://packages.osctrl.net/arch/osctrl.asc
+            pacman-key --add /tmp/osctrl.asc >/dev/null
+            pacman-key --lsign-key "${fingerprint}" >/dev/null
+            printf "[osctrl]\nSigLevel = Required\nServer = https://packages.osctrl.net/arch/\$arch\n" >> /etc/pacman.conf
+            pacman -Syu --noconfirm osctrl-tls osctrl-api osctrl-cli osctrl-frontend >/dev/null
+            for p in osctrl-tls osctrl-api osctrl-cli osctrl-frontend; do
+              test "$(pacman -Q "$p" | cut -d" " -f2)" = "${version}"
             done
             /opt/osctrl/bin/osctrl-cli --version
           '

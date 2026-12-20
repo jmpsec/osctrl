@@ -1,0 +1,19 @@
+[Unit]
+Description=osctrl setup: create the PostgreSQL cluster (Arch Linux, only if there is none)
+Documentation=https://wiki.archlinux.org/title/PostgreSQL#Initial_configuration
+# Arch's postgresql package makes no cluster; Debian's does, and has neither
+# this path nor /usr/bin/initdb, so this step is skipped there.
+# Based on https://github.com/grenudi/osctrl-arch
+ConditionPathIsDirectory=/var/lib/postgres
+ConditionPathExists=!/var/lib/postgres/data/PG_VERSION
+ConditionFileIsExecutable=/usr/bin/initdb
+PartOf=osctrl.target
+Before=postgresql.service
+
+[Service]
+Type=oneshot
+User=postgres
+Group=postgres
+# Socket logins as the same system user only; TCP logins need a password
+# (initdb's default is trust).
+ExecStart=/usr/bin/initdb --auth-local=peer --auth-host=scram-sha-256 -D /var/lib/postgres/data

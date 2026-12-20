@@ -253,11 +253,16 @@ nfpms:
         recommends:
           - postgresql-server
           - (redis or valkey)
+      archlinux:
+        recommends:
+          - postgresql
+          - valkey
     homepage: https://github.com/jmpsec/osctrl
     license: MIT
     formats:
       - deb
       - rpm
+      - archlinux
     bindir: /opt/osctrl/bin
     contents:
       # GoReleaser already installs the binary in bindir under its build
@@ -287,6 +292,9 @@ nfpms:
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-tls.sh
       postremove: deploy/cicd/package/post-remove.sh
+    archlinux:
+      scripts:
+        postupgrade: deploy/cicd/package/post-install.sh
 
   - id: osctrl-api
     ids:
@@ -306,11 +314,16 @@ nfpms:
         recommends:
           - postgresql-server
           - (redis or valkey)
+      archlinux:
+        recommends:
+          - postgresql
+          - valkey
     homepage: https://github.com/jmpsec/osctrl
     license: MIT
     formats:
       - deb
       - rpm
+      - archlinux
     bindir: /opt/osctrl/bin
     contents:
       # GoReleaser already installs the binary in bindir under its build
@@ -345,6 +358,9 @@ nfpms:
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-api.sh
       postremove: deploy/cicd/package/post-remove.sh
+    archlinux:
+      scripts:
+        postupgrade: deploy/cicd/package/post-install.sh
 
   - id: osctrl-cli
     ids:
@@ -357,6 +373,7 @@ nfpms:
     formats:
       - deb
       - rpm
+      - archlinux
     bindir: /opt/osctrl/bin
     contents:
       # GoReleaser already installs the binary in bindir under its build
@@ -376,6 +393,7 @@ nfpms:
     formats:
       - deb
       - rpm
+      - archlinux
     bindir: /opt/osctrl/bin
     contents:
       # GoReleaser already installs the binary in bindir under its build
@@ -399,6 +417,7 @@ nfpms:
     formats:
       - deb
       - rpm
+      - archlinux
     dependencies:
       - nginx
     contents:
@@ -413,7 +432,8 @@ nfpms:
   # osctrl on one machine: everything above, plus osctrl.target, which an
   # admin turns on with `systemctl enable --now osctrl.target` to set up the
   # local database, keys, schema and environment and run it all. Installing
-  # starts nothing. DEB only for now: RPM needs its own PostgreSQL setup.
+  # starts nothing. DEB and Arch Linux for now: RPM needs its own PostgreSQL
+  # setup.
   - id: osctrl
     ids:
       - osctrl-tls
@@ -425,6 +445,7 @@ nfpms:
     license: MIT
     formats:
       - deb
+      - archlinux
     dependencies:
       - osctrl-tls
       - osctrl-api
@@ -436,9 +457,24 @@ nfpms:
       - openssl
     suggests:
       - osquery
+    overrides:
+      archlinux:
+        dependencies:
+          - osctrl-tls
+          - osctrl-api
+          - osctrl-cli
+          - osctrl-frontend
+          - postgresql
+          - valkey
+          - nginx
+          - openssl
     contents:
       - src: deploy/cicd/package/setup/osctrl.target
         dst: /usr/lib/systemd/system/osctrl.target
+        file_info:
+          mode: 0644
+      - src: deploy/cicd/package/setup/osctrl-initdb.service
+        dst: /usr/lib/systemd/system/osctrl-initdb.service
         file_info:
           mode: 0644
       - src: deploy/cicd/package/setup/osctrl-db.service
@@ -502,6 +538,9 @@ nfpms:
       postinstall: deploy/cicd/package/post-install.sh
       preremove: deploy/cicd/package/pre-remove-osctrl.sh
       postremove: deploy/cicd/package/post-remove-osctrl.sh
+    archlinux:
+      scripts:
+        postupgrade: deploy/cicd/package/post-install.sh
 
 release:
   draft: false

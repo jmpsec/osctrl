@@ -94,6 +94,7 @@ sudo apt-get update
 sudo apt-get install osctrl-tls osctrl-api osctrl-cli osctrl-frontend
 </pre>
 <p>Signing key fingerprint: <code>$fingerprint</code></p>
+<p>Arch Linux: see <a href="arch/">arch/</a>.</p>
 <p>See <a href="https://docs.osctrl.net">docs.osctrl.net</a> and
 <a href="https://github.com/jmpsec/osctrl">github.com/jmpsec/osctrl</a>.</p>
 </body>
