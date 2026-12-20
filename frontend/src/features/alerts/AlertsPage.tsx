@@ -40,6 +40,7 @@ import {
 import { listEnvironments } from '$/api/environments';
 import { listAllTags } from '$/api/tags';
 import { getFeatures } from '$/api/features';
+import { listBaselines } from '$/api/baselines';
 import { getServiceCommand } from '$/api/service-config';
 import { AuthError } from '$/api/client';
 import { formatRelative } from '$/lib/time';
@@ -72,6 +73,7 @@ const RULE_SOURCES = [
   { value: 'node_inactive' },
   { value: 'node_recovered' },
   { value: 'vuln_finding' },
+  { value: 'baseline_drift' },
   {
     value: 'santa_event',
     fields: 'decision (BLOCK_BINARY, ALLOW_TEAMID, …), file_sha256, file_path, file_name, executing_user, team_id, signing_id, cd_hash, bundle_id, bundle_name, bundle_version, bundle_path, bundle_hash, cert_sha256, cert_cn, cert_org, cert_ou',
@@ -106,6 +108,10 @@ const RULE_PRESETS = [
 
 /** Sources that match patterns (vs. node-state sources). */
 const PATTERN_SOURCES = new Set(['result_log', 'status_log', 'query_log', 'santa_event', 'santa_file_access']);
+
+/** Sources the server treats as log content: superuser or full query tier in
+ * the rule's environment. Drift details carry values a node reported. */
+const LOG_CONTENT_SOURCES = new Set([...PATTERN_SOURCES, 'baseline_drift']);
 
 /** Thresholds of vulnerability rules. Unknown severity only matches "any";
  * known-exploited findings match every threshold. */
@@ -376,13 +382,13 @@ export function AlertsPage() {
   // Server checks alert admin first, then the log-content gate.
   const canEditRule = (rule: AlertRule) =>
     canWrite &&
-    (PATTERN_SOURCES.has(rule.source) ? canLogContentRule(me, envUuidOf(rule.environment_id)) : true);
+    (LOG_CONTENT_SOURCES.has(rule.source) ? canLogContentRule(me, envUuidOf(rule.environment_id)) : true);
   // Channels that any log-content rule (in any env) sends to stay superuser-only, like on the
   // server; until that list loads, treat every channel as locked.
   const logContentChannelIDs = useMemo(
     () =>
       allRules &&
-      new Set(allRules.filter((r) => PATTERN_SOURCES.has(r.source)).flatMap((r) => r.channel_ids)),
+      new Set(allRules.filter((r) => LOG_CONTENT_SOURCES.has(r.source)).flatMap((r) => r.channel_ids)),
     [allRules],
   );
   const canEditChannel = (id: number) =>
@@ -601,6 +607,7 @@ export function AlertsPage() {
           envs={envs ?? []}
           channels={channels}
           vulnsEnabled={features?.vulnerabilities === true}
+          baselinesEnabled={features?.baselines === true}
           santaEnabled={features?.santa === true}
           canLogContent={(id) => canLogContentRule(me, envUuidOf(id))}
           onClose={() => setRuleModal({ kind: 'closed' })}
@@ -809,7 +816,11 @@ function RulesTable({
                 : '—'}
           </div>
           <div className="text-xs text-[color:var(--text-2)] truncate font-mono">
-            {PATTERN_SOURCES.has(rule.source) ? rule.match_value : '—'}
+            {rule.source === 'baseline_drift'
+              ? rule.match_value || 'Every baseline'
+              : PATTERN_SOURCES.has(rule.source)
+                ? rule.match_value
+                : '—'}
           </div>
           <div className="text-xs text-[color:var(--text-3)] tabular-nums">
             {rule.cooldown_minutes > 0 ? `${rule.cooldown_minutes}m` : 'default'}
@@ -1067,6 +1078,7 @@ function RuleEditorModal({
   envs,
   channels,
   vulnsEnabled,
+  baselinesEnabled,
   santaEnabled,
   canLogContent,
   onClose,
@@ -1076,6 +1088,7 @@ function RuleEditorModal({
   envs: { id: number; name: string }[];
   channels: AlertChannel[];
   vulnsEnabled: boolean;
+  baselinesEnabled: boolean;
   santaEnabled: boolean;
   canLogContent: (envID: number) => boolean;
   onClose: () => void;
@@ -1096,9 +1109,10 @@ function RuleEditorModal({
   const sourceOptions = RULE_SOURCES.filter(
     (s) =>
       (s.value !== 'vuln_finding' || vulnsEnabled || existing?.source === 'vuln_finding') &&
+      (s.value !== 'baseline_drift' || baselinesEnabled || existing?.source === 'baseline_drift') &&
       (!s.value.startsWith('santa_') || santaEnabled || existing?.source === s.value) &&
       // Log-content sources need superuser or full query tier in the rule's environment.
-      (!PATTERN_SOURCES.has(s.value) || canLogContent(envID)),
+      (!LOG_CONTENT_SOURCES.has(s.value) || canLogContent(envID)),
   );
   // A source this form does not offer (added by a newer API) is kept as is,
   // with its match fields: falling back would silently turn the rule into another.
@@ -1106,6 +1120,15 @@ function RuleEditorModal({
   // The state may hold a source the current env no longer allows; fall back to the first offered one.
   const source =
     unknownSource ?? (sourceOptions.some((s) => s.value === rawSource) ? rawSource : sourceOptions[0].value);
+  // Name suggestions for drift rules; free text still works (env-wide rules, other envs).
+  const baselineEnv = envs.find((e) => e.id === envID)?.name;
+  const { data: envBaselines } = useQuery({
+    queryKey: ['baselines', baselineEnv],
+    queryFn: () => listBaselines(baselineEnv!),
+    enabled: source === 'baseline_drift' && !!baselineEnv,
+    staleTime: 30_000,
+  });
+  const baselineNames = (envBaselines ?? []).map((b) => b.name);
   const [cooldown, setCooldown] = useState(existing?.cooldown_minutes ?? 0);
   const [groupBy, setGroupBy] = useState(existing?.group_by || 'detail');
   const [digestMinutes, setDigestMinutes] = useState(existing?.digest_minutes ?? 0);
@@ -1162,7 +1185,7 @@ function RuleEditorModal({
       node_uuid: nodeScope || undefined,
       match_type: needsPattern || unknownSource ? matchType : 'substring',
       match_field: needsPattern || unknownSource ? matchField : '',
-      match_value: needsPattern || unknownSource ? matchValue : '',
+      match_value: source === 'baseline_drift' ? matchValue.trim() : needsPattern || unknownSource ? matchValue : '',
       status_severity: source === 'status_log' ? statusSeverity : 'any',
       vuln_min_severity: source === 'vuln_finding' ? vulnMin : undefined,
       cooldown_minutes: cooldown,
@@ -1340,6 +1363,27 @@ function RuleEditorModal({
               <option value="warning">{t('alertsPage.warningAndAbove')}</option>
               <option value="error">{t('alertsPage.errorOnly')}</option>
             </select>
+          </div>
+        )}
+
+        {source === 'baseline_drift' && (
+          <div>
+            <label htmlFor="rule-baseline-name" className="block text-xs font-semibold text-[color:var(--text-2)] mb-1">
+              Baseline name
+            </label>
+            <input
+              id="rule-baseline-name"
+              list="rule-baseline-names"
+              value={matchValue}
+              maxLength={128}
+              onChange={(e) => setMatchValue(e.target.value)}
+              placeholder="Every baseline"
+              className={inputClass}
+            />
+            <datalist id="rule-baseline-names">
+              {baselineNames.map((n) => <option key={n} value={n} />)}
+            </datalist>
+            <p className="mt-1 text-xs text-[color:var(--text-3)]">Exact name. Leave empty to alert on every baseline.</p>
           </div>
         )}
 

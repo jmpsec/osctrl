@@ -214,6 +214,7 @@ export const hi: Messages = {
     linux: 'लिनक्स',
     macos: 'macOS',
     windows: 'विंडोज़',
+    drifted: 'विचलित',
     nodeActivity24h: 'नोड गतिविधि · पिछले 24 घंटे',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const hi: Messages = {
       node_inactive: 'नोड निष्क्रिय',
       node_recovered: 'नोड फिर सक्रिय',
       vuln_finding: 'नई कमज़ोरी खोजें',
+      baseline_drift: 'बेसलाइन विचलन',
       santa_event: 'Santa इवेंट',
       santa_file_access: 'Santa फ़ाइल एक्सेस',
     },
@@ -676,6 +678,7 @@ export const hi: Messages = {
       node_inactive: 'नोड का last_seen निष्क्रियता सीमा पार करता है। पैटर्न की ज़रूरत नहीं।',
       node_recovered: 'पहले निष्क्रिय नोड फिर दिखता है। पैटर्न की ज़रूरत नहीं।',
       vuln_finding: 'किसी नोड में सीमा या उससे ऊपर की पुष्ट कमज़ोरी मिलती है। खोजें हर एडवाइज़री के अनुसार समूहित होती हैं। पैटर्न की ज़रूरत नहीं।',
+      baseline_drift: 'कोई नोड घोषित बेसलाइन से मेल खाना बंद कर देता है।',
       santa_event: 'Santa द्वारा अपलोड किए गए निष्पादन इवेंट। cert_* फ़ील्ड लीफ़ प्रमाणपत्र का वर्णन करते हैं।',
       santa_file_access: 'MDM से लागू फ़ाइल एक्सेस नियमों के उल्लंघन, Santa द्वारा अपलोड किए गए। target एक्सेस किया गया पथ है; process_* फ़ील्ड एक्सेस करने वाली प्रक्रिया का वर्णन करते हैं।',
     },
@@ -1255,6 +1258,7 @@ export const hi: Messages = {
   },
   nav: {
     vulnerabilities: 'कमज़ोरियाँ',
+    baselines: 'बेसलाइन',
     santa: 'Santa',
     workspace: 'वर्कस्पेस',
     organization: 'संगठन',

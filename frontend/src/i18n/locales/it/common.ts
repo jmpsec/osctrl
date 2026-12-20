@@ -214,6 +214,7 @@ export const it: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Divergenti',
     nodeActivity24h: 'Attività del nodo · ultime 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const it: Messages = {
       node_inactive: 'Nodo inattivo',
       node_recovered: 'Nodo di nuovo attivo',
       vuln_finding: 'Nuove vulnerabilità rilevate',
+      baseline_drift: 'Deriva dalla baseline',
       santa_event: 'Eventi Santa',
       santa_file_access: 'Accesso ai file Santa',
     },
@@ -676,6 +678,7 @@ export const it: Messages = {
       node_inactive: 'Il last_seen del nodo supera la soglia di inattività. Nessun pattern necessario.',
       node_recovered: 'Un nodo prima inattivo viene visto di nuovo. Nessun pattern necessario.',
       vuln_finding: 'Un nodo ottiene una vulnerabilità confermata pari o superiore alla soglia. I risultati sono raggruppati per advisory. Nessun pattern necessario.',
+      baseline_drift: 'Un nodo non corrisponde più a una baseline dichiarata.',
       santa_event: 'Eventi di esecuzione caricati da Santa. I campi cert_* descrivono il certificato finale.',
       santa_file_access: 'Violazioni delle regole di accesso ai file distribuite tramite MDM, caricate da Santa. target è il percorso a cui si accede; i campi process_* descrivono il processo che vi accede.',
     },
@@ -1255,6 +1258,7 @@ export const it: Messages = {
   },
   nav: {
     vulnerabilities: 'Vulnerabilità',
+    baselines: 'Baseline',
     santa: 'Santa',
     workspace: 'Area di lavoro',
     organization: 'Organizzazione',

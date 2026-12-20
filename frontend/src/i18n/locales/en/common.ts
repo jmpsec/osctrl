@@ -223,6 +223,7 @@ export const en = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Drifted',
     nodeActivity24h: 'Node activity · last 24h',
   },
   nodeDetail: {
@@ -675,6 +676,7 @@ export const en = {
       node_inactive: 'Node inactive',
       node_recovered: 'Node recovered',
       vuln_finding: 'New vulnerability findings',
+      baseline_drift: 'Baseline drift',
       santa_event: 'Santa events',
       santa_file_access: 'Santa file access',
     },
@@ -685,6 +687,7 @@ export const en = {
       node_inactive: 'Node last_seen crosses the inactive threshold. No pattern needed.',
       node_recovered: 'A previously inactive node is seen again. No pattern needed.',
       vuln_finding: 'A node gains a confirmed vulnerability finding at or above the threshold. Findings are grouped per advisory. No pattern needed.',
+      baseline_drift: 'A node stops matching a declared baseline.',
       santa_event: 'Execution events uploaded by Santa. The cert_* fields describe the leaf certificate.',
       santa_file_access: 'Violations of file access rules deployed through MDM, uploaded by Santa. target is the accessed path; the process_* fields describe the accessing process.',
     },
@@ -1271,6 +1274,7 @@ export const en = {
   },
   nav: {
     vulnerabilities: 'Vulnerabilities',
+    baselines: 'Baselines',
     santa: 'Santa',
     workspace: 'Workspace',
     organization: 'Organization',

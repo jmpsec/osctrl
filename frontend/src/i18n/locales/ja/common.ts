@@ -214,6 +214,7 @@ export const ja: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: '逸脱',
     nodeActivity24h: 'ノードアクティビティ · 過去 24 時間',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const ja: Messages = {
       node_inactive: 'ノード非アクティブ',
       node_recovered: 'ノード復旧',
       vuln_finding: '新しい脆弱性の検出',
+      baseline_drift: 'ベースラインからの逸脱',
       santa_event: 'Santa イベント',
       santa_file_access: 'Santa ファイルアクセス',
     },
@@ -676,6 +678,7 @@ export const ja: Messages = {
       node_inactive: 'ノードの last_seen が非アクティブのしきい値を超えたとき。パターンは不要です。',
       node_recovered: '非アクティブだったノードが再び確認されたとき。パターンは不要です。',
       vuln_finding: 'ノードにしきい値以上の確認済み脆弱性が見つかったとき。検出はアドバイザリごとにまとめられます。パターンは不要です。',
+      baseline_drift: 'ノードが宣言されたベースラインと一致しなくなりました。',
       santa_event: 'Santa がアップロードした実行イベント。cert_* フィールドはリーフ証明書を表します。',
       santa_file_access: 'MDM で配布したファイルアクセスルールの違反（Santa がアップロード）。target はアクセスされたパス、process_* フィールドはアクセスしたプロセスを表します。',
     },
@@ -1255,6 +1258,7 @@ export const ja: Messages = {
   },
   nav: {
     vulnerabilities: '脆弱性',
+    baselines: 'ベースライン',
     santa: 'Santa',
     workspace: 'ワークスペース',
     organization: '組織',

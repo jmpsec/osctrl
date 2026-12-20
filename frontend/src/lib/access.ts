@@ -75,3 +75,11 @@ export function canLogContentRule(me: Me, envUuid: string | null | undefined): b
   const a = me.permissions?.[envUuid];
   return !!a && (a.admin || a.query_tier === 'full');
 }
+
+// Mirrors the server's dataScope above none: a query or carve tier in the
+// environment, or the read-only admin role with view. Node data such as
+// baseline status needs it; plain view access does not grant it.
+export function canReadNodeData(me: Me, envUuid: string): boolean {
+  const caps = envCaps(me, envUuid);
+  return caps.query || caps.carve || (isReadOnlyAdmin(me) && caps.view);
+}

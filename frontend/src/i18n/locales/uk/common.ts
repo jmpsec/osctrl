@@ -214,6 +214,7 @@ export const uk: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Відхилені',
     nodeActivity24h: 'Активність вузла · останні 24 год',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const uk: Messages = {
       node_inactive: 'Вузол неактивний',
       node_recovered: 'Вузол знову активний',
       vuln_finding: 'Нові знайдені вразливості',
+      baseline_drift: 'Відхилення від еталона',
       santa_event: 'Події Santa',
       santa_file_access: 'Доступ до файлів Santa',
     },
@@ -676,6 +678,7 @@ export const uk: Messages = {
       node_inactive: 'last_seen вузла перевищує поріг неактивності. Шаблон не потрібен.',
       node_recovered: 'Раніше неактивний вузол знову з’явився. Шаблон не потрібен.',
       vuln_finding: 'У вузла з’являється підтверджена вразливість на рівні порогу або вище. Знахідки групуються за бюлетенями. Шаблон не потрібен.',
+      baseline_drift: 'Вузол перестав відповідати заявленому еталону.',
       santa_event: 'Події запуску, які завантажує Santa. Поля cert_* описують кінцевий сертифікат.',
       santa_file_access: 'Порушення правил доступу до файлів, розгорнутих через MDM, завантажені Santa. target — шлях, до якого був доступ; поля process_* описують процес, що отримав доступ.',
     },
@@ -1255,6 +1258,7 @@ export const uk: Messages = {
   },
   nav: {
     vulnerabilities: 'Вразливості',
+    baselines: 'Еталони',
     santa: 'Santa',
     workspace: 'Робочий простір',
     organization: 'Організація',

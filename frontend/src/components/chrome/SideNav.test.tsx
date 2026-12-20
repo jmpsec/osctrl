@@ -88,6 +88,37 @@ describe('SideNav vulnerabilities entry', () => {
   });
 });
 
+describe('SideNav baselines entry', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
+  it('is shown to users who can read node data when the feature is on', async () => {
+    mockGetFeatures.mockResolvedValue({ ...baseFeatures, baselines: true });
+    mockGetMe.mockResolvedValue({ admin: false, permissions: { 'env-uuid': { user: true, query: true, carve: false, admin: false, query_tier: 'standard' } } });
+    renderNav();
+    const link = await screen.findByRole('link', { name: 'Baselines' });
+    expect(link).toHaveAttribute('href', '/_app/env/dev/baselines');
+  });
+
+  it('is hidden while the feature is off', async () => {
+    mockGetFeatures.mockResolvedValue(baseFeatures);
+    mockGetMe.mockResolvedValue({ admin: true, permissions: {} });
+    renderNav();
+    await settle();
+    expect(screen.queryByRole('link', { name: 'Baselines' })).not.toBeInTheDocument();
+  });
+
+  // The API answers 403 below a query or carve tier.
+  it('is hidden from view-only users', async () => {
+    mockGetFeatures.mockResolvedValue({ ...baseFeatures, baselines: true });
+    mockGetMe.mockResolvedValue({ admin: false, permissions: { 'env-uuid': { user: true, query: false, carve: false, admin: false } } });
+    renderNav();
+    await settle();
+    expect(screen.queryByRole('link', { name: 'Baselines' })).not.toBeInTheDocument();
+  });
+});
+
 describe('SideNav santa entry', () => {
   beforeEach(() => {
     vi.clearAllMocks();

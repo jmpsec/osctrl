@@ -214,6 +214,7 @@ export const el: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Αποκλίνοντες',
     nodeActivity24h: 'Δραστηριότητα κόμβου · τελευταίες 24 ώρες',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const el: Messages = {
       node_inactive: 'Ανενεργός κόμβος',
       node_recovered: 'Κόμβος σε λειτουργία ξανά',
       vuln_finding: 'Νέα ευρήματα ευπαθειών',
+      baseline_drift: 'Απόκλιση από γραμμή βάσης',
       santa_event: 'Συμβάντα Santa',
       santa_file_access: 'Πρόσβαση σε αρχεία Santa',
     },
@@ -676,6 +678,7 @@ export const el: Messages = {
       node_inactive: 'Το last_seen του κόμβου ξεπερνά το όριο αδράνειας. Δεν χρειάζεται μοτίβο.',
       node_recovered: 'Ένας κόμβος που ήταν ανενεργός εμφανίζεται ξανά. Δεν χρειάζεται μοτίβο.',
       vuln_finding: 'Ένας κόμβος αποκτά επιβεβαιωμένο εύρημα ευπάθειας στο όριο ή πάνω από αυτό. Τα ευρήματα ομαδοποιούνται ανά ανακοίνωση. Δεν χρειάζεται μοτίβο.',
+      baseline_drift: 'Ένας κόμβος δεν ταιριάζει πλέον με μια δηλωμένη γραμμή βάσης.',
       santa_event: 'Συμβάντα εκτέλεσης που ανεβάζει το Santa. Τα πεδία cert_* περιγράφουν το τελικό πιστοποιητικό.',
       santa_file_access: 'Παραβιάσεις κανόνων πρόσβασης σε αρχεία που αναπτύχθηκαν μέσω MDM, ανεβασμένες από το Santa. Το target είναι η διαδρομή πρόσβασης· τα πεδία process_* περιγράφουν τη διεργασία που έκανε την πρόσβαση.',
     },
@@ -1255,6 +1258,7 @@ export const el: Messages = {
   },
   nav: {
     vulnerabilities: 'Ευπάθειες',
+    baselines: 'Γραμμές βάσης',
     santa: 'Santa',
     workspace: 'Χώρος εργασίας',
     organization: 'Οργανισμός',

@@ -8,7 +8,7 @@ import { listNodes, deleteNode, type NodePlatform } from '$/api/nodes';
 import { getStats, getNodeActivityTilesBatch, type NodeTileSeries } from '$/api/stats';
 import { listEnvTags, tagNode } from '$/api/tags';
 import { useMe } from '$/lib/useMe';
-import { envCaps } from '$/lib/access';
+import { canReadNodeData, envCaps } from '$/lib/access';
 import { listEnvironments } from '$/api/environments';
 import { getFeatures } from '$/api/features';
 import { AuthError } from '$/api/client';
@@ -448,7 +448,7 @@ export function NodesTablePage() {
   const [tagModalOpen, setTagModalOpen] = useState(false);
   const [bulkError, setBulkError] = useState<string | null>(null);
 
-  function updateSearch(patch: Record<string, string | number | undefined>) {
+  function updateSearch(patch: Record<string, string | number | boolean | undefined>) {
     void navigate({
       search: (prev: Record<string, unknown>) => {
         const next: Record<string, unknown> = { ...prev, ...patch };
@@ -481,8 +481,13 @@ export function NodesTablePage() {
     staleTime: 5 * 60_000,
   });
   const postureEnabled = features?.posture === true;
+  // The drifted filter needs node data access on the server (403 otherwise).
+  const canFilterDrifted =
+    features?.baselines === true && envUuidForPerms !== undefined && canReadNodeData(me, envUuidForPerms);
+  // A drifted URL param the user cannot use is ignored: the server would answer 400 or 403.
+  const drifted = search.drifted === true && canFilterDrifted;
 
-  const queryKey = ['nodes', env, { status, q, sort, dir, page, pageSize, platform }] as const;
+  const queryKey = ['nodes', env, { status, q, sort, dir, page, pageSize, platform, drifted }] as const;
 
   const { data, isLoading, isFetching, isError, error, refetch } = useQuery({
     queryKey,
@@ -496,6 +501,7 @@ export function NodesTablePage() {
         page,
         pageSize,
         platform,
+        drifted: drifted || undefined,
       }),
     staleTime: 30_000,
     refetchInterval: 30_000,
@@ -629,8 +635,8 @@ export function NodesTablePage() {
       key: 'all',
       label: t('commonExt.all'),
       count: envStat?.total,
-      active: status === 'all' && !platform,
-      onClick: () => updateSearch({ status: undefined, platform: undefined, page: 1 }),
+      active: status === 'all' && !platform && !drifted,
+      onClick: () => updateSearch({ status: undefined, platform: undefined, drifted: undefined, page: 1 }),
     },
     {
       key: 'active',
@@ -674,6 +680,16 @@ export function NodesTablePage() {
       active: platform === 'other',
       onClick: () => updateSearch({ platform: 'other', page: 1 }),
     },
+    // Drifted compounds with status and platform; clicking it again clears it.
+    ...(canFilterDrifted
+      ? [{
+          key: 'drifted',
+          label: t('nodesTable.drifted'),
+          count: undefined,
+          active: drifted,
+          onClick: () => updateSearch({ drifted: drifted ? undefined : true, page: 1 }),
+        }]
+      : []),
   ];
 
   // ---------------------------------------------------------------------------

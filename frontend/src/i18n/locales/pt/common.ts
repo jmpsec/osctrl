@@ -214,6 +214,7 @@ export const pt: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Divergentes',
     nodeActivity24h: 'Atividade do nó · últimas 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const pt: Messages = {
       node_inactive: 'Nó inativo',
       node_recovered: 'Nó recuperado',
       vuln_finding: 'Novas vulnerabilidades encontradas',
+      baseline_drift: 'Desvio da linha de base',
       santa_event: 'Eventos do Santa',
       santa_file_access: 'Acesso a ficheiros do Santa',
     },
@@ -676,6 +678,7 @@ export const pt: Messages = {
       node_inactive: 'O last_seen do nó ultrapassa o limite de inatividade. Não precisa de padrão.',
       node_recovered: 'Um nó que estava inativo é visto novamente. Não precisa de padrão.',
       vuln_finding: 'Um nó passa a ter uma vulnerabilidade confirmada no limite ou acima. As ocorrências são agrupadas por aviso. Não precisa de padrão.',
+      baseline_drift: 'Um nó deixa de corresponder a uma linha de base declarada.',
       santa_event: 'Eventos de execução enviados pelo Santa. Os campos cert_* descrevem o certificado final.',
       santa_file_access: 'Violações das regras de acesso a ficheiros implementadas via MDM, enviadas pelo Santa. target é o caminho acessado; os campos process_* descrevem o processo que acessou.',
     },
@@ -1255,6 +1258,7 @@ export const pt: Messages = {
   },
   nav: {
     vulnerabilities: 'Vulnerabilidades',
+    baselines: 'Linhas de base',
     santa: 'Santa',
     workspace: 'Espaço de trabalho',
     organization: 'Organização',

@@ -214,6 +214,7 @@ export const fa: Messages = {
     linux: 'لینوکس',
     macos: 'macOS',
     windows: 'ویندوز',
+    drifted: 'منحرف‌شده',
     nodeActivity24h: 'فعالیت گره · ۲۴ ساعت گذشته',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const fa: Messages = {
       node_inactive: 'گره غیرفعال',
       node_recovered: 'گره دوباره فعال',
       vuln_finding: 'یافته‌های آسیب‌پذیری جدید',
+      baseline_drift: 'انحراف از خط مبنا',
       santa_event: 'رویدادهای Santa',
       santa_file_access: 'دسترسی به فایل در Santa',
     },
@@ -676,6 +678,7 @@ export const fa: Messages = {
       node_inactive: 'last_seen گره از آستانهٔ عدم فعالیت می‌گذرد. الگو لازم نیست.',
       node_recovered: 'گرهی که غیرفعال بود دوباره دیده می‌شود. الگو لازم نیست.',
       vuln_finding: 'گره یک آسیب‌پذیری تأییدشده در آستانه یا بالاتر از آن پیدا می‌کند. یافته‌ها برای هر توصیه‌نامه گروه‌بندی می‌شوند. الگو لازم نیست.',
+      baseline_drift: 'یک گره دیگر با خط مبنای اعلام‌شده مطابقت ندارد.',
       santa_event: 'رویدادهای اجرا که Santa بارگذاری می‌کند. فیلدهای cert_* گواهی نهایی را توصیف می‌کنند.',
       santa_file_access: 'نقض قواعد دسترسی به فایل که با MDM مستقر شده‌اند، بارگذاری‌شده توسط Santa. target مسیر دسترسی‌یافته است و فیلدهای process_* فرایند دسترسی‌دهنده را توصیف می‌کنند.',
     },
@@ -1255,6 +1258,7 @@ export const fa: Messages = {
   },
   nav: {
     vulnerabilities: 'آسیب‌پذیری‌ها',
+    baselines: 'خطوط مبنا',
     santa: 'Santa',
     workspace: 'فضای کاری',
     organization: 'سازمان',

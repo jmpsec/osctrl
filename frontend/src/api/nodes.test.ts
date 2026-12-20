@@ -35,6 +35,13 @@ describe('listNodes — URL construction', () => {
     expect(mockApiFetch).toHaveBeenCalledWith('/api/v1/nodes/prod', undefined);
   });
 
+  it('adds drifted=true only when drifted is true', async () => {
+    await listNodes({ env: 'prod', drifted: true });
+    expect(new URL(mockApiFetch.mock.calls[0][0], 'http://x').searchParams.get('drifted')).toBe('true');
+    await listNodes({ env: 'prod', drifted: false });
+    expect(mockApiFetch.mock.calls[1][0]).toBe('/api/v1/nodes/prod');
+  });
+
   it('adds status=active when status is active', async () => {
     await listNodes({ env: 'prod', status: 'active' });
     const url: string = mockApiFetch.mock.calls[0][0];

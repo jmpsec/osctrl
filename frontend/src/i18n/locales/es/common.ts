@@ -214,6 +214,7 @@ export const es: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Desviados',
     nodeActivity24h: 'Actividad del nodo · últimas 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const es: Messages = {
       node_inactive: 'Nodo inactivo',
       node_recovered: 'Nodo recuperado',
       vuln_finding: 'Nuevos hallazgos de vulnerabilidades',
+      baseline_drift: 'Desviación de línea base',
       santa_event: 'Eventos de Santa',
       santa_file_access: 'Acceso a archivos de Santa',
     },
@@ -676,6 +678,7 @@ export const es: Messages = {
       node_inactive: 'El last_seen del nodo supera el umbral de inactividad. No hace falta patrón.',
       node_recovered: 'Se vuelve a ver un nodo que estaba inactivo. No hace falta patrón.',
       vuln_finding: 'Un nodo obtiene un hallazgo de vulnerabilidad confirmado igual o superior al umbral. Los hallazgos se agrupan por aviso. No hace falta patrón.',
+      baseline_drift: 'Un nodo deja de coincidir con una línea base declarada.',
       santa_event: 'Eventos de ejecución subidos por Santa. Los campos cert_* describen el certificado final.',
       santa_file_access: 'Infracciones de las reglas de acceso a archivos desplegadas con MDM, subidas por Santa. target es la ruta accedida; los campos process_* describen el proceso que accede.',
     },
@@ -1255,6 +1258,7 @@ export const es: Messages = {
   },
   nav: {
     vulnerabilities: 'Vulnerabilidades',
+    baselines: 'Líneas base',
     santa: 'Santa',
     workspace: 'Espacio de trabajo',
     organization: 'Organización',

@@ -214,6 +214,7 @@ export const ca: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Desviats',
     nodeActivity24h: 'Activitat del node · últimes 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const ca: Messages = {
       node_inactive: 'Node inactiu',
       node_recovered: 'Node recuperat',
       vuln_finding: 'Noves troballes de vulnerabilitats',
+      baseline_drift: 'Desviació de línia base',
       santa_event: 'Esdeveniments de Santa',
       santa_file_access: 'Accés a fitxers de Santa',
     },
@@ -676,6 +678,7 @@ export const ca: Messages = {
       node_inactive: 'El last_seen del node supera el llindar d\'inactivitat. No cal cap patró.',
       node_recovered: 'Es torna a veure un node que estava inactiu. No cal cap patró.',
       vuln_finding: 'Un node té una vulnerabilitat confirmada igual o superior al llindar. Les troballes s’agrupen per avís. No cal cap patró.',
+      baseline_drift: 'Un node ja no coincideix amb una línia base declarada.',
       santa_event: 'Esdeveniments d\'execució pujats per Santa. Els camps cert_* descriuen el certificat final.',
       santa_file_access: 'Infraccions de les regles d\'accés a fitxers desplegades amb MDM, pujades per Santa. target és el camí accedit; els camps process_* descriuen el procés que hi accedeix.',
     },
@@ -1255,6 +1258,7 @@ export const ca: Messages = {
   },
   nav: {
     vulnerabilities: 'Vulnerabilitats',
+    baselines: 'Línies base',
     santa: 'Santa',
     workspace: 'Espai de treball',
     organization: 'Organització',

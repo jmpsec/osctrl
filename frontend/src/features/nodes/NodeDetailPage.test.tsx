@@ -120,6 +120,9 @@ vi.mock('./NodeFileExplorerTab', () => ({
   NodeFileExplorerTab: () => <div data-testid="file-explorer-panel" />,
 }));
 
+vi.mock('$/features/baselines/NodeBaselinesTab', () => ({
+  NodeBaselinesTab: () => <div data-testid="baselines-panel" />,
+}));
 vi.mock('$/features/vulnerabilities/NodeVulnerabilitiesTab', () => ({
   NodeVulnerabilitiesTab: () => <div data-testid="vulnerabilities-panel" />,
 }));
@@ -978,6 +981,36 @@ describe('NodeDetailPage', () => {
       expect(screen.getByRole('heading', { name: 'web-server-01' })).toBeInTheDocument();
     });
     expect(screen.queryByRole('tab', { name: 'Vulnerabilities' })).not.toBeInTheDocument();
+  });
+
+  it('shows the baselines tab when baselines are on and the user can read node data', async () => {
+    const user = userEvent.setup();
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, baselines: true });
+    renderWithProviders(makeTestRouter());
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'web-server-01' })).toBeInTheDocument();
+    });
+    await user.click(screen.getByRole('tab', { name: 'Baselines' }));
+    expect(screen.getByTestId('baselines-panel')).toBeInTheDocument();
+  });
+
+  it('hides the baselines tab while the feature is off', async () => {
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false });
+    renderWithProviders(makeTestRouter());
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'web-server-01' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('tab', { name: 'Baselines' })).not.toBeInTheDocument();
+  });
+
+  it('hides the baselines tab from a view-only user', async () => {
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, baselines: true });
+    mockGetMe.mockResolvedValue({ admin: false, permissions: { 'env-uuid-1': { user: true, query: false, carve: false, admin: false } } });
+    renderWithProviders(makeTestRouter());
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'web-server-01' })).toBeInTheDocument();
+    });
+    expect(screen.queryByRole('tab', { name: 'Baselines' })).not.toBeInTheDocument();
   });
 
   it('wraps single-node actions away from the hostname block', async () => {

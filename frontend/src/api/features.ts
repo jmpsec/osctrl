@@ -21,6 +21,10 @@ export interface Features {
    * routes are not registered (404; 503 only if the
    * manager is nil while enabled) and the SPA hides the Santa page. */
   santa?: boolean;
+  /** Baseline drift detection (--baseline-enabled). When false the
+   * /api/v1/baselines routes are absent and the SPA hides every baseline
+   * surface. */
+  baselines?: boolean;
   /** osctrl-tls runs with --enable-osctrld. Absent on older APIs, which
    * the SPA treats as disabled. Gates Extensions and Osquery versions. */
   osctrld?: boolean;

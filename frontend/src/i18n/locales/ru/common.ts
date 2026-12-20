@@ -214,6 +214,7 @@ export const ru: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Отклонённые',
     nodeActivity24h: 'Активность узла · последние 24ч',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const ru: Messages = {
       node_inactive: 'Узел неактивен',
       node_recovered: 'Узел снова активен',
       vuln_finding: 'Новые найденные уязвимости',
+      baseline_drift: 'Отклонение от эталона',
       santa_event: 'События Santa',
       santa_file_access: 'Доступ к файлам Santa',
     },
@@ -676,6 +678,7 @@ export const ru: Messages = {
       node_inactive: 'last_seen узла превышает порог неактивности. Шаблон не нужен.',
       node_recovered: 'Ранее неактивный узел снова появился. Шаблон не нужен.',
       vuln_finding: 'У узла появилась подтверждённая уязвимость на уровне порога или выше. Находки группируются по бюллетеням. Шаблон не нужен.',
+      baseline_drift: 'Узел перестал соответствовать заявленному эталону.',
       santa_event: 'События запуска, которые загружает Santa. Поля cert_* описывают конечный сертификат.',
       santa_file_access: 'Нарушения правил доступа к файлам, развёрнутых через MDM, загруженные Santa. target — путь, к которому был доступ; поля process_* описывают процесс, получивший доступ.',
     },
@@ -1255,6 +1258,7 @@ export const ru: Messages = {
   },
   nav: {
     vulnerabilities: 'Уязвимости',
+    baselines: 'Эталоны',
     santa: 'Santa',
     workspace: 'Рабочее пространство',
     organization: 'Организация',

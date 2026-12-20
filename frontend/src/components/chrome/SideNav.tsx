@@ -23,6 +23,7 @@ import {
   Tag,
   UserRound,
   Users,
+  Crosshair,
 } from 'lucide-react';
 import { cn } from '$/lib/cn';
 import { useTranslation } from 'react-i18next';
@@ -33,7 +34,7 @@ import { getFeatures } from '$/api/features';
 import { getSantaAccess, santaQueryKey } from '$/api/santa';
 import { useOsctrldEnabled } from '$/lib/useOsctrldEnabled';
 import { useMe } from '$/lib/useMe';
-import { canSeePage, envCaps, isReadOnlyAdmin, type Page } from '$/lib/access';
+import { canReadNodeData, canSeePage, envCaps, isReadOnlyAdmin, type Page } from '$/lib/access';
 import { readActiveEnvironment, writeActiveEnvironment } from '$/lib/environment-scope';
 import {
   SIDE_NAV_PREVIEW_ID,
@@ -241,6 +242,7 @@ export function SideNav({ className, collapsed, previewsEnabled = true }: SideNa
   const savedQueriesPath = `/_app/env/${currentEnv}/saved-queries`;
   const carvesPath = `/_app/env/${currentEnv}/carves`;
   const vulnerabilitiesPath = `/_app/env/${currentEnv}/vulnerabilities`;
+  const baselinesPath = `/_app/env/${currentEnv}/baselines`;
   const santaPath = `/_app/env/${currentEnv}/santa`;
   const tagsPath = `/_app/env/${currentEnv}/tags`;
   const enrollPath = `/_app/env/${currentEnv}/enroll`;
@@ -251,6 +253,7 @@ export function SideNav({ className, collapsed, previewsEnabled = true }: SideNa
     pathname.startsWith(`/_app/env/${currentEnv}/queries`) && !isSavedQueriesActive;
   const isCarvesActive = pathname.startsWith(`/_app/env/${currentEnv}/carves`);
   const isVulnerabilitiesActive = pathname.startsWith(vulnerabilitiesPath);
+  const isBaselinesActive = pathname.startsWith(baselinesPath);
   const isSantaActive = pathname.startsWith(santaPath);
   const isTagsActive = pathname.startsWith(`/_app/env/${currentEnv}/tags`);
   const isEnrollActive = pathname.startsWith(`/_app/env/${currentEnv}/enroll`);
@@ -471,6 +474,20 @@ export function SideNav({ className, collapsed, previewsEnabled = true }: SideNa
             icon={<ShieldAlert size={14} strokeWidth={1.8} />}
           >
             {t('nav.vulnerabilities')}
+          </NavItem>
+        )}
+        {/* Baseline status is node data: the API needs a query or carve tier
+            (or read-only admin), and the entry exists only with
+            --baseline-enabled. */}
+        {features?.baselines && canReadNodeData(me, envUuid ?? '') && (
+          <NavItem
+            collapsed={collapsed}
+            active={isBaselinesActive}
+            to={baselinesPath}
+            tone="amber"
+            icon={<Crosshair size={14} strokeWidth={1.8} />}
+          >
+            {t('nav.baselines')}
           </NavItem>
         )}
         {canSanta && (

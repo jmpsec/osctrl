@@ -18,7 +18,7 @@ import { listEnvTags, tagNode } from '$/api/tags';
 import { listAlertRules } from '$/api/alerts';
 import type { NodePosture, NodeUptime, PostureScore } from '$/api/types';
 import { useMe } from '$/lib/useMe';
-import { canSeePage, canWritePage, envCaps } from '$/lib/access';
+import { canReadNodeData, canSeePage, canWritePage, envCaps } from '$/lib/access';
 import { listEnvironments } from '$/api/environments';
 import {
   getNodeActivity,
@@ -53,6 +53,7 @@ import { getNodeExtensions } from '$/api/extensions';
 import { NodeFileExplorerTab } from './NodeFileExplorerTab';
 import { ModeOverridesCard } from '$/features/santa/SettingsTab';
 import { NodeVulnerabilitiesTab } from '$/features/vulnerabilities/NodeVulnerabilitiesTab';
+import { NodeBaselinesTab } from '$/features/baselines/NodeBaselinesTab';
 import { recomputePostureScore, controlKey } from './postureScore';
 import { appPath } from '$/lib/base-path'
 
@@ -78,7 +79,7 @@ interface NodeHeatmapBucket {
 // Tabs
 // ---------------------------------------------------------------------------
 
-type Tab = 'details' | 'status-logs' | 'result-logs' | 'posture' | 'vulnerabilities' | 'file-explorer' | 'configuration';
+type Tab = 'details' | 'status-logs' | 'result-logs' | 'posture' | 'vulnerabilities' | 'baselines' | 'file-explorer' | 'configuration';
 type NodeActionModal = 'query' | 'carve' | 'tag' | 'alert' | null;
 const TAG_TYPE_REGULAR = 6;
 
@@ -638,6 +639,7 @@ const TABS = [
   { id: 'result-logs' as Tab, label: 'Result logs' },
   { id: 'posture' as Tab, label: 'Posture' },
   { id: 'vulnerabilities' as Tab, label: 'Vulnerabilities' },
+  { id: 'baselines' as Tab, label: 'Baselines' },
   { id: 'configuration' as Tab, label: 'Configuration' },
   { id: 'file-explorer' as Tab, label: 'File Explorer' },
 ] as const;
@@ -729,6 +731,8 @@ export function NodeDetailPage() {
   const envID = envRow?.id;
   const caps = envCaps(me, envUuid ?? '');
   const canAdminNode = envUuid !== undefined && caps.manage;
+  // Baseline status is node data: the drift route needs a query or carve tier.
+  const baselinesVisible = features?.baselines === true && envUuid !== undefined && canReadNodeData(me, envUuid);
   // Admin-only on the server (every denial is audited), so don't fire it for
   // other viewers. Shares its key with NodeConfigTab so saving/removing an
   // override updates the banner and tab dot immediately. An expired override
@@ -768,11 +772,12 @@ export function NodeDetailPage() {
     () => TABS.filter((tab) => {
       if (tab.id === 'posture') return postureEnabled;
       if (tab.id === 'vulnerabilities') return vulnsEnabled;
+      if (tab.id === 'baselines') return baselinesVisible;
       if (tab.id === 'file-explorer') return fileExplorerEnabled;
       if (tab.id === 'configuration') return canAdminNode;
       return true;
     }),
-    [canAdminNode, fileExplorerEnabled, postureEnabled, vulnsEnabled],
+    [baselinesVisible, canAdminNode, fileExplorerEnabled, postureEnabled, vulnsEnabled],
   );
 
   useEffect(() => {
@@ -782,10 +787,13 @@ export function NodeDetailPage() {
     if (activeTab === 'vulnerabilities' && !vulnsEnabled) {
       setActiveTab('details');
     }
+    if (activeTab === 'baselines' && !baselinesVisible) {
+      setActiveTab('details');
+    }
     if (activeTab === 'file-explorer' && !fileExplorerEnabled) {
       setActiveTab('details');
     }
-  }, [activeTab, fileExplorerEnabled, postureEnabled, vulnsEnabled]);
+  }, [activeTab, baselinesVisible, fileExplorerEnabled, postureEnabled, vulnsEnabled]);
 
   function handleTabKeyDown(e: React.KeyboardEvent) {
     const currentIndex = visibleTabs.findIndex((t) => t.id === activeTab);
@@ -1514,6 +1522,9 @@ export function NodeDetailPage() {
         )}
         {activeTab === 'vulnerabilities' && vulnsEnabled && (
           <NodeVulnerabilitiesTab env={env} uuid={uuid} />
+        )}
+        {activeTab === 'baselines' && baselinesVisible && (
+          <NodeBaselinesTab env={env} uuid={uuid} />
         )}
         {activeTab === 'configuration' && canAdminNode && node && (
           <NodeConfigTab env={env} uuid={uuid} hostname={node.hostname} platform={node.platform} />

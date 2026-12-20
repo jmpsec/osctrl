@@ -214,6 +214,7 @@ export const tr: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Sapmış',
     nodeActivity24h: 'Düğüm etkinliği · son 24 saat',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const tr: Messages = {
       node_inactive: 'Düğüm etkin değil',
       node_recovered: 'Düğüm yeniden etkin',
       vuln_finding: 'Yeni güvenlik açığı bulguları',
+      baseline_drift: 'Temel çizgiden sapma',
       santa_event: 'Santa olayları',
       santa_file_access: 'Santa dosya erişimi',
     },
@@ -676,6 +678,7 @@ export const tr: Messages = {
       node_inactive: 'Düğümün last_seen değeri etkin olmama eşiğini aşar. Desen gerekmez.',
       node_recovered: 'Daha önce etkin olmayan bir düğüm yeniden görülür. Desen gerekmez.',
       vuln_finding: 'Bir düğümde eşik veya üzerinde doğrulanmış bir güvenlik açığı bulunur. Bulgular bültene göre gruplanır. Desen gerekmez.',
+      baseline_drift: 'Bir düğüm tanımlı bir temel çizgiyle artık eşleşmiyor.',
       santa_event: 'Santa’nın yüklediği yürütme olayları. cert_* alanları uç sertifikayı tanımlar.',
       santa_file_access: 'MDM ile dağıtılan dosya erişim kurallarının ihlalleri, Santa tarafından yüklenir. target erişilen yoldur; process_* alanları erişen işlemi tanımlar.',
     },
@@ -1255,6 +1258,7 @@ export const tr: Messages = {
   },
   nav: {
     vulnerabilities: 'Güvenlik açıkları',
+    baselines: 'Temel çizgiler',
     santa: 'Santa',
     workspace: 'Çalışma alanı',
     organization: 'Organizasyon',

@@ -214,6 +214,7 @@ export const he: Messages = {
     linux: 'לינוקס',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'חורגים',
     nodeActivity24h: 'פעילות צומת · 24 השעות האחרונות',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const he: Messages = {
       node_inactive: 'צומת לא פעיל',
       node_recovered: 'צומת חזר לפעילות',
       vuln_finding: 'ממצאי פגיעויות חדשים',
+      baseline_drift: 'חריגה מקו בסיס',
       santa_event: 'אירועי Santa',
       santa_file_access: 'גישה לקבצים ב-Santa',
     },
@@ -676,6 +678,7 @@ export const he: Messages = {
       node_inactive: 'ה-last_seen של הצומת חוצה את סף חוסר הפעילות. אין צורך בתבנית.',
       node_recovered: 'צומת שהיה לא פעיל נראה שוב. אין צורך בתבנית.',
       vuln_finding: 'לצומת נוסף ממצא פגיעות מאומת בסף או מעליו. הממצאים מקובצים לפי הודעת אבטחה. אין צורך בתבנית.',
+      baseline_drift: 'צומת מפסיק להתאים לקו בסיס מוצהר.',
       santa_event: 'אירועי הרצה ש-Santa מעלה. שדות cert_* מתארים את תעודת הקצה.',
       santa_file_access: 'הפרות של כללי גישה לקבצים שנפרסו דרך MDM, ש-Santa מעלה. target הוא הנתיב שאליו בוצעה הגישה; שדות process_* מתארים את התהליך שניגש.',
     },
@@ -1255,6 +1258,7 @@ export const he: Messages = {
   },
   nav: {
     vulnerabilities: 'פגיעויות',
+    baselines: 'קווי בסיס',
     santa: 'Santa',
     workspace: 'סביבת עבודה',
     organization: 'ארגון',

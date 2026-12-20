@@ -279,6 +279,41 @@ describe('NodesTablePage', () => {
     expect(await screen.findByRole('button', { name: 'Tag selected nodes' })).toBeInTheDocument();
   });
 
+  it('filters drifted nodes when baselines are on', async () => {
+    const user = userEvent.setup();
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, baselines: true });
+    mockGetMe.mockResolvedValue(makeMe({ permissions: { 'env-uuid': { user: true, query: true, carve: false, admin: false, query_tier: 'standard' } } }));
+    mockListNodes.mockResolvedValue(makeResponse());
+    renderWithProviders(makeTestRouter());
+    await user.click(await screen.findByRole('button', { name: /Drifted/ }));
+    await waitFor(() => expect(mockListNodes).toHaveBeenLastCalledWith(expect.objectContaining({ drifted: true })));
+  });
+
+  it('ignores a drifted URL param while baselines are off', async () => {
+    mockGetMe.mockResolvedValue(makeMe({ admin: true }));
+    mockListNodes.mockResolvedValue(makeResponse());
+    renderWithProviders(makeTestRouter('/_app/env/test-env/nodes?drifted=true'));
+    await screen.findByText('web-server-01');
+    for (const call of mockListNodes.mock.calls as unknown[][]) expect(call[0]).not.toMatchObject({ drifted: true });
+  });
+
+  it('has no Drifted filter while baselines are off', async () => {
+    mockGetMe.mockResolvedValue(makeMe({ admin: true }));
+    mockListNodes.mockResolvedValue(makeResponse());
+    renderWithProviders(makeTestRouter());
+    await screen.findByText('web-server-01');
+    expect(screen.queryByRole('button', { name: /Drifted/ })).not.toBeInTheDocument();
+  });
+
+  it('has no Drifted filter for a view-only user', async () => {
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, baselines: true });
+    mockGetMe.mockResolvedValue(makeMe({ permissions: { 'env-uuid': { user: true, query: false, carve: false, admin: false } } }));
+    mockListNodes.mockResolvedValue(makeResponse());
+    renderWithProviders(makeTestRouter());
+    await screen.findByText('web-server-01');
+    expect(screen.queryByRole('button', { name: /Drifted/ })).not.toBeInTheDocument();
+  });
+
   it('renders node rows after loading', async () => {
     mockListNodes.mockResolvedValue(makeResponse());
     const router = makeTestRouter();
