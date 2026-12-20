@@ -8,6 +8,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/authproviders"
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/changes"
@@ -97,8 +98,9 @@ type HandlersApi struct {
 	GeoIP                *geoip.GeoIPResolver
 	Posture              *posture.PostureManager
 	PostureEnabled       bool
-	Vulns                *vulns.Reader  // nil when --vuln-enabled is off
-	Santa                *santa.Manager // nil when --santa-enabled is off
+	Vulns                *vulns.Reader      // nil when --vuln-enabled is off
+	Baselines            *baselines.Manager // nil when --baseline-enabled is off
+	Santa                *santa.Manager     // nil when --santa-enabled is off
 	Changes              *changes.Manager
 	// SCIM is the identity provider's provisioned users and groups (nil when
 	// Santa is disabled).
@@ -392,6 +394,13 @@ func WithSantaNotifier(mgr *alerts.Manager) HandlersOption {
 func WithVulns(r *vulns.Reader) HandlersOption {
 	return func(h *HandlersApi) {
 		h.Vulns = r
+	}
+}
+
+// WithBaselines wires the baseline manager (nil when disabled).
+func WithBaselines(m *baselines.Manager) HandlersOption {
+	return func(h *HandlersApi) {
+		h.Baselines = m
 	}
 }
 

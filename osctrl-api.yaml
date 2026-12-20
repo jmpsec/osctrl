@@ -1650,6 +1650,289 @@ paths:
       summary: Get SAML metadata
       tags:
         - auth
+  "/api/v1/baselines/{env}":
+    get:
+      description: Each baseline with whether the schedule collects its query and its
+        node counts within the caller's scope. Requires --baseline-enabled.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/baselines.View"
+                type: array
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List baselines of an environment
+      tags:
+        - baselines
+    post:
+      description: Declares expected values for the results of the scheduled query
+        osctrl:baseline:<category>. A trailing * in a value matches by prefix.
+        Requires environment admin.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      requestBody:
+        $ref: "#/components/requestBodies/baselines.Request"
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.View"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "413":
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Create a baseline
+      tags:
+        - baselines
+  "/api/v1/baselines/{env}/{id}":
+    delete:
+      description: Requires environment admin.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Baseline id
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "204":
+          description: No Content
+        "403":
+          description: Forbidden
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            "*/*":
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Delete a baseline
+      tags:
+        - baselines
+    get:
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Baseline id
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.View"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Get a baseline
+      tags:
+        - baselines
+    patch:
+      description: Replaces every field of the baseline; an omitted enabled keeps its
+        value. Nodes read unknown until the next sweep re-evaluates them.
+        Requires environment admin.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Baseline id
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        $ref: "#/components/requestBodies/baselines.Request"
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.View"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "409":
+          description: Conflict
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "413":
+          description: Request Entity Too Large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Update a baseline
+      tags:
+        - baselines
+  "/api/v1/baselines/{env}/{id}/nodes":
+    get:
+      description: The nodes the baseline applies to within the caller's scope, by
+        hostname. Status is unknown when a node has no usable data.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Baseline id
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+        - description: baseline|drifted|unknown
+          in: query
+          name: status
+          schema:
+            type: string
+        - description: Page (1-based)
+          in: query
+          name: page
+          schema:
+            type: integer
+        - description: Page size (default 50, max 500)
+          in: query
+          name: page_size
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.NodesResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Nodes of a baseline with their status
+      tags:
+        - baselines
   "/api/v1/carves/{env}":
     get:
       description: Returns paginated file carves for an environment.
@@ -6544,6 +6827,12 @@ paths:
           name: order
           schema:
             type: string
+        - description: Only nodes drifted from a baseline (true); requires
+            --baseline-enabled
+          in: query
+          name: drifted
+          schema:
+            type: boolean
       responses:
         "200":
           description: OK
@@ -6975,6 +7264,57 @@ paths:
       summary: Get node
       tags:
         - nodes
+  "/api/v1/nodes/{env}/node/{uuid}/baseline-evidence/{category}":
+    get:
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Node UUID
+          in: path
+          name: uuid
+          required: true
+          schema:
+            type: string
+        - description: Baseline category
+          in: path
+          name: category
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.EvidenceResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Latest baseline query result of one node
+      tags:
+        - baselines
   "/api/v1/nodes/{env}/node/{uuid}/config":
     delete:
       description: Removes the node's osquery configuration override so it is served
@@ -7218,6 +7558,49 @@ paths:
       summary: Set node configuration override
       tags:
         - nodes
+  "/api/v1/nodes/{env}/node/{uuid}/drift":
+    get:
+      description: Evaluated live against the node's latest data, so a scheduler can
+        hold a node back until it matches. status is drifted when any baseline
+        drifted, else unknown when any is unknown, else baseline; none when no
+        enabled baseline applies.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Node UUID
+          in: path
+          name: uuid
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/baselines.DriftResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Baseline status of one node
+      tags:
+        - baselines
   "/api/v1/nodes/{env}/node/{uuid}/extensions":
     get:
       description: Returns the extensions the node should run, its command-execution
@@ -14933,6 +15316,13 @@ components:
           schema:
             $ref: "#/components/schemas/scim.UserResource"
       description: User (POST)
+    baselines.Request:
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/baselines.Request"
+      description: Baseline
+      required: true
     types.ApiActionsRequest:
       content:
         application/json:
@@ -15126,6 +15516,146 @@ components:
           description: |-
             SuppressedBy names the acknowledgement or silence owner, so the
             history view shows who muted the alert.
+          type: string
+      type: object
+    baselines.Counts:
+      properties:
+        baseline:
+          type: integer
+        drifted:
+          type: integer
+        unknown:
+          type: integer
+      type: object
+    baselines.Difference:
+      properties:
+        column:
+          type: string
+        expected:
+          items:
+            type: string
+          type: array
+        found:
+          type: string
+      type: object
+    baselines.DriftResponse:
+      properties:
+        baselines:
+          items:
+            $ref: "#/components/schemas/baselines.NodeStatus"
+          type: array
+        status:
+          type: string
+      type: object
+    baselines.EvidenceResponse:
+      properties:
+        category:
+          type: string
+        collected_at:
+          type: string
+        oversized:
+          type: boolean
+        received_at:
+          type: string
+        rows:
+          items:
+            type: integer
+          type: array
+      type: object
+    baselines.NodeStatus:
+      properties:
+        baseline_id:
+          type: integer
+        baseline_name:
+          type: string
+        collected_at:
+          type: string
+        differences:
+          items:
+            $ref: "#/components/schemas/baselines.Difference"
+          type: array
+        drifted_since:
+          type: string
+        hostname:
+          type: string
+        node_id:
+          type: integer
+        reason:
+          type: string
+        status:
+          type: string
+        uuid:
+          type: string
+      type: object
+    baselines.NodesResponse:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/baselines.NodeStatus"
+          type: array
+        page:
+          type: integer
+        page_size:
+          type: integer
+        total_items:
+          type: integer
+        total_pages:
+          type: integer
+      type: object
+    baselines.Request:
+      properties:
+        category:
+          type: string
+        enabled:
+          type: boolean
+        expected:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
+        max_age_minutes:
+          type: integer
+        name:
+          type: string
+        tag_id:
+          type: integer
+      type: object
+    baselines.View:
+      properties:
+        category:
+          type: string
+        collection:
+          type: string
+        counts:
+          $ref: "#/components/schemas/baselines.Counts"
+        created_at:
+          type: string
+        created_by:
+          type: string
+        enabled:
+          type: boolean
+        environment_id:
+          type: integer
+        expected:
+          additionalProperties:
+            items:
+              type: string
+            type: array
+          type: object
+        id:
+          type: integer
+        max_age_minutes:
+          type: integer
+        name:
+          type: string
+        query:
+          type: string
+        revision:
+          type: integer
+        tag_id:
+          type: integer
+        updated_at:
           type: string
       type: object
     carves.CarveSample:
@@ -15462,6 +15992,12 @@ components:
             registered and the alert tables are not created.
           type: boolean
         auth_providers:
+          type: boolean
+        baselines:
+          description: |-
+            Baselines gates the baseline drift pages in the SPA. Tied to
+            --baseline-enabled — when false the /api/v1/baselines routes are not
+            registered and the baseline tables are not created.
           type: boolean
         console:
           type: boolean
@@ -15833,8 +16369,8 @@ components:
             them
           type: boolean
         risk_checks:
-          description: '"" runs the service-wide risk checks, "none" none, "env" the
-            environment''s own. Changing any risk field requires superuser'
+          description: "\"\" runs the service-wide risk checks, \"none\" none, \"env\" the
+            environment's own. Changing any risk field requires superuser"
           type: string
         risk_clear_virustotal_key:
           description: Remove the stored VirusTotal key

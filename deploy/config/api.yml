@@ -127,6 +127,9 @@ service:
   # CISA KEV data and matches it against the inventory osctrl-tls stores.
   # Package inventory never leaves the deployment. Requires a restart.
   vulnEnabled: false
+  # Baseline drift detection. When true, osctrl-api serves the baseline routes. When false (default)
+  # the routes are not registered and no tables are created. Requires a restart.
+  baselineEnabled: false
   # Santa sync server. When false (default) no Santa routes are registered and
   # no tables are created. Must match on osctrl-tls and osctrl-api. Requires a restart.
   santaEnabled: false

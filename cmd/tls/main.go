@@ -18,6 +18,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/config"
@@ -351,6 +352,13 @@ func osctrlService() {
 	} else {
 		log.Info().Msg("Vulnerability monitoring disabled (enable with --vuln-enabled)")
 	}
+	var baselineStore *baselines.Store
+	if flagParams.Service.BaselineEnabled {
+		baselineStore = baselines.NewStore(db.Conn)
+		log.Info().Msg("Baseline drift detection enabled")
+	} else {
+		log.Info().Msg("Baseline drift detection disabled (enable with --baseline-enabled)")
+	}
 	var santaMgr *santa.Manager
 	if flagParams.Service.SantaEnabled {
 		sm, err := santa.NewManager(db.Conn)
@@ -546,6 +554,16 @@ func osctrlService() {
 		go vulnWatcher.Run(alertsVulnStop, alertsVulnInterval)
 		log.Info().Msg("Alert vulnerability watcher started")
 	}
+	// Baseline drift sweep: re-evaluates nodes against declared baselines
+	// every minute. A Redis lock lets one replica sweep at a time. Drift
+	// alerts are not wired yet (OnDrift nil).
+	var baselineSweepStop chan struct{}
+	if baselineStore != nil {
+		baselineSweepStop = make(chan struct{})
+		sweeper := &baselines.Sweeper{DB: db.Conn, Lock: baselines.NewRedisLocker(redis.Client)}
+		go sweeper.Run(baselineSweepStop, baselineSweepInterval)
+		log.Info().Msg("Baseline drift sweep started")
+	}
 	// Start the background sink-stats writer. It snapshots per-sink
 	// atomic counters (bytes sent, export count) from the live exporter
 	// map every 30s and writes them to log_sinks. The hot path never
@@ -638,9 +656,10 @@ func osctrlService() {
 		handlers.WithLogs(loggerTLS),
 		handlers.WithWriteHandler(tlsWriter),
 		handlers.WithActivityWriter(activityWriter),
-		handlers.WithPosture(posturemgr),  // nil when posture disabled
-		handlers.WithVulns(vulnInventory), // nil when vulnerability monitoring disabled
-		handlers.WithSanta(santaMgr),      // nil when Santa sync server disabled
+		handlers.WithPosture(posturemgr),      // nil when posture disabled
+		handlers.WithVulns(vulnInventory),     // nil when vulnerability monitoring disabled
+		handlers.WithBaselines(baselineStore), // nil when baseline drift detection disabled
+		handlers.WithSanta(santaMgr),          // nil when Santa sync server disabled
 		handlers.WithOsqueryValues(flagParams.Osquery),
 		handlers.WithConfigEndpoints(flagParams.ConfigEndpoints),
 		handlers.WithDebugHTTP(flagParams.Debug),
@@ -717,6 +736,9 @@ func osctrlService() {
 		if logRetentionStop != nil {
 			close(logRetentionStop)
 		}
+		if baselineSweepStop != nil {
+			close(baselineSweepStop)
+		}
 		stopAlerts(alertsRefreshStop, alertsInactiveStop, alertsVulnStop, alertsRetentionStop, alertsWorker)
 		stopTracing()
 		if err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -730,6 +752,9 @@ func osctrlService() {
 		sinkStatsWriter.Stop()
 		if logRetentionStop != nil {
 			close(logRetentionStop)
+		}
+		if baselineSweepStop != nil {
+			close(baselineSweepStop)
 		}
 		stopAlerts(alertsRefreshStop, alertsInactiveStop, alertsVulnStop, alertsRetentionStop, alertsWorker)
 		stopTracing()
@@ -757,6 +782,9 @@ const alertsInactiveInterval = 5 * time.Minute
 // land in batches when the API worker matches, so a minute is prompt
 // without polling hot.
 const alertsVulnInterval = time.Minute
+
+// baselineSweepInterval is how often osctrl-tls re-evaluates baselines.
+const baselineSweepInterval = time.Minute
 
 // stopAlerts tears the alerting subsystem down on shutdown: stop the
 // background loops first (no new rules mid-drain), then drain the
