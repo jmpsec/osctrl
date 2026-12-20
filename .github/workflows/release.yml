@@ -19,8 +19,8 @@ env:
   NODE_VERSION: "22"
 
 jobs:
-  # Install, upgrade and purge the DEB and Arch Linux packages before anything
-  # is published.
+  # Install, upgrade and purge the DEB, Arch Linux and RPM packages before
+  # anything is published.
   packages:
     permissions:
       contents: read
@@ -84,6 +84,20 @@ jobs:
 
       - name: Install cosign
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+
+      # GoReleaser signs the RPM packages with RPM_GPG_KEY_FILE.
+      - name: Write the RPM signing key
+        env:
+          RPM_GPG_PRIVATE_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${RPM_GPG_PRIVATE_KEY}" ]; then
+            echo "::warning::RPM_GPG_PRIVATE_KEY is not set: the RPM packages are unsigned and the rpm job will refuse them"
+            exit 0
+          fi
+          key_file="${RUNNER_TEMP}/rpm-signing-key.asc"
+          (umask 077 && printf '%s\n' "${RPM_GPG_PRIVATE_KEY}" >"${key_file}")
+          echo "RPM_GPG_KEY_FILE=${key_file}" >> "${GITHUB_ENV}"
 
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
@@ -185,7 +199,7 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "osctrl ${GITHUB_REF_NAME}"
-          # The pacman job pushes to the same repository.
+          # The pacman and rpm jobs push to the same repository.
           git pull -q --rebase
           git push -q
 
@@ -277,7 +291,7 @@ jobs:
           git add -A
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit -q -m "osctrl ${GITHUB_REF_NAME} for Arch Linux"
-          # The apt job pushes to the same repository.
+          # The apt and rpm jobs push to the same repository.
           git pull -q --rebase
           git push -q
 
@@ -306,3 +320,75 @@ jobs:
             done
             /opt/osctrl/bin/osctrl-cli --version
           '
+
+  # Add the release's RPM packages to the dnf repository at
+  # packages.osctrl.net/rpm: signed metadata to jmpsec/packages.osctrl.net; the
+  # packages, signed by GoReleaser, stay release assets.
+  rpm:
+    needs: release
+    if: github.repository == 'jmpsec/osctrl'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Checkout the package repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: jmpsec/packages.osctrl.net
+          ssh-key: ${{ secrets.APT_REPO_DEPLOY_KEY }}
+          path: apt-repo
+
+      - name: Download the release's RPM packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release download "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --dir rpms --pattern '*.rpm'
+
+      - name: Build and sign the metadata
+        env:
+          RPM_GPG_PRIVATE_KEY: ${{ secrets.RPM_GPG_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          docker run --rm -e RPM_GPG_PRIVATE_KEY -e TAG="${GITHUB_REF_NAME}" -e OWNER="$(id -u):$(id -g)" -v "${PWD}:/w" -w /w fedora:latest bash -euo pipefail -c '
+            dnf install -y -q createrepo_c gnupg2 >/dev/null
+            printf "%s\n" "${RPM_GPG_PRIVATE_KEY}" | gpg --batch --import
+            deploy/cicd/rpm/publish.sh rpms apt-repo/web "${TAG}"
+            chown -R "${OWNER}" apt-repo/web/rpm'
+
+      - name: Publish the metadata
+        run: |
+          set -euo pipefail
+          cd apt-repo
+          git add -A
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -q -m "osctrl ${GITHUB_REF_NAME} for RPM"
+          # The apt and pacman jobs push to the same repository.
+          git pull -q --rebase
+          git push -q
+
+      - name: Verify the live repository
+        run: |
+          set -euo pipefail
+          # Wait for GitHub Pages to serve the new metadata.
+          md=https://packages.osctrl.net/rpm/repodata/repomd.xml.asc
+          for _ in $(seq 60); do
+            if curl -fsS "${md}" | cmp -s - apt-repo/web/rpm/repodata/repomd.xml.asc; then
+              break
+            fi
+            sleep 10
+          done
+          curl -fsS "${md}" | cmp - apt-repo/web/rpm/repodata/repomd.xml.asc
+          # EL8's rpm is the oldest that must verify the signatures.
+          for image in almalinux:8 almalinux:9; do
+            docker run --rm -e version="${GITHUB_REF_NAME#v}" "${image}" bash -euo pipefail -c '
+              curl -fsSL -o /etc/yum.repos.d/osctrl.repo https://packages.osctrl.net/rpm/osctrl.repo
+              dnf install -y -q --setopt=install_weak_deps=False osctrl-tls osctrl-api osctrl-cli osctrl-frontend >/dev/null
+              for p in osctrl-tls osctrl-api osctrl-cli osctrl-frontend; do
+                test "$(rpm -q --qf "%{VERSION}" "$p")" = "${version}"
+              done
+              /opt/osctrl/bin/osctrl-cli --version
+            '
+          done
