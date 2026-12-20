@@ -67,3 +67,11 @@ func (m *IngestMatcher) MatchQueryResult(envID uint, environment, queryName stri
 	}
 	m.worker.Enqueue(m.store.Snapshot().MatchQueryResult(envID, environment, queryName, result, status, message))
 }
+
+// MatchBaselineDrift enqueues hits for nodes that entered drifted.
+func (m *IngestMatcher) MatchBaselineDrift(drifts []BaselineDrift) {
+	if m == nil {
+		return
+	}
+	m.worker.Enqueue(m.store.Snapshot().MatchBaselineDrift(drifts))
+}

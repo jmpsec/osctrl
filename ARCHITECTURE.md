@@ -79,7 +79,7 @@ Main runtime components:
 - `pkg/posture`: optional posture ingestion, checks, and scoring.
 - `pkg/santa`: optional Santa sync server — per-environment token and config, tag/node/environment-scoped rules with a digest-based clean-sync rule, machines and execution events. See `pkg/santa/README.md`.
 - `pkg/vulns`: optional vulnerability monitoring — inventory ingestion (TLS), OSV/CISA KEV (and optional NVD) feed sync, matching and findings (API worker), read model. It also supplies posture score evidence and the advisory-feeds health component.
-- `pkg/baselines`: optional baseline drift detection (`--baseline-enabled`, both services) — declared expected values per environment or tag, evidence from `osctrl:baseline:<category>` snapshot results (TLS ingest), a one-minute sweep in `osctrl-tls` (single-active through a Redis lock) and the API read model. See `pkg/baselines/README.md`.
+- `pkg/baselines`: optional baseline drift detection (`--baseline-enabled`, both services) — declared expected values per environment or tag, evidence from `osctrl:baseline:<category>` snapshot results (TLS ingest), a one-minute sweep in `osctrl-tls` (single-active through a Redis lock) that also feeds `baseline_drift` alert rules when `--alerts-enabled` is on, and the API read model. See `pkg/baselines/README.md`.
 - `pkg/serviceconfig`, `pkg/servicecommands`: persisted service sections and DB-mediated control requests between API and TLS processes.
 - `deploy`: Docker, nginx, systemd, osquery assets, sample YAML configs.
 - `tools`: helper scripts, Bruno collections, release tooling.

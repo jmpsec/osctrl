@@ -50,6 +50,10 @@ const (
 	// confirmed finding at or above the rule's VulnMinSeverity. Evaluated
 	// by the vulnerability watcher, not the ingest path.
 	SourceVulnFinding = "vuln_finding"
+	// SourceBaselineDrift fires when a node enters drifted for a declared
+	// baseline. Evaluated by the baseline sweep in osctrl-tls; MatchValue is
+	// an exact baseline name, empty for every baseline.
+	SourceBaselineDrift = "baseline_drift"
 	// SourceSantaEvent watches Santa execution events uploaded to the Santa
 	// sync endpoint. Matched like log text, on the event's fields.
 	SourceSantaEvent = "santa_event"

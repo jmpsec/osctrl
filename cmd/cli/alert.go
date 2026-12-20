@@ -184,13 +184,15 @@ func alertRuleCreate(ctx context.Context, cmd *cli.Command) error {
 	name := cmd.String("name")
 	source := cmd.String("source")
 	matchValue := cmd.String("match-value")
-	// Node-state and vulnerability rules do no pattern matching.
-	noPattern := source == alerts.SourceNodeInactive || source == alerts.SourceNodeRecovered || source == alerts.SourceVulnFinding
+	// Node-state and vulnerability rules do no pattern matching; a drift
+	// rule's match value is an optional baseline name.
+	noPattern := source == alerts.SourceNodeInactive || source == alerts.SourceNodeRecovered || source == alerts.SourceVulnFinding ||
+		source == alerts.SourceBaselineDrift
 	if name == "" || source == "" {
 		return fmt.Errorf("--name and --source are required")
 	}
 	if matchValue == "" && !noPattern {
-		return fmt.Errorf("--match-value is required unless the source is node_inactive, node_recovered or vuln_finding")
+		return fmt.Errorf("--match-value is required unless the source is node_inactive, node_recovered, vuln_finding or baseline_drift")
 	}
 	var channelIDs []uint
 	for _, part := range strings.Split(cmd.String("channels"), ",") {
@@ -233,6 +235,9 @@ func alertRuleCreate(ctx context.Context, cmd *cli.Command) error {
 		alertAudit(fmt.Sprintf("created alert rule %q (source %s, env %d)", row.Name, row.Source, row.EnvironmentID))
 		if row.Source == alerts.SourceVulnFinding {
 			fmt.Println("ℹ️  --db mode does not check that vulnerability monitoring is enabled (--vuln-enabled): the rule never fires without it")
+		}
+		if row.Source == alerts.SourceBaselineDrift {
+			fmt.Println("ℹ️  --db mode does not check that baselines are enabled (--baseline-enabled): the rule never fires without it")
 		}
 	} else if apiFlag {
 		if err := osctrlAPI.CreateAlertRule(rule); err != nil {

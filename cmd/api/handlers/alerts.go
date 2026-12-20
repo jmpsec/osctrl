@@ -125,9 +125,11 @@ func (h *HandlersApi) requireAlertsWrite(w http.ResponseWriter, r *http.Request)
 	return h.requireAlertsRole(w, r, users.RoleAlertAdmin)
 }
 
-// Santa events carry file paths and user names from the endpoints, so their
-// rules are gated like log content.
-var logContentSources = []string{alerts.SourceResultLog, alerts.SourceQueryLog, alerts.SourceStatusLog, alerts.SourceSantaEvent}
+// Santa events carry file paths and user names from the endpoints, and drift
+// details carry values nodes reported from a scheduled query, so their rules
+// are gated like log content.
+var logContentSources = []string{alerts.SourceResultLog, alerts.SourceQueryLog, alerts.SourceStatusLog, alerts.SourceSantaEvent,
+	alerts.SourceBaselineDrift}
 
 func isLogContentSource(source string) bool {
 	for _, s := range logContentSources {
@@ -342,7 +344,7 @@ func (h *HandlersApi) AlertRulesCreateHandler(w http.ResponseWriter, r *http.Req
 	if !h.requireLogContentRuleAllowed(w, r, user, body.Source, body.EnvironmentID) {
 		return
 	}
-	if !h.vulnRuleAllowed(w, body.Source) {
+	if !h.featureRuleAllowed(w, body.Source) {
 		return
 	}
 	row, err := mgr.CreateRule(alerts.AlertRule{
@@ -424,11 +426,11 @@ func (h *HandlersApi) AlertRulesUpdateHandler(w http.ResponseWriter, r *http.Req
 		!h.requireLogContentRuleAllowed(w, r, user, body.Source, existing.EnvironmentID) {
 		return
 	}
-	// Only turning a rule into a vulnerability rule needs the feature: an
-	// existing one stays editable, so it can be disabled while the feature
-	// is off.
-	if existing.Source != alerts.SourceVulnFinding {
-		if !h.vulnRuleAllowed(w, body.Source) {
+	// Only turning a rule into a vulnerability or drift rule needs the
+	// feature: an existing one stays editable, so it can be disabled while
+	// the feature is off.
+	if body.Source != existing.Source {
+		if !h.featureRuleAllowed(w, body.Source) {
 			return
 		}
 	}
@@ -1444,11 +1446,15 @@ func parseAlertTime(field, raw string) (time.Time, error) {
 	return t.UTC(), nil
 }
 
-// vulnRuleAllowed refuses vulnerability rules on a deployment without
-// vulnerability monitoring: such a rule could never fire.
-func (h *HandlersApi) vulnRuleAllowed(w http.ResponseWriter, source string) bool {
-	if source == alerts.SourceVulnFinding && h.Vulns == nil {
+// featureRuleAllowed refuses vulnerability and drift rules on a deployment
+// without that feature: such a rule could never fire.
+func (h *HandlersApi) featureRuleAllowed(w http.ResponseWriter, source string) bool {
+	switch {
+	case source == alerts.SourceVulnFinding && h.Vulns == nil:
 		apiErrorResponse(w, "vulnerability monitoring is not enabled (--vuln-enabled)", http.StatusBadRequest, nil)
+		return false
+	case source == alerts.SourceBaselineDrift && h.Baselines == nil:
+		apiErrorResponse(w, "baselines are not enabled (--baseline-enabled)", http.StatusBadRequest, nil)
 		return false
 	}
 	return true

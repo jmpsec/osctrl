@@ -46,6 +46,10 @@ type compiledRule struct {
 	// vulnMin is the threshold of a SourceVulnFinding rule (normalized).
 	vulnMin string
 
+	// baselineName is the exact baseline a SourceBaselineDrift rule
+	// matches; empty matches every baseline.
+	baselineName string
+
 	cooldownMinutes int
 	groupBy         string
 	digestMinutes   int
@@ -66,6 +70,8 @@ type RuleSet struct {
 	nodeRecovered []compiledRule
 	// vulnFinding is evaluated by the vulnerability watcher.
 	vulnFinding []compiledRule
+	// baselineDrift is evaluated by the baseline sweep.
+	baselineDrift []compiledRule
 	// santa and santaFileAccess are evaluated by the Santa sync endpoint on
 	// uploaded execution and file access events.
 	santa           []compiledRule
@@ -80,7 +86,7 @@ func (rs *RuleSet) counts() (result, status, query int) {
 // empty reports whether the snapshot has no rules at all.
 func (rs *RuleSet) empty() bool {
 	return len(rs.result) == 0 && len(rs.status) == 0 && len(rs.query) == 0 &&
-		len(rs.nodeInactive) == 0 && len(rs.nodeRecovered) == 0 && len(rs.vulnFinding) == 0 && len(rs.santa) == 0 && len(rs.santaFileAccess) == 0
+		len(rs.nodeInactive) == 0 && len(rs.nodeRecovered) == 0 && len(rs.vulnFinding) == 0 && len(rs.baselineDrift) == 0 && len(rs.santa) == 0 && len(rs.santaFileAccess) == 0
 }
 
 // Store publishes rule snapshots. Safe for concurrent use; readers pull

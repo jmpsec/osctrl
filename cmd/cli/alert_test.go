@@ -138,6 +138,18 @@ func TestAlertVulnFindingNoteOnlyInDBMode(t *testing.T) {
 	require.NotContains(t, out, "vulnerability monitoring")
 }
 
+// A drift rule needs no --match-value (empty matches every baseline), and
+// --db mode cannot check that baselines are enabled.
+func TestAlertBaselineDriftNoteOnlyInDBMode(t *testing.T) {
+	rig := newParityRig(t)
+	out, err := rig.RunDB("alert", "rule-create", "--name", "d", "--source", "baseline_drift")
+	require.NoError(t, err)
+	require.Contains(t, out, "--baseline-enabled")
+	out, err = rig.RunDB("alert", "rule-create", "--name", "plain2", "--source", "result_log", "--match-value", "x")
+	require.NoError(t, err)
+	require.NotContains(t, out, "--baseline-enabled")
+}
+
 func createWebhookAndEmail(t *testing.T, rig *parityRig, run func(...string) (string, error), suffix string) string {
 	t.Helper()
 	var all string

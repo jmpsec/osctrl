@@ -58,6 +58,7 @@ var validSources = map[string]bool{
 	SourceNodeInactive:    true,
 	SourceNodeRecovered:   true,
 	SourceVulnFinding:     true,
+	SourceBaselineDrift:   true,
 	SourceSantaEvent:      true,
 	SourceSantaFileAccess: true,
 }
@@ -93,6 +94,13 @@ func validateRule(rule AlertRule) error {
 	}
 	if rule.DigestMinutes < 0 || rule.DigestMinutes > MaxDigestMinutes {
 		return fmt.Errorf("digest_minutes must be between 0 and %d", MaxDigestMinutes)
+	}
+	if rule.Source == SourceBaselineDrift {
+		// Drift rules match a baseline name exactly; no pattern to compile.
+		if len(strings.TrimSpace(rule.MatchValue)) > maxBaselineNameLen {
+			return fmt.Errorf("match_value must be a baseline name of at most %d characters", maxBaselineNameLen)
+		}
+		return nil
 	}
 	if rule.Source == SourceVulnFinding {
 		// Vulnerability rules match findings, not log text: the threshold

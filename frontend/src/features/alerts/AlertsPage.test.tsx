@@ -457,6 +457,29 @@ describe('AlertsPage', () => {
     expect(mockHistory).toHaveBeenCalled();
   });
 
+  // A source this form does not offer yet (added by a newer API) must survive
+  // an edit: falling back to the first offered source would silently turn the
+  // rule into another one.
+  it('keeps a source the form does not know, with its match value, on edit', async () => {
+    const user = userEvent.setup();
+    mockListRules.mockResolvedValue([
+      makeRule({ name: 'gpu-drift', source: 'baseline_drift', match_field: '', match_value: 'gpu' }),
+    ]);
+    mockListChannels.mockResolvedValue([makeChannel()]);
+    mockUpdateRule.mockResolvedValue(makeRule());
+    renderPage();
+    await screen.findByText('gpu-drift');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => {
+      expect(mockUpdateRule).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({ source: 'baseline_drift', match_value: 'gpu' }),
+      );
+    });
+  });
+
   it('creates a rule through the editor modal', async () => {
     const user = userEvent.setup();
     mockListChannels.mockResolvedValue([makeChannel()]);

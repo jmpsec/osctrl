@@ -15,6 +15,7 @@ import (
 
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/schema"
@@ -881,4 +882,66 @@ func TestAlertAdminUpdateToLogContentUsesStoredEnv(t *testing.T) {
 	body["environment_id"] = e.ID
 	rr = callAlertsAs(t, h.AlertRulesUpdateHandler, "alerty", http.MethodPut, body, rule.ID)
 	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+}
+
+// A drift rule on a deployment without baselines would never fire.
+func TestAlertRuleBaselineDriftNeedsTheFeature(t *testing.T) {
+	h := setupAlertsHandler(t)
+	body := map[string]any{"name": "drift", "source": "baseline_drift", "match_value": "gpu", "enabled": true}
+	rr := call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", body)
+	require.Equal(t, http.StatusBadRequest, rr.Code)
+	require.Contains(t, rr.Body.String(), "baselines are not enabled")
+}
+
+func TestAlertRuleBaselineDriftRoundTrip(t *testing.T) {
+	h := setupAlertsHandler(t)
+	h.Baselines = baselines.NewManager(nil) // only its presence is checked
+	body := map[string]any{"name": "drift", "source": "baseline_drift", "match_value": "gpu", "enabled": true}
+	rr := call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", body)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	var created alertRuleDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &created))
+	require.Equal(t, "gpu", created.MatchValue)
+
+	body["match_value"] = ""
+	rr = callWithID(t, h.AlertRulesUpdateHandler, http.MethodPut, "/api/v1/alerts/rules/1", created.ID, body)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+}
+
+// An existing drift rule stays editable after baselines are turned off;
+// turning another rule into one still needs the feature.
+func TestAlertRuleBaselineDriftEditableWhenFeatureOff(t *testing.T) {
+	h := setupAlertsHandler(t)
+	h.Baselines = baselines.NewManager(nil)
+	body := map[string]any{"name": "drift", "source": "baseline_drift", "enabled": true}
+	rr := call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", body)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	var driftRule alertRuleDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &driftRule))
+	logBody := map[string]any{"name": "log", "source": "result_log", "match_type": "substring", "match_value": "x", "enabled": true}
+	rr = call(t, h.AlertRulesCreateHandler, http.MethodPost, "/api/v1/alerts/rules", logBody)
+	require.Equal(t, http.StatusCreated, rr.Code, rr.Body.String())
+	var logRule alertRuleDTO
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &logRule))
+
+	h.Baselines = nil
+	body["enabled"] = false
+	rr = callWithID(t, h.AlertRulesUpdateHandler, http.MethodPut, "/api/v1/alerts/rules/1", driftRule.ID, body)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+
+	logBody["source"] = "baseline_drift"
+	rr = callWithID(t, h.AlertRulesUpdateHandler, http.MethodPut, "/api/v1/alerts/rules/2", logRule.ID, logBody)
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+}
+
+// Drift details carry values nodes reported from a scheduled query, so the
+// rules are gated like log content.
+func TestAlertRuleBaselineDriftIsLogContent(t *testing.T) {
+	h := setupAlertRoles(t)
+	h.Baselines = baselines.NewManager(nil)
+	rr := callAlertsAs(t, h.AlertRulesCreateHandler, "alerty", http.MethodPost, map[string]any{
+		"name": "drift", "source": "baseline_drift", "enabled": true,
+	}, 0)
+	require.Equal(t, http.StatusForbidden, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "log-content alert rules require full query tier")
 }

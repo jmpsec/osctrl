@@ -97,12 +97,29 @@ Call the drift route before placing work on a node and proceed only when
 `status` is `baseline`. `drifted`, `unknown` and `none` (no baseline
 applies) all mean "do not assume the node matches".
 
+## Alerts
+
+With `--alerts-enabled` also on in `osctrl-tls`, an alert rule with source
+`baseline_drift` sends one notification when a node enters `drifted`:
+
+    gpu-node-29 (gpu): driver 550.54 (expected 560.35.*)
+
+- `match_value` is an exact baseline name; empty matches every baseline.
+- Node scope, channels, cooldown, silences, grouping and digests work as for
+  other sources, so a baseline edit that drifts many nodes can be one digest.
+- A node that goes `drifted`, then `unknown`, then `drifted` again alerts
+  once. Stale or missing data never alerts, so creating a baseline does not
+  page about long-offline nodes.
+- The API refuses new rules with this source while baselines are off.
+  The rules are gated like log content: superuser, or full query tier in the
+  rule's environment.
+
 ## Known limits
 
 - A missing expected row (for example, one GPU of eight absent from the
   result) is not detected: only the rows returned are checked.
 - Results from packs are not collected.
-- Alerts on drift arrive in a later change (`baseline_drift` alert source);
-  this package reports transitions but nothing consumes them yet.
+- If the alert dispatch queue is full, a drift notification is dropped. The
+  node's stored status is still correct.
 - Values are what osquery reports: a driver installed but not loaded reads
   as installed.
