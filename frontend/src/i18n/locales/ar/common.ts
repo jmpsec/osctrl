@@ -214,6 +214,7 @@ export const ar: Messages = {
     linux: 'لينكس',
     macos: 'macOS',
     windows: 'ويندوز',
+    drifted: 'منحرفة',
     nodeActivity24h: 'نشاط العقدة · آخر ٢٤ ساعة',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const ar: Messages = {
       node_inactive: 'عقدة غير نشطة',
       node_recovered: 'عقدة عادت للنشاط',
       vuln_finding: 'نتائج ثغرات جديدة',
+      baseline_drift: 'انحراف خط الأساس',
       santa_event: 'أحداث Santa',
       santa_file_access: 'الوصول إلى الملفات في Santa',
     },
@@ -676,6 +678,7 @@ export const ar: Messages = {
       node_inactive: 'تجاوز last_seen للعقدة حد عدم النشاط. لا حاجة إلى نمط.',
       node_recovered: 'ظهور عقدة كانت غير نشطة من جديد. لا حاجة إلى نمط.',
       vuln_finding: 'حصول عقدة على ثغرة مؤكدة عند الحد أو أعلى منه. تُجمَّع النتائج لكل نشرة. لا حاجة إلى نمط.',
+      baseline_drift: 'عقدة لم تعد تطابق خط أساس معلنًا.',
       santa_event: 'أحداث التنفيذ التي يرفعها Santa. تصف حقول cert_* شهادة الطرف النهائي.',
       santa_file_access: 'مخالفات قواعد الوصول إلى الملفات المنشورة عبر MDM، يرفعها Santa. target هو المسار الذي تم الوصول إليه، وتصف حقول process_* العملية التي وصلت إليه.',
     },
@@ -1255,6 +1258,7 @@ export const ar: Messages = {
   },
   nav: {
     vulnerabilities: 'الثغرات',
+    baselines: 'خطوط الأساس',
     santa: 'Santa',
     workspace: 'مساحة العمل',
     organization: 'المؤسسة',

@@ -214,6 +214,7 @@ export const fr: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Dérivés',
     nodeActivity24h: 'Activité du nœud · dernières 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const fr: Messages = {
       node_inactive: 'Nœud inactif',
       node_recovered: 'Nœud rétabli',
       vuln_finding: 'Nouvelles vulnérabilités détectées',
+      baseline_drift: 'Dérive de référence',
       santa_event: 'Événements Santa',
       santa_file_access: 'Accès aux fichiers Santa',
     },
@@ -676,6 +678,7 @@ export const fr: Messages = {
       node_inactive: 'Le last_seen du nœud dépasse le seuil d\'inactivité. Aucun motif nécessaire.',
       node_recovered: 'Un nœud auparavant inactif est revu. Aucun motif nécessaire.',
       vuln_finding: 'Un nœud présente une vulnérabilité confirmée au niveau du seuil ou au-dessus. Les résultats sont regroupés par avis. Aucun motif nécessaire.',
+      baseline_drift: 'Un nœud ne correspond plus à une référence déclarée.',
       santa_event: 'Événements d\'exécution envoyés par Santa. Les champs cert_* décrivent le certificat feuille.',
       santa_file_access: 'Violations des règles d\'accès aux fichiers déployées par MDM, envoyées par Santa. target est le chemin accédé ; les champs process_* décrivent le processus qui y accède.',
     },
@@ -1255,6 +1258,7 @@ export const fr: Messages = {
   },
   nav: {
     vulnerabilities: 'Vulnérabilités',
+    baselines: 'Références',
     santa: 'Santa',
     workspace: 'Espace de travail',
     organization: 'Organisation',

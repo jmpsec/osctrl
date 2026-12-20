@@ -214,6 +214,7 @@ export const nl: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Afwijkend',
     nodeActivity24h: 'Node-activiteit · laatste 24u',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const nl: Messages = {
       node_inactive: 'Node inactief',
       node_recovered: 'Node hersteld',
       vuln_finding: 'Nieuwe kwetsbaarheden gevonden',
+      baseline_drift: 'Baseline-afwijking',
       santa_event: 'Santa-gebeurtenissen',
       santa_file_access: 'Santa-bestandstoegang',
     },
@@ -676,6 +678,7 @@ export const nl: Messages = {
       node_inactive: 'last_seen van de node overschrijdt de inactiviteitsdrempel. Geen patroon nodig.',
       node_recovered: 'Een eerder inactieve node is weer gezien. Geen patroon nodig.',
       vuln_finding: 'Een node krijgt een bevestigde kwetsbaarheid op of boven de drempel. Bevindingen worden per advisory gegroepeerd. Geen patroon nodig.',
+      baseline_drift: 'Een node komt niet meer overeen met een gedeclareerde baseline.',
       santa_event: 'Uitvoeringsgebeurtenissen die Santa uploadt. De velden cert_* beschrijven het eindcertificaat.',
       santa_file_access: 'Schendingen van bestandstoegangsregels die via MDM zijn uitgerold, geüpload door Santa. target is het benaderde pad; de velden process_* beschrijven het proces dat toegang zocht.',
     },
@@ -1255,6 +1258,7 @@ export const nl: Messages = {
   },
   nav: {
     vulnerabilities: 'Kwetsbaarheden',
+    baselines: 'Baselines',
     santa: 'Santa',
     workspace: 'Werkruimte',
     organization: 'Organisatie',

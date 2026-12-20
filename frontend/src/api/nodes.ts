@@ -22,6 +22,8 @@ export interface ListNodesParams {
   pageSize?: number;
   /** Narrow to one platform bucket. Empty / omitted means "all". */
   platform?: NodePlatform;
+  /** Only nodes drifted from a baseline (needs features.baselines). */
+  drifted?: boolean;
 }
 
 export function listNodes(p: ListNodesParams): Promise<NodesPagedResponse> {
@@ -33,6 +35,7 @@ export function listNodes(p: ListNodesParams): Promise<NodesPagedResponse> {
   if (p.page != null) params.set('page', String(p.page));
   if (p.pageSize != null) params.set('page_size', String(p.pageSize));
   if (p.platform) params.set('platform', p.platform);
+  if (p.drifted) params.set('drifted', 'true');
 
   const qs = params.toString();
   return apiFetch<NodesPagedResponse>(

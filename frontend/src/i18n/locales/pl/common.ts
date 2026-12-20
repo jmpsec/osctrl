@@ -214,6 +214,7 @@ export const pl: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Odbiegające',
     nodeActivity24h: 'Aktywność węzła · ostatnie 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const pl: Messages = {
       node_inactive: 'Węzeł nieaktywny',
       node_recovered: 'Węzeł znów aktywny',
       vuln_finding: 'Nowe wykryte podatności',
+      baseline_drift: 'Odchylenie od wzorca',
       santa_event: 'Zdarzenia Santa',
       santa_file_access: 'Dostęp do plików Santa',
     },
@@ -676,6 +678,7 @@ export const pl: Messages = {
       node_inactive: 'last_seen węzła przekracza próg nieaktywności. Wzorzec niepotrzebny.',
       node_recovered: 'Wcześniej nieaktywny węzeł znów się pojawia. Wzorzec niepotrzebny.',
       vuln_finding: 'Węzeł ma potwierdzoną podatność na poziomie progu lub wyżej. Wyniki są grupowane według biuletynu. Wzorzec niepotrzebny.',
+      baseline_drift: 'Węzeł przestaje być zgodny z zadeklarowanym wzorcem.',
       santa_event: 'Zdarzenia wykonania przesyłane przez Santa. Pola cert_* opisują certyfikat końcowy.',
       santa_file_access: 'Naruszenia reguł dostępu do plików wdrożonych przez MDM, przesyłane przez Santa. target to ścieżka, do której uzyskano dostęp; pola process_* opisują proces, który uzyskał dostęp.',
     },
@@ -1255,6 +1258,7 @@ export const pl: Messages = {
   },
   nav: {
     vulnerabilities: 'Podatności',
+    baselines: 'Wzorce',
     santa: 'Santa',
     workspace: 'Przestrzeń robocza',
     organization: 'Organizacja',

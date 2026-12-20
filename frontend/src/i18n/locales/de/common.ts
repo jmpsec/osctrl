@@ -214,6 +214,7 @@ export const de: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: 'Abweichend',
     nodeActivity24h: 'Knotenaktivität · letzte 24h',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const de: Messages = {
       node_inactive: 'Knoten inaktiv',
       node_recovered: 'Knoten wiederhergestellt',
       vuln_finding: 'Neue Schwachstellenbefunde',
+      baseline_drift: 'Baseline-Abweichung',
       santa_event: 'Santa-Ereignisse',
       santa_file_access: 'Santa-Dateizugriff',
     },
@@ -676,6 +678,7 @@ export const de: Messages = {
       node_inactive: 'last_seen des Knotens überschreitet die Inaktivitätsschwelle. Kein Muster nötig.',
       node_recovered: 'Ein zuvor inaktiver Knoten meldet sich wieder. Kein Muster nötig.',
       vuln_finding: 'Ein Knoten erhält einen bestätigten Schwachstellenbefund ab der Schwelle. Befunde werden je Advisory gruppiert. Kein Muster nötig.',
+      baseline_drift: 'Ein Knoten entspricht nicht mehr einer deklarierten Baseline.',
       santa_event: 'Von Santa hochgeladene Ausführungsereignisse. Die Felder cert_* beschreiben das Endzertifikat.',
       santa_file_access: 'Verstöße gegen per MDM verteilte Dateizugriffsregeln, von Santa hochgeladen. target ist der Pfad, auf den zugegriffen wurde; die Felder process_* beschreiben den zugreifenden Prozess.',
     },
@@ -1255,6 +1258,7 @@ export const de: Messages = {
   },
   nav: {
     vulnerabilities: 'Schwachstellen',
+    baselines: 'Baselines',
     santa: 'Santa',
     workspace: 'Arbeitsbereich',
     organization: 'Organisation',

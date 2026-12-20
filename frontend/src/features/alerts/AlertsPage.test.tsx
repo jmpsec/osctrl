@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -81,6 +81,9 @@ vi.mock('$/api/features', () => ({
 }));
 
 const mockListEnvs = vi.fn();
+vi.mock('$/api/baselines', () => ({
+  listBaselines: () => Promise.resolve([{ id: 1, name: 'gpu-drivers' }]),
+}));
 vi.mock('$/api/environments', () => ({
   listEnvironments: () => mockListEnvs(),
 }));
@@ -463,7 +466,7 @@ describe('AlertsPage', () => {
   it('keeps a source the form does not know, with its match value, on edit', async () => {
     const user = userEvent.setup();
     mockListRules.mockResolvedValue([
-      makeRule({ name: 'gpu-drift', source: 'baseline_drift', match_field: '', match_value: 'gpu' }),
+      makeRule({ name: 'gpu-drift', source: 'future_source', match_field: '', match_value: 'gpu' }),
     ]);
     mockListChannels.mockResolvedValue([makeChannel()]);
     mockUpdateRule.mockResolvedValue(makeRule());
@@ -475,9 +478,21 @@ describe('AlertsPage', () => {
     await waitFor(() => {
       expect(mockUpdateRule).toHaveBeenCalledWith(
         1,
-        expect.objectContaining({ source: 'baseline_drift', match_value: 'gpu' }),
+        expect.objectContaining({ source: 'future_source', match_value: 'gpu' }),
       );
     });
+  });
+
+  it('keeps edge spaces in a pattern rule on save', async () => {
+    const user = userEvent.setup();
+    mockListRules.mockResolvedValue([makeRule({ name: 'spaced', match_value: ' ERROR ' })]);
+    mockListChannels.mockResolvedValue([makeChannel()]);
+    mockUpdateRule.mockResolvedValue(makeRule());
+    renderPage();
+    await screen.findByText('spaced');
+    await user.click(screen.getByRole('button', { name: 'Edit' }));
+    await user.click(screen.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(mockUpdateRule).toHaveBeenCalledWith(1, expect.objectContaining({ match_value: ' ERROR ' })));
   });
 
   it('creates a rule through the editor modal', async () => {
@@ -726,6 +741,63 @@ describe('AlertsPage', () => {
     await user.selectOptions(screen.getByLabelText('Environment', { selector: '#rule-env' }), '5');
     expect(screen.getByRole('option', { name: 'Result logs' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Errors reported' })).toBeInTheDocument();
+  });
+
+  it('offers the drift source only when baselines are enabled', async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+    expect(screen.queryByRole('option', { name: 'Baseline drift' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: true, log_sinks: true, alerts: true, accelerated: false, file_explorer: false, baselines: true });
+    cleanup();
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+    expect(await screen.findByRole('option', { name: 'Baseline drift' })).toBeInTheDocument();
+  });
+
+  it('creates a drift rule with a baseline name', async () => {
+    const user = userEvent.setup();
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: true, log_sinks: true, alerts: true, accelerated: false, file_explorer: false, baselines: true });
+    mockCreateRule.mockResolvedValue(makeRule());
+    renderPage();
+    await user.click(await screen.findByRole('button', { name: 'New rule' }));
+    await user.type(screen.getByLabelText('Name'), 'gpu-drift');
+    await user.selectOptions(screen.getByLabelText('Source'), 'baseline_drift');
+    await user.type(screen.getByLabelText('Baseline name'), 'gpu-drivers');
+    await user.click(screen.getByRole('button', { name: 'Create rule' }));
+    await waitFor(() =>
+      expect(mockCreateRule).toHaveBeenCalledWith(
+        expect.objectContaining({ source: 'baseline_drift', match_value: 'gpu-drivers', match_type: 'substring', match_field: '' }),
+      ),
+    );
+  });
+
+  it('treats drift rules as log content', async () => {
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: true, log_sinks: true, alerts: true, accelerated: false, file_explorer: false, baselines: true });
+    mockGetMe.mockResolvedValue(makeMe({ alert_admin: true, permissions: fullTier }));
+    mockListEnvs.mockResolvedValue([
+      { id: 5, name: 'prod', uuid: 'p', environment_id: 5 },
+      { id: 6, name: 'dev', uuid: 'd', environment_id: 6 },
+    ]);
+    mockListRules.mockResolvedValue([
+      makeRule({ id: 1, name: 'dev-drift', source: 'baseline_drift', match_field: '', match_value: '', environment_id: 6, channel_ids: [1] }),
+      makeRule({ id: 2, name: 'inactive', source: 'node_inactive', environment_id: 6, channel_ids: [2] }),
+    ]);
+    mockListChannels.mockResolvedValue([
+      makeChannel({ id: 1, name: 'drift-channel' }),
+      makeChannel({ id: 2, name: 'plain-channel' }),
+    ]);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText('dev-drift');
+    expect(screen.getByText('Every baseline')).toBeInTheDocument();
+    // Only the inactive rule is editable: dev-drift needs full tier in dev.
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
+    await user.click(screen.getByRole('tab', { name: 'Channels' }));
+    await screen.findByText('plain-channel');
+    expect(screen.getAllByRole('button', { name: 'Edit' })).toHaveLength(1);
   });
 
   it('limits rule and channel row actions to what the server allows an alert admin', async () => {

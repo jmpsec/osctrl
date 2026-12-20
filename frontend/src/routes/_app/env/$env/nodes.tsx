@@ -14,6 +14,8 @@ export const nodesSearchSchema = z.object({
   page_size: z.number().int().positive().optional(),
   // Platform-bucket filter for the QuickFilters chip row. Empty means "all".
   platform: z.enum(['linux', 'darwin', 'windows', 'other']).optional(),
+  // Only nodes drifted from a baseline (needs features.baselines).
+  drifted: z.boolean().optional(),
 });
 
 export const envNodesRoute = createRoute({

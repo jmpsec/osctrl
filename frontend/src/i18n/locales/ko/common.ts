@@ -214,6 +214,7 @@ export const ko: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: '이탈',
     nodeActivity24h: '노드 활동 · 최근 24시간',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const ko: Messages = {
       node_inactive: '노드 비활성',
       node_recovered: '노드 복구',
       vuln_finding: '새 취약점 발견',
+      baseline_drift: '기준선 이탈',
       santa_event: 'Santa 이벤트',
       santa_file_access: 'Santa 파일 접근',
     },
@@ -676,6 +678,7 @@ export const ko: Messages = {
       node_inactive: '노드의 last_seen이 비활성 임계값을 넘을 때. 패턴이 필요 없습니다.',
       node_recovered: '비활성이던 노드가 다시 보일 때. 패턴이 필요 없습니다.',
       vuln_finding: '노드에 임계값 이상의 확인된 취약점이 생길 때. 발견 항목은 권고별로 묶입니다. 패턴이 필요 없습니다.',
+      baseline_drift: '노드가 선언된 기준선과 더 이상 일치하지 않습니다.',
       santa_event: 'Santa가 업로드한 실행 이벤트. cert_* 필드는 리프 인증서를 나타냅니다.',
       santa_file_access: 'MDM으로 배포한 파일 접근 규칙 위반(Santa가 업로드). target은 접근한 경로이고 process_* 필드는 접근한 프로세스를 나타냅니다.',
     },
@@ -1255,6 +1258,7 @@ export const ko: Messages = {
   },
   nav: {
     vulnerabilities: '취약점',
+    baselines: '기준선',
     santa: 'Santa',
     workspace: '워크스페이스',
     organization: '조직',

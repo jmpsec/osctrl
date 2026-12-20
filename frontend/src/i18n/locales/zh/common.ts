@@ -214,6 +214,7 @@ export const zh: Messages = {
     linux: 'Linux',
     macos: 'macOS',
     windows: 'Windows',
+    drifted: '已漂移',
     nodeActivity24h: '节点活动 · 最近 24 小时',
   },
   nodeDetail: {
@@ -666,6 +667,7 @@ export const zh: Messages = {
       node_inactive: '节点不活跃',
       node_recovered: '节点恢复',
       vuln_finding: '新的漏洞发现',
+      baseline_drift: '基线漂移',
       santa_event: 'Santa 事件',
       santa_file_access: 'Santa 文件访问',
     },
@@ -676,6 +678,7 @@ export const zh: Messages = {
       node_inactive: '节点的 last_seen 超过不活跃阈值。无需匹配模式。',
       node_recovered: '之前不活跃的节点再次出现。无需匹配模式。',
       vuln_finding: '节点出现达到或高于阈值的已确认漏洞。发现按安全公告分组。无需匹配模式。',
+      baseline_drift: '节点不再符合已声明的基线。',
       santa_event: 'Santa 上传的执行事件。cert_* 字段描述叶证书。',
       santa_file_access: '通过 MDM 部署的文件访问规则的违规记录，由 Santa 上传。target 是被访问的路径；process_* 字段描述访问它的进程。',
     },
@@ -1255,6 +1258,7 @@ export const zh: Messages = {
   },
   nav: {
     vulnerabilities: '漏洞',
+    baselines: '基线',
     santa: 'Santa',
     workspace: '工作区',
     organization: '组织',
