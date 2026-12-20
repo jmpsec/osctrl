@@ -8,6 +8,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/authproviders"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/changes"
 	"github.com/jmpsec/osctrl/pkg/config"
@@ -106,6 +107,9 @@ func register(cfg *config.ServiceParameters) {
 	}
 	if allFeatures || cfg.Service.VulnEnabled {
 		addRaw(2500, "vulns", "vulns-v1", vulns.Migrate)
+	}
+	if allFeatures || cfg.Service.BaselineEnabled {
+		addRaw(2780, "baselines", "baselines-v1", baselines.Migrate)
 	}
 	if allFeatures || cfg.Service.SantaEnabled {
 		addRaw(2600, "santa", "santa-v1", santa.Migrate)

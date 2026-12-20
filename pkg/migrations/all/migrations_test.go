@@ -11,6 +11,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/alerts"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/authproviders"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/changes"
 	"github.com/jmpsec/osctrl/pkg/console"
@@ -107,6 +108,7 @@ func TestAllMigrationsCreateExpectedTables(t *testing.T) {
 		"vulns":           tablesFrom(t, "vulns", vulns.Migrate),
 		"santa":           tablesFrom(t, "santa", santa.Migrate),
 		"health":          tablesFrom(t, "health", health.Migrate),
+		"baselines":       tablesFrom(t, "baselines", baselines.Migrate),
 	} {
 		for table := range set {
 			expected[table] = struct{}{}

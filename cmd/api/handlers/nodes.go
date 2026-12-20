@@ -654,6 +654,7 @@ func (h *HandlersApi) inactiveHours(envID uint) int64 {
 // @Param platform query string false "Platform filter"
 // @Param sort query string false "Sort field"
 // @Param order query string false "Sort order"
+// @Param drifted query bool false "Only nodes drifted from a baseline (true); requires --baseline-enabled"
 // @Success 200 {object} types.NodesPagedResponse
 // @Failure 400 {object} types.ApiErrorResponse "Bad request"
 // @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
@@ -743,8 +744,38 @@ func (h *HandlersApi) NodesPagedHandler(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// drifted=true narrows to nodes drifted from a baseline. Drift details
+	// are node data, so the caller also needs a data tier, and the list is
+	// limited to their data scope as well as their list scope.
+	filter := scope.Apply
+	if q.Has("drifted") {
+		if h.Baselines == nil {
+			apiErrorResponse(w, "baselines are not enabled", http.StatusBadRequest, nil)
+			return
+		}
+		if q.Get("drifted") != "true" {
+			apiErrorResponse(w, "invalid drifted (true)", http.StatusBadRequest, nil)
+			return
+		}
+		data, err := h.dataScope(r.Context(), ctx[ctxUser], env.UUID)
+		if err != nil {
+			apiErrorResponse(w, "error getting access", http.StatusInternalServerError, err)
+			return
+		}
+		if data.Tier == users.TierNone {
+			apiErrorResponse(w, "no access", http.StatusForbidden, fmt.Errorf("attempt to use API by user %s", ctx[ctxUser]))
+			return
+		}
+		drifted, err := h.Baselines.DriftedFilter(env.ID)
+		if err != nil {
+			apiErrorResponse(w, "failed to query nodes", http.StatusInternalServerError, err)
+			return
+		}
+		filter = func(db *gorm.DB) *gorm.DB { return drifted(data.Apply(scope.Apply(db))) }
+	}
+
 	hours := h.Settings.InactiveHours(env.ID)
-	pageData, err := h.Nodes.Replica().GetByEnvPaged(env.Name, status, hours, search, page, pageSize, sortCol, desc, platformBucket, scope.Apply)
+	pageData, err := h.Nodes.Replica().GetByEnvPaged(env.Name, status, hours, search, page, pageSize, sortCol, desc, platformBucket, filter)
 	if err != nil {
 		apiErrorResponse(w, "failed to query nodes", http.StatusInternalServerError, err)
 		return

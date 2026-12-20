@@ -21,6 +21,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/authproviders"
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/changes"
@@ -660,6 +661,13 @@ func osctrlAPIService() {
 	// log.Fatal in between anyway.
 	auditRetentionCtx, stopAuditRetention := context.WithCancel(context.Background())
 	go auditLog.RunRetention(auditRetentionCtx, settingsmgr.AuditLogRetentionDays)
+	// Baseline drift detection (disabled by default). When off no tables
+	// exist and its routes are not registered.
+	var baselinesMgr *baselines.Manager
+	if flagParams.Service.BaselineEnabled {
+		baselinesMgr = baselines.NewManager(db.Conn)
+		log.Info().Msg("Baseline drift detection enabled")
+	}
 	// Vulnerability monitoring (disabled by default). When off no worker
 	// runs, nothing is downloaded and no tables are created.
 	var vulnReader *vulns.Reader
@@ -835,6 +843,7 @@ func osctrlAPIService() {
 		handlers.WithPosture(posturemgr),
 		handlers.WithPostureEnabled(flagParams.Service.PostureEnabled),
 		handlers.WithVulns(vulnReader),
+		handlers.WithBaselines(baselinesMgr),
 		handlers.WithSanta(santaMgr),
 		handlers.WithChanges(changesMgr),
 		handlers.WithSCIM(scimMgr),
@@ -1234,6 +1243,33 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 		muxAPI.Handle(
 			"GET "+_apiPath(apiNodesPath)+"/{env}/node/{uuid}/vulnerabilities",
 			handlerAuthCheck(http.HandlerFunc(handlersApi.VulnNodeHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	}
+	if flagParams.Service.BaselineEnabled {
+		// API: baseline drift detection
+		muxAPI.Handle(
+			"GET "+_apiPath("/baselines")+"/{env}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselinesListHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"POST "+_apiPath("/baselines")+"/{env}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselinesCreateHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath("/baselines")+"/{env}/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselineGetHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"PATCH "+_apiPath("/baselines")+"/{env}/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselineUpdateHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"DELETE "+_apiPath("/baselines")+"/{env}/{id}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselineDeleteHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath("/baselines")+"/{env}/{id}/nodes",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.BaselineNodesHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath(apiNodesPath)+"/{env}/node/{uuid}/drift",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.NodeDriftHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+		muxAPI.Handle(
+			"GET "+_apiPath(apiNodesPath)+"/{env}/node/{uuid}/baseline-evidence/{category}",
+			handlerAuthCheck(http.HandlerFunc(handlersApi.NodeBaselineEvidenceHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	}
 	if flagParams.Service.SantaEnabled {
 		// API: Santa management

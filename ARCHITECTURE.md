@@ -79,6 +79,7 @@ Main runtime components:
 - `pkg/posture`: optional posture ingestion, checks, and scoring.
 - `pkg/santa`: optional Santa sync server — per-environment token and config, tag/node/environment-scoped rules with a digest-based clean-sync rule, machines and execution events. See `pkg/santa/README.md`.
 - `pkg/vulns`: optional vulnerability monitoring — inventory ingestion (TLS), OSV/CISA KEV (and optional NVD) feed sync, matching and findings (API worker), read model. It also supplies posture score evidence and the advisory-feeds health component.
+- `pkg/baselines`: optional baseline drift detection (`--baseline-enabled`, both services) — declared expected values per environment or tag, evidence from `osctrl:baseline:<category>` snapshot results (TLS ingest), a one-minute sweep in `osctrl-tls` (single-active through a Redis lock) and the API read model. See `pkg/baselines/README.md`.
 - `pkg/serviceconfig`, `pkg/servicecommands`: persisted service sections and DB-mediated control requests between API and TLS processes.
 - `deploy`: Docker, nginx, systemd, osquery assets, sample YAML configs.
 - `tools`: helper scripts, Bruno collections, release tooling.
@@ -135,7 +136,7 @@ Both long-lived backend services follow the same pattern in their `main.go`:
 Service-specific additions:
 
 - `osctrl-tls` wires Redis-backed environment/settings/query-dispatch caches, node activity batching, node metadata batching, persisted log sinks, service-command polling, and optional DB-health, posture, vulnerability-inventory, alerting (including the vulnerability-finding watcher), and Prometheus components. When `--health-enabled` is set, it also writes a `service_status` heartbeat (version, uptime, goroutines, worker counters) every 60s by riding the existing 5s service-command poll loop rather than starting a new ticker.
-- `osctrl-api` wires the shared environment/query caches and activity reader; initializes audit, MFA, console, file-explorer, service-config, log-sink, and auth-provider managers; runs a daily retention worker for completed carves, Santa events, completed query metadata, and inactive console/file-explorer sessions; and conditionally registers posture, vulnerability (plus its feed-sync worker, single-active across replicas through a SQL lease), alerting, service-management, federated-auth, and hosted-MCP routes.
+- `osctrl-api` wires the shared environment/query caches and activity reader; initializes audit, MFA, console, file-explorer, service-config, log-sink, and auth-provider managers; runs a daily retention worker for completed carves, Santa events, completed query metadata, and inactive console/file-explorer sessions; and conditionally registers posture, vulnerability (plus its feed-sync worker, single-active across replicas through a SQL lease), baseline drift (`/api/v1/baselines/...`, node `drift` and `baseline-evidence` routes, and the paged node list's `drifted=true` filter, which answers 400 when the feature is off), alerting, service-management, federated-auth, and hosted-MCP routes.
 
 The standalone `osctrl-mcp` process has a smaller startup flow:
 
@@ -501,7 +502,7 @@ Persistence is direct GORM CRUD plus versioned schema migrations. `pkg/migration
 
 Primary database models/tables:
 
-Feature-owned tables are migrated only when their manager is initialized. In particular, posture, alert, vulnerability and Santa tables require those features to be enabled; osquery log tables require a DB logger.
+Feature-owned tables are migrated only when their manager is initialized. In particular, posture, alert, vulnerability, baseline and Santa tables require those features to be enabled; osquery log tables require a DB logger.
 
 - Environments:
   - `pkg/environments.TLSEnvironment` -> `tls_environments`
@@ -553,6 +554,10 @@ Feature-owned tables are migrated only when their manager is initialized. In par
   - `pkg/santa.RequestLink` -> `santa_request_links`
   - `pkg/santa.Vote` -> `santa_votes`
   - `pkg/santa.Verdict` -> `santa_verdicts` (risk check cache)
+- Baselines (only with `--baseline-enabled`):
+  - `pkg/baselines.Baseline` -> `baselines`
+  - `pkg/baselines.Evidence` -> `baseline_evidence`
+  - `pkg/baselines.Status` -> `baseline_status`
 - Vulnerabilities (only with `--vuln-enabled`):
   - `pkg/vulns.NodeSoftware` -> `node_software`
   - `pkg/vulns.NodeState` -> `vuln_node_state`

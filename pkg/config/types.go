@@ -149,6 +149,11 @@ type YAMLConfigurationService struct {
 	// registers no /api/v1/vulnerabilities routes and starts no feed sync, and
 	// none of the vulnerability tables are created. Requires a restart.
 	VulnEnabled bool `yaml:"vulnEnabled"`
+	// BaselineEnabled controls baseline drift detection. When false (default)
+	// osctrl-tls stores no osctrl:baseline:* results and runs no sweep,
+	// osctrl-api registers no baseline routes, and none of the baseline tables
+	// are created. Requires a restart.
+	BaselineEnabled bool `yaml:"baselineEnabled"`
 	// SantaEnabled controls the Santa sync server. When false (default) no
 	// Santa routes are registered and no Santa tables are created. Requires a restart.
 	SantaEnabled bool `yaml:"santaEnabled"`

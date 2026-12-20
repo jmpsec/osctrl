@@ -100,6 +100,9 @@ service:
   # vulnerability matching by osctrl-api. When false (default) those results
   # are discarded and no tables are created. Requires a restart.
   vulnEnabled: false
+  # Baseline drift detection. When true, osctrl-tls stores osctrl:baseline: snapshot results and runs the drift sweep for osctrl-api.
+  # When false (default) nothing is stored and no tables are created. Requires a restart.
+  baselineEnabled: false
   # Santa sync server. When false (default) no Santa routes are registered and
   # no tables are created. Must match on osctrl-tls and osctrl-api. Requires a restart.
   santaEnabled: false

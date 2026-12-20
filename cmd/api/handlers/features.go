@@ -34,6 +34,10 @@ type FeaturesResponse struct {
 	// --vuln-enabled — when false the /api/v1/vulnerabilities routes are
 	// not registered and the vulnerability tables are not created.
 	Vulnerabilities bool `json:"vulnerabilities"`
+	// Baselines gates the baseline drift pages in the SPA. Tied to
+	// --baseline-enabled — when false the /api/v1/baselines routes are not
+	// registered and the baseline tables are not created.
+	Baselines bool `json:"baselines"`
 	// Santa gates the Santa pages in the SPA. Tied to --santa-enabled.
 	Santa bool `json:"santa"`
 	// Osctrld is true when osctrl-tls runs with --enable-osctrld. Read from
@@ -67,6 +71,7 @@ func (h *HandlersApi) FeaturesHandler(w http.ResponseWriter, r *http.Request) {
 		Health:          h.Health != nil,
 		Vulnerabilities: h.Vulns != nil,
 		Santa:           h.Santa != nil,
+		Baselines:       h.Baselines != nil,
 		Osctrld:         h.ServiceConfig.OsctrldEnabled(),
 	})
 }

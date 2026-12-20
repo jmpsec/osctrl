@@ -358,6 +358,13 @@ func initServiceFlags(params *ServiceParameters) []cli.Flag {
 			Destination: &params.Service.VulnEnabled,
 		},
 		&cli.BoolFlag{
+			Name:        "baseline-enabled",
+			Value:       false,
+			Usage:       "Enable baseline drift detection: osctrl-tls stores osctrl:baseline: snapshot results and compares nodes against declared baselines, and osctrl-api serves the baseline routes. Disabled by default; when off no tables are created, nothing is stored and no routes are registered. Requires a service restart to change.",
+			Sources:     cli.EnvVars("SERVICE_BASELINE_ENABLED"),
+			Destination: &params.Service.BaselineEnabled,
+		},
+		&cli.BoolFlag{
 			Name:        "santa-enabled",
 			Value:       false,
 			Usage:       "Enable the Santa sync server: osctrl-tls serves the Santa sync protocol and osctrl-api manages Santa rules and events. Disabled by default; when off no tables are created and no routes are registered. Requires a service restart to change.",

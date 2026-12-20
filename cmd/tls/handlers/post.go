@@ -465,6 +465,11 @@ func (h *HandlersTLS) LogHandler(w http.ResponseWriter, r *http.Request) {
 		if h.Vulns != nil && t.LogType == "result" {
 			h.Vulns.Ingest(node.UUID, env.ID, results)
 		}
+		// Store baseline evidence (if enabled). Keyed by the node row, so a
+		// UUID enrolled in two environments keeps separate evidence.
+		if h.Baselines != nil && t.LogType == "result" {
+			h.Baselines.Ingest(node.ID, env.ID, results)
+		}
 	} else {
 		nodeInvalid = true
 	}

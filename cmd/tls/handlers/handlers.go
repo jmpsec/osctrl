@@ -9,6 +9,7 @@ import (
 
 	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/config"
@@ -78,6 +79,7 @@ type HandlersTLS struct {
 	ActivityWriter  *activityWriter
 	Posture         *posture.PostureManager
 	Vulns           *vulns.Inventory // nil when --vuln-enabled is off: osctrl:vuln: results are discarded
+	Baselines       *baselines.Store // nil when --baseline-enabled is off: osctrl:baseline: results are not stored
 	Santa           *santa.Manager   // nil when --santa-enabled is off: no Santa route is registered
 	santaAuditCap   *ratelimit.Limiter
 	OsqueryValues   *config.YAMLConfigurationOsquery
@@ -237,6 +239,13 @@ func WithPosture(pm *posture.PostureManager) Option {
 func WithVulns(inv *vulns.Inventory) Option {
 	return func(h *HandlersTLS) {
 		h.Vulns = inv
+	}
+}
+
+// WithBaselines wires the baseline evidence store (nil when disabled).
+func WithBaselines(s *baselines.Store) Option {
+	return func(h *HandlersTLS) {
+		h.Baselines = s
 	}
 }
 

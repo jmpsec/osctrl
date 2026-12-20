@@ -337,3 +337,25 @@ func TestTLSRateLimitFlagsIncludeOsctrld(t *testing.T) {
 		t.Errorf("missing flag %s", name)
 	}
 }
+
+func TestServiceBaselineEnabledFlagDefaultsOff(t *testing.T) {
+	params := &ServiceParameters{Service: &YAMLConfigurationService{}}
+	flags := initServiceFlags(params)
+
+	var baselineFlag *cli.BoolFlag
+	for _, flag := range flags {
+		if f, ok := flag.(*cli.BoolFlag); ok && f.Name == "baseline-enabled" {
+			baselineFlag = f
+			break
+		}
+	}
+	if baselineFlag == nil {
+		t.Fatal("missing baseline-enabled service flag")
+	}
+	if baselineFlag.Value {
+		t.Fatal("baseline-enabled flag default: got true want false")
+	}
+	if baselineFlag.Destination != &params.Service.BaselineEnabled {
+		t.Fatal("baseline-enabled flag destination does not wire Service.BaselineEnabled")
+	}
+}

@@ -33,6 +33,7 @@ func routeTestParams(mcp *config.YAMLConfigurationMCP) *config.ServiceParameters
 			PostureEnabled:       true,
 			ServiceConfigEnabled: true,
 			VulnEnabled:          true,
+			BaselineEnabled:      true,
 		},
 		JWT:        &config.YAMLConfigurationJWT{JWTSecret: routeTestSecret},
 		Osquery:    &config.YAMLConfigurationOsquery{Query: true, Carve: true, Console: true, FileExplorer: true},
@@ -196,4 +197,39 @@ func TestRegisterRoutesOsqueryRollout(t *testing.T) {
 		require.Equal(t, "POST "+_apiPath(apiEnvironmentsPath)+"/osquery/{env}/rollout/"+action, pattern)
 		require.Equal(t, http.StatusUnauthorized, serveRoute(mux, http.MethodPost, path).Code, action)
 	}
+}
+
+// Baseline routes exist only with --baseline-enabled; off, they fall through
+// to the root handler and answer 404.
+func TestBaselineRoutesAbsentWhenDisabled(t *testing.T) {
+	paths := []struct{ method, path, pattern string }{
+		{http.MethodGet, _apiPath("/baselines") + "/env", "GET " + _apiPath("/baselines") + "/{env}"},
+		{http.MethodPost, _apiPath("/baselines") + "/env", "POST " + _apiPath("/baselines") + "/{env}"},
+		{http.MethodGet, _apiPath("/baselines") + "/env/1", "GET " + _apiPath("/baselines") + "/{env}/{id}"},
+		{http.MethodPatch, _apiPath("/baselines") + "/env/1", "PATCH " + _apiPath("/baselines") + "/{env}/{id}"},
+		{http.MethodDelete, _apiPath("/baselines") + "/env/1", "DELETE " + _apiPath("/baselines") + "/{env}/{id}"},
+		{http.MethodGet, _apiPath("/baselines") + "/env/1/nodes", "GET " + _apiPath("/baselines") + "/{env}/{id}/nodes"},
+		{http.MethodGet, _apiPath(apiNodesPath) + "/env/node/N/drift", "GET " + _apiPath(apiNodesPath) + "/{env}/node/{uuid}/drift"},
+		{http.MethodGet, _apiPath(apiNodesPath) + "/env/node/N/baseline-evidence/gpu", "GET " + _apiPath(apiNodesPath) + "/{env}/node/{uuid}/baseline-evidence/{category}"},
+	}
+	h := &handlers.HandlersApi{DebugHTTPConfig: &config.YAMLConfigurationDebug{}}
+	on := newRouteTestMux(t, h, nil)
+	for _, p := range paths {
+		_, pattern := on.Handler(httptest.NewRequest(p.method, p.path, nil))
+		require.Equal(t, p.pattern, pattern)
+		require.Equal(t, http.StatusUnauthorized, serveRoute(on, p.method, p.path).Code, p.path)
+	}
+
+	params := routeTestParams(nil)
+	params.Service.BaselineEnabled = false
+	off := http.NewServeMux()
+	registerRoutes(off, h, params, &events.Bus{}, &alerts.Manager{}, true, true, &fakeAuditLog{})
+	for _, p := range paths {
+		_, pattern := off.Handler(httptest.NewRequest(http.MethodGet, p.path, nil))
+		require.NotContains(t, pattern, "baseline", p.path)
+		require.NotContains(t, pattern, "drift", p.path)
+		code := serveRoute(off, http.MethodGet, p.path).Code
+		require.Contains(t, []int{http.StatusNotFound, http.StatusUnauthorized}, code, p.path)
+	}
+	require.Equal(t, http.StatusNotFound, serveRoute(off, http.MethodGet, _apiPath("/baselines")+"/env").Code)
 }
