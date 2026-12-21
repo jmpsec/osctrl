@@ -359,3 +359,24 @@ func TestServiceBaselineEnabledFlagDefaultsOff(t *testing.T) {
 		t.Fatal("baseline-enabled flag destination does not wire Service.BaselineEnabled")
 	}
 }
+
+func TestServiceVersionCheckFlagDefaultsOn(t *testing.T) {
+	params := &ServiceParameters{Service: &YAMLConfigurationService{}}
+	for _, flag := range initServiceFlags(params) {
+		f, ok := flag.(*cli.BoolFlag)
+		if !ok || f.Name != "version-check" {
+			continue
+		}
+		if !f.Value {
+			t.Fatal("version-check flag default: got false want true")
+		}
+		if f.Destination != &params.Service.VersionCheck {
+			t.Fatal("version-check flag does not wire Service.VersionCheck")
+		}
+		if got := f.Sources.EnvKeys(); len(got) != 1 || got[0] != "SERVICE_VERSION_CHECK" {
+			t.Fatalf("version-check env vars = %v, want [SERVICE_VERSION_CHECK]", got)
+		}
+		return
+	}
+	t.Fatal("missing version-check service flag")
+}

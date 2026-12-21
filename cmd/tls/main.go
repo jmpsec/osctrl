@@ -116,6 +116,9 @@ func loadYAMLConfiguration(file string) (config.TLSConfiguration, error) {
 	// Keep the tracing sample ratio useful when the section is enabled but the
 	// optional ratio key is omitted. An explicit 0 still disables sampling.
 	v.SetDefault("service.tracingSampleRatio", 0.1)
+	// versionCheck defaults to true like --version-check; an omitted key must
+	// not read as an explicit false.
+	v.SetDefault("service.versionCheck", true)
 	// Load file and read config
 	v.SetConfigFile(file)
 	v.SetConfigType(config.YAMLConfigType)
@@ -174,8 +177,12 @@ func init() {
 	flags = config.InitTLSFlags(flagParams)
 }
 
-// Retrieve latest release information and compare
-func checkLatestRelease() {
+// Retrieve latest release information and compare, unless --version-check is off
+func checkLatestRelease(enabled bool) {
+	if !enabled {
+		log.Info().Msg("Version check disabled (--version-check=false)")
+		return
+	}
 	log.Info().Msg("Checking for the latest release...")
 	latest, err := version.RetrieveVersionData(version.VersionDataURL)
 	if err != nil {
@@ -1103,7 +1110,7 @@ func main() {
 			// Initialize service logger
 			initializeLoggers(*flagParams.Service)
 			// Analyze version and compare with the latest release, runs in a separate goroutine to not delay the service startup
-			go checkLatestRelease()
+			go checkLatestRelease(flagParams.Service.VersionCheck)
 			// Service starts!
 			osctrlService()
 			return nil

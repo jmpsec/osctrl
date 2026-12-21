@@ -144,6 +144,11 @@ type YAMLConfigurationService struct {
 	// service_status table is never created, osctrl-tls writes no
 	// heartbeat, and the /api/v1/health routes are not registered.
 	HealthEnabled bool `yaml:"healthEnabled"`
+	// VersionCheck controls the outbound request to version.VersionDataURL
+	// that compares this build with the suggested release, at startup and,
+	// in osctrl-api with HealthEnabled, for the health page. Defaults to
+	// true; set false on hosts without outbound internet access.
+	VersionCheck bool `yaml:"versionCheck"`
 	// VulnEnabled controls the vulnerability monitoring subsystem. When false
 	// (default) osctrl-tls discards osctrl:vuln:* query results, osctrl-api
 	// registers no /api/v1/vulnerabilities routes and starts no feed sync, and
