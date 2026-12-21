@@ -216,6 +216,9 @@ func loadYAMLConfiguration(file string) (config.APIConfiguration, error) {
 	// Keep the tracing sample ratio useful when the section is enabled but the
 	// optional ratio key is omitted. An explicit 0 still disables sampling.
 	v.SetDefault("service.tracingSampleRatio", 0.1)
+	// versionCheck defaults to true like --version-check; an omitted key must
+	// not read as an explicit false.
+	v.SetDefault("service.versionCheck", true)
 	// Load file and read config
 	v.SetConfigFile(file)
 	v.SetConfigType(config.YAMLConfigType)
@@ -281,8 +284,12 @@ func init() {
 	flags = config.InitAPIFlags(flagParams)
 }
 
-// Retrieve latest release information and compare
-func checkLatestRelease() {
+// Retrieve latest release information and compare, unless --version-check is off
+func checkLatestRelease(enabled bool) {
+	if !enabled {
+		log.Info().Msg("Version check disabled (--version-check=false)")
+		return
+	}
 	log.Info().Msg("Checking for the latest release...")
 	latest, err := version.RetrieveVersionData(version.VersionDataURL)
 	if err != nil {
@@ -469,19 +476,22 @@ func osctrlAPIService() {
 		healthMgr = health.NewManager(db.Conn)
 		healthVersions = health.NewVersionCache(buildVersion)
 		// Seed from the boot check, then refresh daily. This is an external
-		// HTTP call, so it must never happen on the request path.
-		go func() {
-			if err := healthVersions.Refresh(version.VersionDataURL); err != nil {
-				log.Err(err).Msg("error retrieving version data for health")
-			}
-			ticker := time.NewTicker(24 * time.Hour)
-			defer ticker.Stop()
-			for range ticker.C {
+		// HTTP call, so it must never happen on the request path. With
+		// --version-check=false the page reports the check as not run.
+		if flagParams.Service.VersionCheck {
+			go func() {
 				if err := healthVersions.Refresh(version.VersionDataURL); err != nil {
-					log.Err(err).Msg("error refreshing version data for health")
+					log.Err(err).Msg("error retrieving version data for health")
 				}
-			}
-		}()
+				ticker := time.NewTicker(24 * time.Hour)
+				defer ticker.Stop()
+				for range ticker.C {
+					if err := healthVersions.Refresh(version.VersionDataURL); err != nil {
+						log.Err(err).Msg("error refreshing version data for health")
+					}
+				}
+			}()
+		}
 		log.Info().Msg("Health system enabled")
 	} else {
 		log.Info().Msg("Health system disabled (enable with --health-enabled)")
@@ -2151,7 +2161,7 @@ func main() {
 			// Initialize service logger
 			initializeLoggers(*flagParams.Service)
 			// Analyze version and compare with the latest release, runs in a separate goroutine to not delay the service startup
-			go checkLatestRelease()
+			go checkLatestRelease(flagParams.Service.VersionCheck)
 			// Run the service
 			osctrlAPIService()
 			return nil

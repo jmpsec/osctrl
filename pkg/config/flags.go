@@ -351,6 +351,13 @@ func initServiceFlags(params *ServiceParameters) []cli.Flag {
 			Destination: &params.Service.HealthEnabled,
 		},
 		&cli.BoolFlag{
+			Name:        "version-check",
+			Value:       true,
+			Usage:       "Check stats.osctrl.net at startup (and for the health page) for the suggested osctrl release. Set to false on hosts without outbound internet access.",
+			Sources:     cli.EnvVars("SERVICE_VERSION_CHECK"),
+			Destination: &params.Service.VersionCheck,
+		},
+		&cli.BoolFlag{
 			Name:        "vuln-enabled",
 			Value:       false,
 			Usage:       "Enable vulnerability monitoring: osctrl-tls stores software inventory from osctrl:vuln: scheduled queries and osctrl-api matches it against OSV and CISA KEV data. Disabled by default; when off no tables are created and nothing is downloaded. Requires a service restart to change.",

@@ -62,7 +62,7 @@ Main runtime components:
 - `pkg/auth`, `pkg/authproviders`, `pkg/mfa`: OIDC/SAML providers, federated-login state, TOTP, WebAuthn, and recovery codes.
 - `pkg/console`, `pkg/fileexplorer`: interactive workflows implemented through distributed queries.
 - `pkg/environments`: environment model, enrollment/config path metadata, package/script metadata.
-- `pkg/health`: deployment health — the `service_status` heartbeat table, component status derivation (operational/degraded/down/stale/unknown), Go runtime snapshots, and a 24h-refreshed upgrade-version cache. Gated by `--health-enabled` (default off).
+- `pkg/health`: deployment health — the `service_status` heartbeat table, component status derivation (operational/degraded/down/stale/unknown), Go runtime snapshots, and a 24h-refreshed upgrade-version cache. Gated by `--health-enabled` (default off); the upgrade-version fetch also needs `--version-check` (default on), which gates the startup release check of `osctrl-tls` and `osctrl-api` too.
 - `pkg/nodes`: node registry, lookup, archive, metadata updates.
 - `pkg/nodeconfig`: per-node osquery configuration and flags overrides (validation, merge rules, Redis-backed caches) and the osctrld status record.
 - `pkg/extensions`: osquery extension library (files up to 64 MB stored in the database as 1 MiB chunks shared by SHA-256), environment and host assignments, per-node status, and the serve-time enforcement of who may receive what.
