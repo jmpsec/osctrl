@@ -17,7 +17,7 @@ new_dir=$1
 old_dir=${2:-}
 export DEBIAN_FRONTEND=noninteractive
 # Keep edited config on upgrade, as an admin answering dpkg's prompt would.
-# Snapshot builds (0.7.1~SNAPSHOT-...) sort before their release.
+# Snapshot builds (0.7.2~SNAPSHOT-...) sort before their release.
 apt_install=(apt-get install -y -q -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold --allow-downgrades)
 if command -v pacman >/dev/null; then
     pm=pacman
