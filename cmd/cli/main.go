@@ -117,7 +117,7 @@ func init() {
 			Name:        "db",
 			Aliases:     []string{"d"},
 			Value:       false,
-			Usage:       "Connect to local osctrl DB using YAML config file (required by db-only commands: settings add, settings delete). DB-mode environment edits do not invalidate the shared Redis environment cache: osctrl-api/osctrl-tls may serve the old environment for up to 5 minutes",
+			Usage:       "Connect to local osctrl DB using YAML config file (required by db-only commands: settings add, settings delete). DB-mode environment edits do not invalidate the shared Redis environment cache: osctrl-api/osctrl-tls may serve the old environment for up to 5 minutes. Query and carve runs clear the osctrl-tls query dispatch cache only when the --db-file has a redis section; otherwise nodes may get them up to 2 minutes late",
 			Sources:     cli.EnvVars("DB_CONFIG"),
 			Destination: &dbFlag,
 		},
@@ -2542,6 +2542,7 @@ func cliWrapperMode(mode cliMode, action cli.ActionFunc) cli.ActionFunc {
 			// Initialize queries
 			log.Debug().Msg("Creating queries manager")
 			queriesmgr = queries.CreateQueries(db.Conn)
+			queriesmgr.Cache = queryDispatchCache(dbConfigFile)
 			// Initialize carves
 			log.Debug().Msg("Creating file carves manager")
 			filecarves = carves.CreateFileCarves(db.Conn, config.CarverDB, nil)
