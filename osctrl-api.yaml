@@ -5516,6 +5516,53 @@ paths:
       summary: Deployment health
       tags:
         - health
+  /api/v1/health/version-check:
+    post:
+      description: Fetches the upstream release information and returns the updated
+        upgrade status. A failed check keeps the previous result. Superuser
+        only, at most one check per minute.
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/health.UpgradeInfo"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Health reporting or version check disabled
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "429":
+          description: Checked less than a minute ago
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "502":
+          description: Upstream check failed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Check for new releases now
+      tags:
+        - health
   /api/v1/log-sinks:
     get:
       description: Returns log sink rows, optionally filtered by environment. Secrets
@@ -16369,8 +16416,8 @@ components:
             them
           type: boolean
         risk_checks:
-          description: '"" runs the service-wide risk checks, "none" none, "env" the
-            environment''s own. Changing any risk field requires superuser'
+          description: "\"\" runs the service-wide risk checks, \"none\" none, \"env\" the
+            environment's own. Changing any risk field requires superuser"
           type: string
         risk_clear_virustotal_key:
           description: Remove the stored VirusTotal key
@@ -17020,6 +17067,9 @@ components:
             API and TLS expose the per-service versions behind Skew so the page
             can name both sides of a mismatch.
           type: string
+        check_enabled:
+          description: CheckEnabled reports whether an on-demand check can be requested.
+          type: boolean
         checked:
           type: boolean
         checked_at:

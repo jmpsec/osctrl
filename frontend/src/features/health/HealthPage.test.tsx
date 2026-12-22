@@ -4,7 +4,7 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createMemoryHistory, createRouter, createRoute, createRootRoute, RouterProvider, Outlet } from "@tanstack/react-router";
 import { HealthPage } from "./HealthPage";
-import type { HealthStatus } from "$/api/health";
+import type { HealthStatus, UpgradeInfo } from "$/api/health";
 import { setLanguageEphemeral } from "$/i18n/i18n";
 import type { UserMeResponse } from "$/api/types";
 
@@ -21,9 +21,11 @@ function makeMe(overrides: Partial<UserMeResponse> = {}): UserMeResponse {
 }
 
 
+const mockRunCheck = vi.fn<() => Promise<UpgradeInfo>>();
 const mockGetHealth = vi.fn<() => Promise<HealthStatus>>();
 vi.mock("$/api/health", () => ({
   getHealthStatus: () => mockGetHealth(),
+  runVersionCheck: () => mockRunCheck(),
 }));
 
 function makeStatus(overrides: Partial<HealthStatus> = {}): HealthStatus {
@@ -226,5 +228,50 @@ describe("HealthPage", () => {
     renderPage();
     expect(await screen.findByText("You don't have access to this page.")).toBeInTheDocument();
     expect(mockGetHealth).not.toHaveBeenCalled();
+  });
+
+  describe("Check now", () => {
+    const upgrade: UpgradeInfo = {
+      current: "0.5.8", suggested: "0.5.8", latest: "0.6.2", up_to_date: true, checked: true, check_enabled: true, skew: false,
+    };
+    beforeEach(() => mockGetHealth.mockResolvedValue(makeStatus({ upgrade })));
+
+    it("is hidden from read-only admins and when the check is off", async () => {
+      mockGetMe.mockResolvedValue(makeMe({ read_only_admin: true }));
+      const { unmount } = renderPage();
+      expect(await screen.findByText("0.6.2")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+      unmount();
+
+      mockGetMe.mockResolvedValue(makeMe({ admin: true }));
+      mockGetHealth.mockResolvedValue(makeStatus({ upgrade: { ...upgrade, check_enabled: false } }));
+      renderPage();
+      expect(await screen.findByText("0.6.2")).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Check now" })).not.toBeInTheDocument();
+    });
+
+    it("is disabled while running, then shows the new result", async () => {
+      let finish!: (u: UpgradeInfo) => void;
+      mockRunCheck.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+      renderPage();
+      const button = await screen.findByRole("button", { name: "Check now" });
+      await userEvent.click(button);
+      expect(button).toBeDisabled();
+      expect(button.querySelector(".animate-spin")).not.toBeNull();
+      await act(async () => finish({ ...upgrade, latest: "0.7.0" }));
+      expect(await screen.findByText("0.7.0")).toBeInTheDocument();
+      expect(button).toBeEnabled();
+      expect(mockGetHealth).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows a dismissible error and keeps the previous result on failure", async () => {
+      mockRunCheck.mockRejectedValue(new Error("could not retrieve release information"));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "Check now" }));
+      expect(await screen.findByRole("alert")).toHaveTextContent("could not retrieve release information");
+      expect(screen.getByText("0.6.2")).toBeInTheDocument();
+      await userEvent.click(screen.getByRole("button", { name: "Dismiss" }));
+      expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    });
   });
 });

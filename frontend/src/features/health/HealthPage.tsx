@@ -1,11 +1,12 @@
 import { useState } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowUpCircle, ChevronDown, Cpu, HeartPulse, RefreshCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
-import { getHealthStatus, type HealthComponent, type HealthStatusValue } from '$/api/health';
+import { AuthError } from '$/api/client';
+import { getHealthStatus, runVersionCheck, type HealthComponent, type HealthStatus, type HealthStatusValue } from '$/api/health';
 import { useMe } from '$/lib/useMe';
-import { canSeePage } from '$/lib/access';
+import { canSeePage, isSuperuser } from '$/lib/access';
 import { usePageTitle } from '$/lib/usePageTitle';
 import { formatLocaleDateTime, formatLocaleNumber, useLocale } from '$/i18n/useLocale';
 import { StatusBadge } from '$/components/data/StatusBadge';
@@ -148,6 +149,49 @@ function RuntimeCard({ component }: { component: HealthComponent }) {
   );
 }
 
+function VersionCheckButton() {
+  const { t } = useTranslation();
+  const queryClient = useQueryClient();
+  const check = useMutation({
+    mutationFn: runVersionCheck,
+    onSuccess: async (upgrade) => {
+      // A status request already in flight would bring back the old result.
+      await queryClient.cancelQueries({ queryKey: ['health-status'] });
+      queryClient.setQueryData<HealthStatus>(['health-status'], (old) => old && { ...old, upgrade });
+    },
+  });
+  return (
+    <div className="flex justify-end px-5 pb-4">
+      <Button type="button" variant="ghost" size="sm" disabled={check.isPending} aria-busy={check.isPending} onClick={() => check.mutate()}>
+        <RefreshCw className={cn('h-3 w-3', check.isPending && 'animate-spin')} aria-hidden="true" />
+        {t('santa.risk.checkNow')}
+      </Button>
+      {check.error && !(check.error instanceof AuthError) && (
+        <div
+          role="alert"
+          className={cn(
+            'fixed bottom-6 left-1/2 -translate-x-1/2 z-50',
+            'flex items-center gap-3 px-4 py-2.5 rounded-xl',
+            'bg-[color:var(--bg-1)] border border-[color:var(--danger)]/40',
+            'shadow-[0_8px_32px_rgba(0,0,0,0.32)]',
+            'text-xs text-[color:var(--danger)]',
+          )}
+        >
+          <span>{check.error.message}</span>
+          <button
+            type="button"
+            onClick={() => check.reset()}
+            className="text-[color:var(--text-3)] hover:text-[color:var(--text-1)]"
+            aria-label={t('commonExt.dismiss')}
+          >
+            ×
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function HealthPage() {
   const { t } = useTranslation();
   usePageTitle(t('pageTitle.health'));
@@ -241,6 +285,7 @@ export function HealthPage() {
                     }
               }
             />
+            {upgrade.check_enabled && isSuperuser(me) && <VersionCheckButton />}
             {upgrade.skew && (
               <p className="border-t border-[color:var(--border)] bg-[color:var(--warning)]/5 px-5 py-3 text-xs leading-relaxed text-[color:var(--warning)]">
                 {t('health.versionMismatch', { api: upgrade.api_version, tls: upgrade.tls_version })}

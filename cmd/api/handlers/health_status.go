@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/config"
@@ -11,6 +12,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/health"
 	"github.com/jmpsec/osctrl/pkg/users"
 	"github.com/jmpsec/osctrl/pkg/utils"
+	"github.com/rs/zerolog/log"
 )
 
 // healthCheckTimeout bounds every DB/Redis check the health endpoint makes.
@@ -18,6 +20,10 @@ import (
 // or a blackholed connection must not hang the request forever — it must
 // render "down" within a fixed budget instead.
 const healthCheckTimeout = 3 * time.Second
+
+// versionCheckInterval is the minimum time between on-demand version checks.
+// It is longer than the fetch timeout, so two checks never overlap.
+const versionCheckInterval = time.Minute
 
 type eventStatsProvider interface {
 	Snapshot() events.Stats
@@ -84,12 +90,67 @@ func (h *HandlersApi) HealthStatusHandler(w http.ResponseWriter, r *http.Request
 	if h.HealthVersions != nil {
 		upgrade = h.HealthVersions.Info(row.Version)
 	}
+	upgrade.CheckEnabled = h.versionCheckURL != ""
 
 	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, healthStatusResponse{
 		GeneratedAt: now,
 		Components:  components,
 		Upgrade:     upgrade,
 	})
+}
+
+// HealthVersionCheckHandler — POST /api/v1/health/version-check
+//
+// @Summary Check for new releases now
+// @Description Fetches the upstream release information and returns the updated upgrade status. A failed check keeps the previous result. Superuser only, at most one check per minute.
+// @Tags health
+// @Produce json
+// @Success 200 {object} health.UpgradeInfo
+// @Failure 401 {object} types.ApiErrorResponse "Unauthorized"
+// @Failure 403 {object} types.ApiErrorResponse "Forbidden"
+// @Failure 404 {object} types.ApiErrorResponse "Health reporting or version check disabled"
+// @Failure 429 {object} types.ApiErrorResponse "Checked less than a minute ago"
+// @Failure 502 {object} types.ApiErrorResponse "Upstream check failed"
+// @Security ApiKeyAuth
+// @Router /api/v1/health/version-check [post]
+func (h *HandlersApi) HealthVersionCheckHandler(w http.ResponseWriter, r *http.Request) {
+	if h.DebugHTTPConfig != nil && h.DebugHTTPConfig.EnableHTTP {
+		utils.DebugHTTPDump(h.DebugHTTP, r, false)
+	}
+	user := r.Context().Value(ContextKey(contextAPI)).(ContextValue)[ctxUser]
+	if !h.Users.HasRoleContext(r.Context(), user, users.RoleSuperuser) {
+		apiErrorResponse(w, "no access", http.StatusForbidden, fmt.Errorf("attempt to run version check by user %s", user))
+		return
+	}
+	if h.Health == nil || h.HealthVersions == nil || h.versionCheckURL == "" {
+		apiErrorResponse(w, "version check not enabled", http.StatusNotFound, nil)
+		return
+	}
+	// One shared key: the limit protects the external host, not a client.
+	if !h.versionCheckLimiter.Allow("") {
+		w.Header().Set("Retry-After", strconv.Itoa(int(versionCheckInterval.Seconds())))
+		apiErrorResponse(w, "version check already ran in the last minute, try again later", http.StatusTooManyRequests, nil)
+		return
+	}
+	if err := h.HealthVersions.Refresh(h.versionCheckURL); err != nil {
+		log.Err(err).Msg("error running on-demand version check")
+		h.AuditLog.SettingsAction(user, "version check failed", utils.GetIP(r))
+		apiErrorResponse(w, "could not retrieve release information", http.StatusBadGateway, err)
+		return
+	}
+	h.AuditLog.SettingsAction(user, "version check", utils.GetIP(r))
+
+	// The TLS version only feeds the skew warning; without it the check
+	// result is still good.
+	dbCtx, cancel := context.WithTimeout(r.Context(), healthCheckTimeout)
+	defer cancel()
+	row, err := h.Health.GetContext(dbCtx, config.ServiceTLS)
+	if err != nil {
+		log.Debug().Err(err).Msg("no osctrl-tls status for version check")
+	}
+	upgrade := h.HealthVersions.Info(row.Version)
+	upgrade.CheckEnabled = true
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, upgrade)
 }
 
 // databaseComponent pings the database, on top of the existing background
