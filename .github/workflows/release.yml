@@ -196,9 +196,11 @@ jobs:
         run: |
           set -euo pipefail
           cd apt-repo
+          # Not just for commit: pull --rebase needs it if another job pushed first.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "osctrl ${GITHUB_REF_NAME}"
+          git commit -q -m "osctrl ${GITHUB_REF_NAME}"
           # The pacman and rpm jobs push to the same repository.
           git pull -q --rebase
           git push -q
@@ -288,9 +290,11 @@ jobs:
         run: |
           set -euo pipefail
           cd apt-repo
+          # Not just for commit: pull --rebase needs it if another job pushed first.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "osctrl ${GITHUB_REF_NAME} for Arch Linux"
+          git commit -q -m "osctrl ${GITHUB_REF_NAME} for Arch Linux"
           # The apt and rpm jobs push to the same repository.
           git pull -q --rebase
           git push -q
@@ -311,6 +315,8 @@ jobs:
           fingerprint=$(gpg --show-keys --with-colons apt-repo/web/arch/osctrl.asc | awk -F: '/^fpr/ {print $10; exit}')
           docker run --rm -e version="${GITHUB_REF_NAME#v}-1" -e fingerprint="${fingerprint}" archlinux:latest bash -euo pipefail -c '
             curl -fsSL -o /tmp/osctrl.asc https://packages.osctrl.net/arch/osctrl.asc
+            # The container image has no local signing key; installed systems do.
+            pacman-key --init >/dev/null
             pacman-key --add /tmp/osctrl.asc >/dev/null
             pacman-key --lsign-key "${fingerprint}" >/dev/null
             printf "[osctrl]\nSigLevel = Required\nServer = https://packages.osctrl.net/arch/\$arch\n" >> /etc/pacman.conf
@@ -362,9 +368,11 @@ jobs:
         run: |
           set -euo pipefail
           cd apt-repo
+          # Not just for commit: pull --rebase needs it if another job pushed first.
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
-          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "osctrl ${GITHUB_REF_NAME} for RPM"
+          git commit -q -m "osctrl ${GITHUB_REF_NAME} for RPM"
           # The apt and pacman jobs push to the same repository.
           git pull -q --rebase
           git push -q
