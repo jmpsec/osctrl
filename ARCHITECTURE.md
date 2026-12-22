@@ -590,6 +590,7 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
 ## Deployment Notes
 
 - Dev stack: [`docker-compose-dev.yml`](./docker-compose-dev.yml) runs nginx, the React frontend, `osctrl-tls`, `osctrl-api`, Postgres, Redis, CLI bootstrap, and sample osquery clients.
+- Packages stack: [`docker-compose-packages.yml`](./docker-compose-packages.yml) runs the same topology with osctrl installed from `packages.osctrl.net` on a chosen distribution (APT, dnf or pacman), plus the `osctrl` single-machine package under systemd. `make docker_packages_check` tests it end to end.
 - Production-oriented assets live under `deploy/`:
   - sample YAML configs in `deploy/config/*.yml`
   - systemd unit template in `deploy/config/systemd.service`

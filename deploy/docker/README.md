@@ -172,3 +172,37 @@ docker compose -p osctrl-staging-test --env-file .env.staging \
 ```
 
 Use that same project name when stopping it. Avoid `down -v` unless you intend to delete that project's staging database and cache. The existing `docker_dev_clean` target broadly matches osctrl images/volumes and must not be used while preserving staging data.
+
+## Packages (published Linux packages)
+
+The root `docker-compose-packages.yml` runs the development stack with every osctrl component installed from the signed repositories at `packages.osctrl.net`, using the commands the main README documents. Nothing is built from local source, so it tests what users install: the repository, its signatures and the packages. It shares the development stack's `.env`, certificate, nginx configs and bootstrap scripts, and can run alongside it.
+
+```bash
+cp .env.example .env      # if you do not have one
+make docker_dev_certs     # if you do not have a certificate
+make docker_packages      # Debian 12
+make docker_packages_check
+make docker_packages_down
+```
+
+`PACKAGES_IMAGE` selects the distribution, and with it the repository. Give it to `docker_packages`, and run `docker_packages_down` between distributions:
+
+| `PACKAGES_IMAGE` | Repository | `osctrl-single` |
+| --- | --- | --- |
+| `debian:12` (default), `debian:13`, `ubuntu:22.04`, `ubuntu:24.04` | APT | yes |
+| `almalinux:8`, `almalinux:9`, `fedora:latest` | dnf | no: there is no RPM `osctrl` package |
+| `archlinux:latest` (amd64 only, emulated elsewhere) | pacman | on amd64 hosts: systemd does not boot emulated |
+
+```bash
+make docker_packages PACKAGES_IMAGE=almalinux:9
+```
+
+| Surface | URL |
+| --- | --- |
+| Operator frontend and `/api/*` | `https://localhost:11444` (`PACKAGES_FRONTEND_PORT`) |
+| osquery TLS endpoint | `https://localhost:11443` (`PACKAGES_TLS_PORT`) |
+
+- `osctrl-tls`, `osctrl-api`, `osctrl-frontend`, `osctrl-cli` and `osquery-1` are the development stack's services, all from one image with all the packages. They are configured by environment variables, as in development; the packages' own configuration files and systemd units are used by `osctrl-single`.
+- `osctrl-single` is the `osctrl` package: a privileged container running systemd, with `osctrl.target` and its own PostgreSQL, Redis, nginx and osqueryd. Its ports are loopback only, inside the container.
+- `make docker_packages_check` checks that every package runs, then the UI, API login, osquery enrollment, an on-demand query, `osctrl-mcp` and `osctrl.target`.
+- `make docker_packages_build` always reinstalls, to pick up a new release. It fails with a 404 if the repository has not been published.

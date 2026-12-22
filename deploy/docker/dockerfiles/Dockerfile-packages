@@ -1,0 +1,26 @@
+# osctrl installed from packages.osctrl.net on the distribution in IMAGE, for
+# docker-compose-packages.yml. Nothing is built from this repository.
+ARG IMAGE=debian:12
+
+######################################### components #########################################
+# Every component package, plus osquery for the sample client.
+FROM ${IMAGE} AS components
+COPY deploy/docker/conf/packages/install.sh /usr/local/bin/install-packages
+RUN bash /usr/local/bin/install-packages osctrl-tls osctrl-api osctrl-cli osctrl-mcp osctrl-frontend osquery
+# Paths the dev stack's scripts and nginx config expect.
+RUN mkdir -p /usr/share/nginx /opt/osquery/bin /etc/osquery /var/osquery \
+    && ln -s /opt/osctrl/frontend /usr/share/nginx/osctrl-frontend \
+    && if [ ! -e /opt/osquery/bin/osqueryd ]; then ln -s /usr/bin/osqueryd /opt/osquery/bin/osqueryd; fi
+WORKDIR /opt/osctrl
+
+######################################### single #########################################
+# The osctrl package: one machine, run by systemd through osctrl.target.
+FROM components AS single
+RUN if command -v apt-get >/dev/null; then \
+        bash /usr/local/bin/install-packages systemd systemd-sysv dbus osctrl; \
+    else \
+        bash /usr/local/bin/install-packages osctrl; \
+    fi \
+    && systemctl enable osctrl.target
+STOPSIGNAL SIGRTMIN+3
+CMD ["/lib/systemd/systemd"]
