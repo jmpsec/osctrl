@@ -142,7 +142,9 @@ fi
 
 # --- install (or upgrade to) the new packages
 mapfile -t new_pkgs < <(pkgs "${new_dir}")
-pkg_install "${new_pkgs[@]}" >/dev/null || fail "could not install the packages"
+pkg_install "${new_pkgs[@]}" >/tmp/install.log 2>&1 || fail "could not install the packages: $(cat /tmp/install.log)"
+# pacman warns when a packaged directory's mode or owner is not the one on disk.
+! grep 'differ on /opt/osctrl' /tmp/install.log || fail "packaged directories differ from pre-install.sh's"
 id osctrl >/dev/null || fail "no osctrl user"
 if ! "${old_target}"; then
     inactive osctrl.target "${services[@]}" || fail "installing started a service"

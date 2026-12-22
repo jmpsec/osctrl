@@ -270,6 +270,16 @@ nfpms:
       - src: osctrl-tls-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-tls
         type: symlink
+      # nfpm adds parent directories as 0755, but pre-install.sh makes this one
+      # 0750 root:osctrl, and pacman warns when they differ. DEB and RPM do not.
+      - &arch_config_dir
+        dst: /opt/osctrl/config
+        type: dir
+        packager: archlinux
+        file_info:
+          mode: 0750
+          owner: root
+          group: osctrl
       - src: deploy/config/tls.yml
         dst: /opt/osctrl/config/tls.yml.example
         file_info:
@@ -336,6 +346,7 @@ nfpms:
       - src: osctrl-api-{{ .Os }}-{{ .Arch }}
         dst: /opt/osctrl/bin/osctrl-api
         type: symlink
+      - *arch_config_dir
       - src: deploy/config/api.yml
         dst: /opt/osctrl/config/api.yml.example
         file_info:
@@ -432,6 +443,7 @@ nfpms:
       - src: frontend/dist/
         dst: /opt/osctrl/frontend
         type: tree
+      - *arch_config_dir
       - src: deploy/nginx/frontend.conf
         dst: /opt/osctrl/config/nginx-frontend.conf.example
         file_info:
@@ -478,6 +490,7 @@ nfpms:
           - nginx
           - openssl
     contents:
+      - *arch_config_dir
       - src: deploy/cicd/package/setup/osctrl.target
         dst: /usr/lib/systemd/system/osctrl.target
         file_info:
