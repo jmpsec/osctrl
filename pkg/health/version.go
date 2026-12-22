@@ -9,13 +9,15 @@ import (
 
 // UpgradeInfo is the upgrade block on the health page.
 type UpgradeInfo struct {
-	Current   string    `json:"current"`
-	Suggested string    `json:"suggested,omitempty"`
-	Latest    string    `json:"latest,omitempty"`
-	UpToDate  bool      `json:"up_to_date"`
-	Checked   bool      `json:"checked"`
-	CheckedAt time.Time `json:"checked_at,omitempty"`
-	MoreInfo  string    `json:"more_information,omitempty"`
+	Current   string `json:"current"`
+	Suggested string `json:"suggested,omitempty"`
+	Latest    string `json:"latest,omitempty"`
+	UpToDate  bool   `json:"up_to_date"`
+	Checked   bool   `json:"checked"`
+	// CheckEnabled reports whether an on-demand check can be requested.
+	CheckEnabled bool      `json:"check_enabled"`
+	CheckedAt    time.Time `json:"checked_at,omitempty"`
+	MoreInfo     string    `json:"more_information,omitempty"`
 	// API and TLS expose the per-service versions behind Skew so the page
 	// can name both sides of a mismatch.
 	API  string `json:"api_version,omitempty"`
@@ -25,9 +27,9 @@ type UpgradeInfo struct {
 
 // VersionCache holds the last upstream version check.
 //
-// version.RetrieveVersionData performs an external HTTP request, so it must
-// never run on the request path. Refresh is called at boot and on a 24h
-// ticker; Info only reads memory.
+// Refresh performs an external HTTP request. It runs at boot, on a 24h ticker,
+// and from the rate-limited on-demand check; never call it from a handler that
+// only reads status. Info only reads memory.
 type VersionCache struct {
 	mu        sync.RWMutex
 	current   string

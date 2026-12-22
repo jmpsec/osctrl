@@ -27,6 +27,8 @@ export interface UpgradeInfo {
   latest?: string;
   up_to_date: boolean;
   checked: boolean;
+  /** Whether an on-demand version check can be requested. */
+  check_enabled?: boolean;
   checked_at?: string;
   more_information?: string;
   api_version?: string;
@@ -43,4 +45,9 @@ export interface HealthStatus {
 /** GET /api/v1/health/status — admin only, 503 when --health-enabled is off. */
 export function getHealthStatus(): Promise<HealthStatus> {
   return apiFetch<HealthStatus>('/api/v1/health/status');
+}
+
+/** POST /api/v1/health/version-check — superuser only, at most once a minute. */
+export function runVersionCheck(): Promise<UpgradeInfo> {
+  return apiFetch<UpgradeInfo>('/api/v1/health/version-check', { method: 'POST' });
 }

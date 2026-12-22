@@ -472,21 +472,23 @@ func osctrlAPIService() {
 	// API routes are not registered.
 	var healthMgr *health.Manager
 	var healthVersions *health.VersionCache
+	var versionCheckURL string // empty when the check is off
 	if flagParams.Service.HealthEnabled {
 		healthMgr = health.NewManager(db.Conn)
 		healthVersions = health.NewVersionCache(buildVersion)
 		// Seed from the boot check, then refresh daily. This is an external
-		// HTTP call, so it must never happen on the request path. With
+		// HTTP call, so reading the status must never trigger it. With
 		// --version-check=false the page reports the check as not run.
 		if flagParams.Service.VersionCheck {
+			versionCheckURL = version.VersionDataURL
 			go func() {
-				if err := healthVersions.Refresh(version.VersionDataURL); err != nil {
+				if err := healthVersions.Refresh(versionCheckURL); err != nil {
 					log.Err(err).Msg("error retrieving version data for health")
 				}
 				ticker := time.NewTicker(24 * time.Hour)
 				defer ticker.Stop()
 				for range ticker.C {
-					if err := healthVersions.Refresh(version.VersionDataURL); err != nil {
+					if err := healthVersions.Refresh(versionCheckURL); err != nil {
 						log.Err(err).Msg("error refreshing version data for health")
 					}
 				}
@@ -840,6 +842,7 @@ func osctrlAPIService() {
 		handlers.WithAlerts(alertsMgr),
 		handlers.WithHealth(healthMgr),
 		handlers.WithHealthVersions(healthVersions),
+		handlers.WithVersionCheck(versionCheckURL),
 		handlers.WithStartedAt(time.Now()),
 		handlers.WithRedis(redis),
 		handlers.WithAuthProviders(authProviderRegistry, authProvidersMgr),
@@ -1927,6 +1930,13 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 			"GET "+_apiPath(apiHealthPath)+"/status",
 			handlerAuthCheck(http.HandlerFunc(handlersApi.HealthStatusHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	}
+	// The on-demand version check also needs --version-check. Unregistered, a
+	// POST would hit "GET /" and answer 405, so the off state is explicit.
+	versionCheckHandler := http.NotFoundHandler()
+	if flagParams.Service.HealthEnabled && flagParams.Service.VersionCheck {
+		versionCheckHandler = handlerAuthCheck(http.HandlerFunc(handlersApi.HealthVersionCheckHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret)
+	}
+	muxAPI.Handle("POST "+_apiPath(apiHealthPath)+"/version-check", versionCheckHandler)
 
 	// API: auth providers. Independently gated by
 	// --auth-providers-enabled. Does NOT require

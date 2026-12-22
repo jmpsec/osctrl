@@ -170,6 +170,7 @@ Representative routes (some are feature-gated):
   - `POST /api/v1/queries/{env}`
   - `GET /api/v1/settings/{service}/{env}`
   - `GET /api/v1/health/status` when `health.enabled` is true (admin only, 503 when disabled)
+  - `POST /api/v1/health/version-check` when the version check is also on (superuser only, one check per minute per process)
   - `/api/v1/mcp` when `mcp.enabled` is true
 
 Request controls are composed at route registration:

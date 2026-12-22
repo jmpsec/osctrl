@@ -199,6 +199,31 @@ func TestRegisterRoutesOsqueryRollout(t *testing.T) {
 	}
 }
 
+// The on-demand version check needs both --health-enabled and --version-check.
+func TestVersionCheckRouteGating(t *testing.T) {
+	h := &handlers.HandlersApi{DebugHTTPConfig: &config.YAMLConfigurationDebug{}}
+	path := _apiPath(apiHealthPath) + "/version-check"
+	for _, tc := range []struct {
+		name                 string
+		health, versionCheck bool
+		want                 int
+	}{
+		{"both on", true, true, http.StatusUnauthorized},
+		{"health off", false, true, http.StatusNotFound},
+		{"version check off", true, false, http.StatusNotFound},
+		{"both off", false, false, http.StatusNotFound},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			params := routeTestParams(nil)
+			params.Service.HealthEnabled = tc.health
+			params.Service.VersionCheck = tc.versionCheck
+			mux := http.NewServeMux()
+			registerRoutes(mux, h, params, &events.Bus{}, &alerts.Manager{}, true, true, &fakeAuditLog{})
+			require.Equal(t, tc.want, serveRoute(mux, http.MethodPost, path).Code)
+		})
+	}
+}
+
 // Baseline routes exist only with --baseline-enabled; off, they fall through
 // to the root handler and answer 404.
 func TestBaselineRoutesAbsentWhenDisabled(t *testing.T) {

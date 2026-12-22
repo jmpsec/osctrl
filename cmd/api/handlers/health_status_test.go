@@ -13,6 +13,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/events"
 	"github.com/jmpsec/osctrl/pkg/health"
 	"github.com/jmpsec/osctrl/pkg/users"
+	"github.com/jmpsec/osctrl/pkg/version"
 	"github.com/jmpsec/osctrl/pkg/vulns"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -121,4 +122,77 @@ func TestHealthStatusIncludesAdvisoryFeedsWhenEnabled(t *testing.T) {
 	h.HealthStatusHandler(rr, healthRequest("alice"))
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
 	require.Contains(t, rr.Body.String(), `"id":"vulnerabilities"`)
+}
+
+func versionCheck(h *HandlersApi, user string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/health/version-check", nil)
+	rr := httptest.NewRecorder()
+	h.HealthVersionCheckHandler(rr, req.WithContext(alertsCtx(user)))
+	return rr
+}
+
+func TestHealthVersionCheck(t *testing.T) {
+	h, mgr := setupHealthHandler(t)
+	h.AuditLog.Enabled = true
+	require.NoError(t, h.Users.Create(users.AdminUser{Username: "carol", ReadOnlyAdmin: true}))
+	require.NoError(t, mgr.Report(health.ServiceStatus{Service: "tls", Version: "0.5.7", ReportedAt: time.Now()}))
+	fetches := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		fetches++
+		_, _ = w.Write([]byte(`{"latestRelease":"9.9.9","suggestedRelease":"9.9.8"}`))
+	}))
+	t.Cleanup(srv.Close)
+	require.Equal(t, http.StatusNotFound, versionCheck(h, "alice").Code)
+	WithVersionCheck(srv.URL)(h)
+
+	// Refused callers neither fetch nor use up the shared limit.
+	require.Equal(t, http.StatusForbidden, versionCheck(h, "bob").Code)
+	require.Equal(t, http.StatusForbidden, versionCheck(h, "carol").Code)
+	require.Zero(t, fetches)
+
+	rr := versionCheck(h, "alice")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var got health.UpgradeInfo
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &got))
+	require.True(t, got.Checked)
+	require.True(t, got.CheckEnabled)
+	require.True(t, got.Skew)
+	require.Equal(t, "9.9.9", got.Latest)
+	require.Equal(t, "9.9.8", got.Suggested)
+	require.WithinDuration(t, time.Now(), got.CheckedAt, time.Minute)
+	logs, err := h.AuditLog.GetAll()
+	require.NoError(t, err)
+	require.Len(t, logs, 1)
+	require.Equal(t, "alice", logs[0].Username)
+
+	rr = versionCheck(h, "alice")
+	require.Equal(t, http.StatusTooManyRequests, rr.Code)
+	require.Equal(t, "60", rr.Header().Get("Retry-After"))
+	require.Equal(t, 1, fetches)
+}
+
+func TestHealthVersionCheckFailureKeepsPreviousResult(t *testing.T) {
+	h, _ := setupHealthHandler(t)
+	h.HealthVersions.Set(version.VersionData{LatestRelease: "0.6.2", SuggestedRelease: "0.5.8"})
+	before := h.HealthVersions.Info("")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	t.Cleanup(srv.Close)
+	WithVersionCheck(srv.URL)(h)
+
+	require.Equal(t, http.StatusBadGateway, versionCheck(h, "alice").Code)
+	require.Equal(t, before, h.HealthVersions.Info(""))
+}
+
+func TestHealthStatusReportsCheckEnabled(t *testing.T) {
+	h, _ := setupHealthHandler(t)
+	for _, url := range []string{"", "https://example.com"} {
+		WithVersionCheck(url)(h)
+		rr := httptest.NewRecorder()
+		h.HealthStatusHandler(rr, healthRequest("alice"))
+		var resp healthStatusResponse
+		require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+		require.Equal(t, url != "", resp.Upgrade.CheckEnabled)
+	}
 }

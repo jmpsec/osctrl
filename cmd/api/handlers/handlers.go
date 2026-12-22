@@ -28,6 +28,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/osqueryversions"
 	"github.com/jmpsec/osctrl/pkg/posture"
 	"github.com/jmpsec/osctrl/pkg/queries"
+	"github.com/jmpsec/osctrl/pkg/ratelimit"
 	"github.com/jmpsec/osctrl/pkg/santa"
 	"github.com/jmpsec/osctrl/pkg/scim"
 	"github.com/jmpsec/osctrl/pkg/servicecommands"
@@ -79,9 +80,13 @@ type HandlersApi struct {
 	// means --health-enabled is off: the routes are not registered and the
 	// service_status table was never created.
 	Health *health.Manager
-	// HealthVersions caches the upstream version check so the request path
-	// never makes an external HTTP call.
+	// HealthVersions caches the upstream version check so serving the health
+	// status never makes an external HTTP call.
 	HealthVersions *health.VersionCache
+	// versionCheckURL is fetched by the on-demand version check. Empty means
+	// the check is disabled. versionCheckLimiter bounds those fetches.
+	versionCheckURL     string
+	versionCheckLimiter *ratelimit.Limiter
 	// StartedAt is this process's boot time, for uptime reporting.
 	StartedAt time.Time
 	// Redis, when wired via WithRedis, lets the health endpoint PING the
@@ -281,6 +286,15 @@ func WithHealth(mgr *health.Manager) HandlersOption {
 func WithHealthVersions(c *health.VersionCache) HandlersOption {
 	return func(h *HandlersApi) {
 		h.HealthVersions = c
+	}
+}
+
+// WithVersionCheck enables the on-demand version check against url, at most
+// once a minute for the whole process.
+func WithVersionCheck(url string) HandlersOption {
+	return func(h *HandlersApi) {
+		h.versionCheckURL = url
+		h.versionCheckLimiter = ratelimit.New(1, versionCheckInterval, 2*versionCheckInterval)
 	}
 }
 
