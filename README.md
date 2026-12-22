@@ -206,6 +206,8 @@ make docker_staging
 
 See [the staging instructions](./deploy/docker/README.md#staging-published-release) for configuration, release changes, and shutdown.
 
+To try the published Linux packages instead, `make docker_packages` runs the development stack with osctrl installed from `packages.osctrl.net`. See [the packages instructions](./deploy/docker/README.md#packages-published-linux-packages).
+
 ### Runtime and tooling versions
 
 - Go module target: **Go 1.27.3**

@@ -1,0 +1,201 @@
+# The dev stack (docker-compose-dev.yml) with osctrl installed from the packages
+# at packages.osctrl.net instead of built from source. PACKAGES_IMAGE selects
+# the distribution, and so the repository: APT, dnf or pacman. Uses the dev
+# stack's .env, certificate, nginx configs and scripts. See
+# deploy/docker/README.md.
+name: osctrl-packages
+
+x-osctrl-package: &osctrl-package
+  image: ${COMPOSE_PROJECT_NAME}:components
+  platform: ${PACKAGES_PLATFORM:-}
+  pull_policy: never
+  restart: unless-stopped
+  networks:
+    - osctrl-packages-backend
+
+x-osctrl-database: &osctrl-database
+  DB_HOST: osctrl-postgres
+  DB_NAME: ${POSTGRES_DB_NAME}
+  DB_USER: ${POSTGRES_DB_USERNAME}
+  DB_PASS: ${POSTGRES_DB_PASSWORD}
+
+x-osctrl-service: &osctrl-service
+  <<: *osctrl-database
+  SERVICE_LISTENER: 0.0.0.0
+  SERVICE_HOST: 0.0.0.0
+  SERVICE_LOGGER: db
+  SERVICE_LOG_FORMAT: console
+  SERVICE_POSTURE_ENABLED: 'true'
+  SERVICE_ALERTS_ENABLED: 'true'
+  SERVICE_CONFIG_ENABLED: 'true'
+  SERVICE_HEALTH_ENABLED: 'true'
+  SERVICE_EVENTS_ENABLED: 'true'
+  SERVICE_EVENTS_NAMESPACE: packages
+  SERVICE_TRUSTED_PROXIES: 172.16.0.0/12
+  REDIS_HOST: osctrl-redis
+  OSQUERY_ACCELERATED: 'true'
+  OSQUERY_FILE_EXPLORER: 'true'
+
+services:
+  ######################################### NGINX #########################################
+  osctrl-nginx:
+    image: nginx:${NGINX_VERSION}
+    restart: unless-stopped
+    ports:
+      - 127.0.0.1:${PACKAGES_TLS_PORT:-11443}:443
+      - 127.0.0.1:${PACKAGES_FRONTEND_PORT:-11444}:8444
+    networks:
+      - osctrl-packages-backend
+    volumes:
+      - ./deploy/docker/conf/nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./deploy/docker/conf/nginx/osctrl.conf:/etc/nginx/conf.d/osctrl.conf:ro
+      - ./deploy/docker/conf/tls/osctrl.crt:/etc/ssl/certs/osctrl.crt:ro
+      - ./deploy/docker/conf/tls/osctrl.key:/etc/ssl/private/osctrl.key:ro
+    depends_on:
+      - osctrl-tls
+      - osctrl-api
+      - osctrl-frontend
+
+  ######################################### osctrl-tls #########################################
+  osctrl-tls:
+    <<: *osctrl-package
+    # The only service that builds the image the others share.
+    build:
+      context: .
+      target: components
+      dockerfile: deploy/docker/dockerfiles/Dockerfile-packages
+      args:
+        IMAGE: ${PACKAGES_IMAGE:-debian:12}
+    user: osctrl
+    command: ['/opt/osctrl/bin/osctrl-tls']
+    environment:
+      <<: *osctrl-service
+      SERVICE_PORT: '9000'
+      SERVICE_AUTH: none
+      LOGGER_DB_SAME: 'true'
+    depends_on:
+      osctrl-postgres:
+        condition: service_healthy
+      osctrl-redis:
+        condition: service_healthy
+
+  ######################################### osctrl-api #########################################
+  osctrl-api:
+    <<: *osctrl-package
+    user: osctrl
+    command: ['/opt/osctrl/bin/osctrl-api']
+    environment:
+      <<: *osctrl-service
+      SERVICE_PORT: '9002'
+      SERVICE_AUTH: jwt
+      JWT_SECRET: ${JWT_SECRET}
+      # The table schemas the osctrl-api package installs.
+      OSQUERY_TABLES: /opt/osctrl/data/${OSQUERY_VERSION}.json
+      OSQUERY_CONSOLE: 'true'
+    depends_on:
+      osctrl-postgres:
+        condition: service_healthy
+      osctrl-redis:
+        condition: service_healthy
+
+  ######################################### osctrl-frontend (React SPA) #########################################
+  osctrl-frontend:
+    <<: *osctrl-package
+    command: ['nginx', '-c', '/etc/nginx/osctrl-packages.conf', '-g', 'daemon off;']
+    volumes:
+      - ./deploy/docker/conf/packages/nginx.conf:/etc/nginx/osctrl-packages.conf:ro
+      - ./deploy/docker/conf/nginx/frontend-dev.conf:/etc/nginx/osctrl-frontend.conf:ro
+    depends_on:
+      - osctrl-api
+
+  ######################################### PostgreSQL #########################################
+  osctrl-postgres:
+    image: postgres:${POSTGRES_VERSION}
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB_NAME}
+      POSTGRES_USER: ${POSTGRES_DB_USERNAME}
+      POSTGRES_PASSWORD: ${POSTGRES_DB_PASSWORD}
+    networks:
+      - osctrl-packages-backend
+    volumes:
+      - postgres-db:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_DB_USERNAME} -d ${POSTGRES_DB_NAME}']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ######################################### Redis #########################################
+  osctrl-redis:
+    image: redis:${REDIS_VERSION}
+    restart: unless-stopped
+    networks:
+      - osctrl-packages-backend
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  ######################################### osctrl-cli #########################################
+  # Creates the osctrl env and admin user, then stays up for osctrl-cli and
+  # osctrl-mcp.
+  osctrl-cli:
+    <<: *osctrl-package
+    tty: true # the script ends in a shell
+    command: ['bash', '/init.sh']
+    environment:
+      <<: *osctrl-database
+      ENV_NAME: dev
+      CERT_FILE: /opt/osctrl/config/osctrl.crt
+      HOST: osctrl-nginx
+      OSCTRL_USER: ${OSCTRL_USER}
+      OSCTRL_PASS: ${OSCTRL_PASS}
+      JWT_SECRET: ${JWT_SECRET}
+    volumes:
+      - ./deploy/docker/conf/cli/entrypoint.sh:/init.sh:ro
+      - ./deploy/docker/conf/tls/osctrl.crt:/opt/osctrl/config/osctrl.crt:ro
+    depends_on:
+      osctrl-postgres:
+        condition: service_healthy
+
+  ######################################### osquery #########################################
+  osquery-1:
+    <<: *osctrl-package
+    command: ['bash', '/entrypoint.sh']
+    environment:
+      <<: *osctrl-database
+      ENV_NAME: dev
+      HOST: osctrl-nginx
+    volumes:
+      - ./deploy/docker/conf/osquery/entrypoint.sh:/entrypoint.sh:ro
+    depends_on:
+      - osctrl-nginx
+      - osctrl-cli
+
+  ######################################### osctrl (single machine) #########################################
+  # The osctrl package under systemd: its own PostgreSQL, Redis, nginx and
+  # osqueryd, all inside the container. DEB and Arch Linux only.
+  osctrl-single:
+    <<: *osctrl-package
+    image: ${COMPOSE_PROJECT_NAME}:single
+    profiles: [single]
+    build:
+      context: .
+      target: single
+      dockerfile: deploy/docker/dockerfiles/Dockerfile-packages
+      args:
+        IMAGE: ${PACKAGES_IMAGE:-debian:12}
+    # systemd as PID 1.
+    privileged: true
+    cgroup: private
+    tmpfs:
+      - /run
+      - /tmp
+
+networks:
+  osctrl-packages-backend:
+
+volumes:
+  postgres-db:

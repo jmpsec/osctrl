@@ -347,6 +347,40 @@ docker_staging_certs:
 docker_staging_check:
 	python3 tools/test_docker_staging.py
 
+# The dev stack with osctrl installed from packages.osctrl.net. PACKAGES_IMAGE
+# selects the distribution: debian, ubuntu (APT), almalinux, rockylinux,
+# fedora (dnf) or archlinux (pacman):
+#   make docker_packages PACKAGES_IMAGE=almalinux:9
+PACKAGES_IMAGE ?= debian:12
+# Arch Linux's image is amd64 only.
+PACKAGES_PLATFORM ?= $(if $(findstring archlinux,$(PACKAGES_IMAGE)),linux/amd64)
+# There is no osctrl single-machine package for RPM, and systemd does not boot
+# in an emulated Arch Linux container.
+PACKAGES_SINGLE = debian% ubuntu% $(if $(filter x86_64,$(shell uname -m)),archlinux%)
+PACKAGES_COMPOSE = PACKAGES_IMAGE=$(PACKAGES_IMAGE) PACKAGES_PLATFORM=$(PACKAGES_PLATFORM) \
+	docker compose -f docker-compose-packages.yml $(if $(filter $(PACKAGES_SINGLE),$(PACKAGES_IMAGE)),--profile single)
+
+.PHONY: docker_packages docker_packages_build docker_packages_up docker_packages_down docker_packages_logs docker_packages_check
+
+docker_packages: docker_packages_build docker_packages_up
+
+# No cache: a cached layer would keep the previous release's packages.
+docker_packages_build:
+	$(PACKAGES_COMPOSE) build --no-cache --pull
+
+docker_packages_up:
+	$(PACKAGES_COMPOSE) up -d --no-build --force-recreate
+
+# Also deletes the stack's database, so the next distribution starts clean.
+docker_packages_down:
+	docker compose -f docker-compose-packages.yml --profile single down -v
+
+docker_packages_logs:
+	$(PACKAGES_COMPOSE) logs -f
+
+docker_packages_check:
+	./tools/test_docker_packages.sh
+
 # Deploy osctrl in a single server using the provision.sh script
 # DEV_ENV and DEV_USER have defaults, DEV_IP is required:
 #   make provision_dev DEV_IP=192.168.1.10
