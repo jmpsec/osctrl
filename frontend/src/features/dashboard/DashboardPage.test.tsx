@@ -11,12 +11,16 @@ import {
 } from '@tanstack/react-router';
 import { DashboardPage } from './DashboardPage';
 import userEvent from '@testing-library/user-event';
+import { getInstanceByDom } from 'echarts/core';
 import type { NodeTileSeries, StatsResponse, ErrorNodeRow } from '$/api/stats';
 import type {
   CarvesPagedResponse,
   DistributedQuery,
+  NodesPagedResponse,
+  OsqueryNode,
   QueriesPagedResponse,
 } from '$/api/types';
+import type { AuditLogsPagedResponse, AuditLogsQuery } from '$/api/audit';
 
 // ---------------------------------------------------------------------------
 // Mock the stats API module
@@ -26,6 +30,10 @@ const mockGetEnvActivityTiles = vi.fn<(env: string, days?: number) => Promise<No
 const mockGetEnvErrorNodes = vi.fn<(env: string, days?: number) => Promise<ErrorNodeRow[]>>();
 const mockListQueries = vi.fn<() => Promise<QueriesPagedResponse>>();
 const mockListCarves = vi.fn<() => Promise<CarvesPagedResponse>>();
+const mockListNodes = vi.fn<() => Promise<NodesPagedResponse>>();
+const mockGetNodeActivityTilesBatch =
+  vi.fn<(env: string, uuids: string[], days?: number) => Promise<Record<string, NodeTileSeries>>>();
+const mockListAuditLogs = vi.fn<(params: AuditLogsQuery) => Promise<AuditLogsPagedResponse>>();
 
 vi.mock('$/api/stats', async () => {
   const actual = await vi.importActual<typeof import('$/api/stats')>('$/api/stats');
@@ -37,8 +45,23 @@ vi.mock('$/api/stats', async () => {
     getOsqueryVersionCounts: () => Promise.resolve([]),
     getEnvActivityTiles: (env: string, days?: number) => mockGetEnvActivityTiles(env, days),
     getEnvErrorNodes: (env: string, days?: number) => mockGetEnvErrorNodes(env, days),
+    getNodeActivityTilesBatch: (env: string, uuids: string[], days?: number) =>
+      mockGetNodeActivityTilesBatch(env, uuids, days),
   };
 });
+
+vi.mock('$/api/nodes', () => ({
+  listNodes: () => mockListNodes(),
+}));
+
+vi.mock('$/api/audit', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('$/api/audit')>()),
+  listAuditLogs: (params: AuditLogsQuery) => mockListAuditLogs(params),
+}));
+
+vi.mock('$/lib/useMe', () => ({
+  useMe: () => ({ data: { id: 1, username: 'admin', admin: true } }),
+}));
 
 vi.mock('$/api/queries', () => ({
   listQueries: (...args: unknown[]) => mockListQueries(...(args as [])),
@@ -225,6 +248,9 @@ describe('DashboardPage', () => {
     mockGetEnvErrorNodes.mockResolvedValue([]);
     mockListQueries.mockResolvedValue(pagedWorkload([]));
     mockListCarves.mockResolvedValue(pagedWorkload([]));
+    mockListNodes.mockResolvedValue({ items: [], page: 1, page_size: 50, total_items: 0, total_pages: 0 });
+    mockGetNodeActivityTilesBatch.mockResolvedValue({});
+    mockListAuditLogs.mockResolvedValue({ items: [], page: 1, page_size: 8, total_items: 0, total_pages: 0 });
   });
 
   afterEach(() => {
@@ -400,6 +426,31 @@ describe('DashboardPage', () => {
     expect(chart).toHaveAccessibleName(/including reported errors/i);
     const errorColor = screen.getByLabelText('Change Reported errors color');
     expect(errorColor).toHaveValue('#ff4d4f');
+    // The latest hour's count sits beside the name.
+    await waitFor(() => (
+      expect(errorColor.closest('label')).toHaveTextContent('Reported errors5')
+    ));
+  });
+
+  it('does not redraw the activity chart when only the page changes', async () => {
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    // Failed events must not cost a redraw either.
+    mockListAuditLogs.mockRejectedValue(new Error('down'));
+    const start = new Date();
+    start.setUTCHours(0, 0, 0, 0);
+    mockGetEnvActivityTiles.mockResolvedValue(
+      makeTileSeries({ start: start.toISOString(), status_error: new Array<number>(24).fill(1) }),
+    );
+    renderWithProviders(makeTestRouter());
+    const figure = await screen.findByRole('img', { name: /Node activity by category/i }, { timeout: 5_000 });
+    const chart = getInstanceByDom(figure.firstElementChild as HTMLElement)!;
+    const errorNodes = await screen.findByRole('button', { name: /nodes reporting errors/i });
+    await screen.findByText(/latest events could not be loaded/, undefined, { timeout: 5_000 });
+
+    const setOption = vi.spyOn(chart, 'setOption');
+    await userEvent.click(errorNodes);
+    expect(await screen.findByRole('dialog')).toBeInTheDocument();
+    expect(setOption).not.toHaveBeenCalled();
   });
 
   it('uses the selected environment threshold instead of the global default', async () => {
@@ -477,5 +528,68 @@ describe('DashboardPage', () => {
 
     expect(screen.getByText('Inactive')).toBeInTheDocument();
     expect(screen.queryByText(/Inactive ≥/)).not.toBeInTheDocument();
+  });
+
+  it('shows platform counts and per-environment drilling in the fleet composition', async () => {
+    const user = userEvent.setup();
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    renderWithProviders(makeTestRouter());
+
+    const fleet = await screen.findByRole('region', { name: 'Fleet composition' }, { timeout: 5_000 });
+    const platforms = await within(fleet).findByRole('list', { name: 'Nodes by platform' });
+    expect(within(platforms).getByText('Linux').closest('li')).toHaveTextContent('Linux660%');
+
+    await user.click(within(fleet).getByRole('button', { name: /^staging/ }));
+    expect(within(platforms).getByText('Linux').closest('li')).toHaveTextContent('Linux266.7%');
+    expect(screen.queryByText('Hosts by platform')).not.toBeInTheDocument();
+  });
+
+  it('shows the selected environment in the fleet heatmap', async () => {
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockListNodes.mockResolvedValue({
+      items: [{ uuid: 'NODE-1', hostname: 'web-01', localname: 'web' } as OsqueryNode],
+      page: 1, page_size: 50, total_items: 1, total_pages: 1,
+    });
+    renderWithProviders(makeTestRouter());
+
+    const heatmap = await screen.findByRole('region', { name: 'Fleet activity' });
+    expect(await within(heatmap).findByRole('link', { name: /web-01/ })).toHaveAttribute(
+      'href',
+      '/_app/env/env-uuid-1/nodes/NODE-1',
+    );
+    expect(mockGetNodeActivityTilesBatch).toHaveBeenCalledWith('env-uuid-1', ['NODE-1'], 2);
+  });
+
+  it('lists audit events of the selected environment under the activity chart', async () => {
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockListAuditLogs.mockImplementation((params) =>
+      Promise.resolve({
+        items: params.type === 4
+          ? [{
+              id: 1, created_at: new Date().toISOString(), service: 'osctrl-api', username: 'admin',
+              line: 'user admin created new query: SELECT 1;', log_type: 4, severity: 1,
+              source_ip: '127.0.0.1', environment_id: 1, env_uuid: 'env-uuid-1',
+            }]
+          : [],
+        page: 1, page_size: 500, total_items: 1, total_pages: 1,
+      }),
+    );
+    renderWithProviders(makeTestRouter());
+
+    expect(await screen.findByText('Events (1)', undefined, { timeout: 5_000 })).toBeInTheDocument();
+    for (const [params] of mockListAuditLogs.mock.calls.filter(([{ type }]) => type)) {
+      expect(params.env_uuid).toBe('env-uuid-1');
+    }
+  });
+
+  it('says so when activity could not be loaded', async () => {
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockGetEnvActivityTiles.mockRejectedValue(new Error('boom'));
+    renderWithProviders(makeTestRouter());
+
+    // The query retries once after a second before it counts as failed.
+    expect(
+      await screen.findByText('Activity could not be loaded.', undefined, { timeout: 8_000 }),
+    ).toBeInTheDocument();
   });
 });
