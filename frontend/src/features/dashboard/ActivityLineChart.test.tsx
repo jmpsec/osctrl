@@ -28,7 +28,12 @@ const palette: ChartPalette = {
   error: '#ff4d4f',
 };
 
+const NOW = new Date(2026, 2, 14, 12, 0).getTime();
+const HOUR = 60 * 60 * 1000;
+
 const series: ActivitySeries = {
+  start: NOW - 3 * HOUR,
+  bucketMs: HOUR,
   status: [4, 5, 6, 1234],
   result: [1, 2, 3, 4],
   config: [2, 2, 2, 2],
@@ -37,8 +42,6 @@ const series: ActivitySeries = {
   total: [7, 10, 11, 14],
 };
 
-const NOW = new Date(2026, 2, 14, 12, 0).getTime();
-const HOUR = 60 * 60 * 1000;
 const t = i18n.t;
 
 function makeEvent(id: number, time: number, overrides: Partial<ActivityEvent> = {}): ActivityEvent {
@@ -113,7 +116,7 @@ describe('buildActivityOption', () => {
     ['12h', 12],
     ['24h', 24],
     ['7d', 7 * 24],
-  ])('shows %s and puts each count on its own hour, up to the current one', (interval, hours) => {
+  ])('covers %s up to the current hour, with each count on its own hour', (interval, hours) => {
     const { option, lines } = build({ interval, now: NOW + 25 * 60 * 1000 });
 
     expect(option.xAxis).toMatchObject({ min: NOW - (hours - 1) * HOUR, max: NOW });
@@ -121,12 +124,24 @@ describe('buildActivityOption', () => {
       .toEqual([NOW - 3 * HOUR, NOW - 2 * HOUR, NOW - HOUR, NOW]);
   });
 
+  it('keeps counts on their hour when the data has gone stale', () => {
+    const { option, lines } = build({ now: NOW + 6 * HOUR });
+
+    expect(option.xAxis).toMatchObject({ max: NOW + 6 * HOUR });
+    expect(lines[0].data.at(-1)).toEqual([NOW, 1234]);
+    // Hours without a bucket are left out, and so are counts before the window.
+    expect(lines.every((line) => line.data.length === 4)).toBe(true);
+    expect(build({ now: NOW + 22 * HOUR }).lines[0].data.map(([time]) => time)).toEqual([NOW - HOUR, NOW]);
+    // The tooltip follows the points, not the original indexes.
+    expect(tooltipFor(1, { now: NOW + 22 * HOUR })).toHaveTextContent('Status logs1,234');
+  });
+
   it('pads shorter series with zeros and tolerates empty ones', () => {
     const { lines } = build({ series: { ...series, statusError: [3] } });
     expect(lines.find((line) => line.id === 'error')?.data.map(([, , count]) => count))
       .toEqual([3, 0, 0, 0]);
 
-    const empty = { status: [], result: [], config: [], query: [], statusError: [], total: [] };
+    const empty = { start: NaN, bucketMs: HOUR, status: [], result: [], config: [], query: [], statusError: [], total: [] };
     expect(build({ series: empty }).lines.every((line) => line.data.length === 0)).toBe(true);
   });
 
@@ -255,6 +270,9 @@ describe('zoomBetween', () => {
 });
 
 describe('ActivityLineChart', () => {
+  // The component reads the clock, so its data has to end at the current hour.
+  const recent = { ...series, start: Math.floor(Date.now() / HOUR) * HOUR - 3 * HOUR };
+
   beforeEach(() => {
     vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockReturnValue(600);
     vi.spyOn(HTMLElement.prototype, 'clientHeight', 'get').mockReturnValue(200);
@@ -265,7 +283,7 @@ describe('ActivityLineChart', () => {
 
   it('draws the activity and recolors it when the palette changes', async () => {
     const { container, rerender, unmount } = render(
-      <ActivityLineChart series={series} intervalLabel="24h" palette={palette} />,
+      <ActivityLineChart series={recent} intervalLabel="24h" palette={palette} />,
     );
 
     expect(screen.getByRole('img', { name: /including reported errors/i })).toBeInTheDocument();
@@ -275,7 +293,7 @@ describe('ActivityLineChart', () => {
 
     rerender(
       <ActivityLineChart
-        series={series}
+        series={recent}
         intervalLabel="7d"
         palette={{ ...palette, error: '#123456' }}
       />,
@@ -291,12 +309,12 @@ describe('ActivityLineChart', () => {
 
   it('keeps the hover markers when the dashboard refreshes, until the pointer leaves', async () => {
     const { container, rerender } = render(
-      <ActivityLineChart series={series} intervalLabel="24h" palette={palette} />,
+      <ActivityLineChart series={recent} intervalLabel="24h" palette={palette} />,
     );
     const chart = getInstanceByDom(container.querySelector<HTMLElement>('figure > div')!)!;
     const markers = () => container.querySelectorAll('path[fill="var(--bg-1)"]').length;
     const refresh = () => rerender(
-      <ActivityLineChart series={{ ...series }} intervalLabel="24h" palette={palette} />,
+      <ActivityLineChart series={{ ...recent }} intervalLabel="24h" palette={palette} />,
     );
 
     chart.dispatchAction({ type: 'showTip', seriesIndex: 0, dataIndex: 2 });
@@ -312,9 +330,11 @@ describe('ActivityLineChart', () => {
     expect(markers()).toBe(0);
   });
 
-  const fullSeries = Object.fromEntries(
-    Object.keys(series).map((key) => [key, Array.from({ length: 24 }, (_, i) => i)]),
-  ) as unknown as ActivitySeries;
+  const hours = Array.from({ length: 24 }, (_, i) => i);
+  const fullSeries: ActivitySeries = {
+    start: hourOf(Date.now()) - 23 * HOUR, bucketMs: HOUR,
+    status: hours, result: hours, config: hours, query: hours, statusError: hours, total: hours,
+  };
   const resetName = () => t('charts.activity.resetZoom');
   const drag = (from: number, to: number, pointerType = 'mouse') => {
     const figure = screen.getByRole('img');
@@ -482,7 +502,7 @@ describe('ActivityLineChart', () => {
   });
 
   it.each(['loading', 'ready', 'error'] as const)('explains an empty chart when %s', (status) => {
-    const empty = { status: [], result: [], config: [], query: [], statusError: [], total: [] };
+    const empty = { start: NaN, bucketMs: HOUR, status: [], result: [], config: [], query: [], statusError: [], total: [] };
     render(<ActivityLineChart series={empty} intervalLabel="24h" palette={palette} status={status} />);
     expect(screen.getByText(t(`charts.activity.empty.${status}`))).toBeInTheDocument();
   });
@@ -515,7 +535,7 @@ describe('ActivityLineChart', () => {
   });
 
   it('offers the hourly counts as a table', () => {
-    render(<ActivityLineChart series={series} intervalLabel="24h" palette={palette} />);
+    render(<ActivityLineChart series={recent} intervalLabel="24h" palette={palette} />);
     const details = screen.getByText(t('charts.activity.dataTable')).closest('details')!;
     details.open = true;
     fireEvent(details, new Event('toggle'));

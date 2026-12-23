@@ -134,7 +134,8 @@ function makeStatsResponse(overrides: Partial<StatsResponse> = {}): StatsRespons
 
 function makeTileSeries(overrides: Partial<NodeTileSeries> = {}): NodeTileSeries {
   const buckets = 24;
-  const start = new Date(Date.now() - (buckets - 1) * 60 * 60 * 1000).toISOString();
+  const hour = 60 * 60 * 1000;
+  const start = new Date((Math.floor(Date.now() / hour) - (buckets - 1)) * hour).toISOString();
   const zeros = () => Array.from({ length: buckets }, () => 0);
   return {
     start,
@@ -407,7 +408,7 @@ describe('DashboardPage', () => {
   it('includes reported errors in the activity chart', async () => {
     mockGetStats.mockResolvedValue(makeStatsResponse());
     mockGetEnvActivityTiles.mockResolvedValue(
-      makeTileSeries({ status_error: [0, 2, 0, 5] }),
+      makeTileSeries({ status_error: [...new Array<number>(20).fill(0), 0, 2, 0, 5] }),
     );
     renderWithProviders(makeTestRouter());
 
@@ -432,6 +433,26 @@ describe('DashboardPage', () => {
     ));
   });
 
+  it('does not show an old count as the current one when the data is stale', async () => {
+    const hour = 60 * 60 * 1000;
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockGetEnvActivityTiles.mockResolvedValue(makeTileSeries({
+      start: new Date((Math.floor(Date.now() / hour) - 26) * hour).toISOString(),
+      config: [...new Array<number>(23).fill(0), 7],
+    }));
+    renderWithProviders(makeTestRouter());
+
+    // The last bucket is three hours old.
+    const figure = await screen.findByRole('img', { name: /Node activity by category/i }, { timeout: 5_000 });
+    const chart = getInstanceByDom(figure.firstElementChild as HTMLElement)!;
+    await waitFor(() => {
+      const config = (chart.getOption().series as Array<{ id: string; data: number[][] }>)
+        .find(({ id }) => id === 'config')!;
+      expect(config.data.at(-1)).toEqual([(Math.floor(Date.now() / hour) - 3) * hour, 7]);
+    });
+    expect(screen.getByLabelText('Change Config color').closest('label')).toHaveTextContent(/^Config$/);
+  });
+
   it('does not redraw the activity chart when only the page changes', async () => {
     mockGetStats.mockResolvedValue(makeStatsResponse());
     // Failed events must not cost a redraw either.
@@ -451,6 +472,28 @@ describe('DashboardPage', () => {
     await userEvent.click(errorNodes);
     expect(await screen.findByRole('dialog')).toBeInTheDocument();
     expect(setOption).not.toHaveBeenCalled();
+  });
+
+  it('draws each count at its own hour when the week has fewer buckets than hours', async () => {
+    // Seven UTC days, of which only the first hours of the last have passed.
+    const day = 24 * 60 * 60 * 1000;
+    const start = Math.floor(Date.now() / day) * day - 6 * day;
+    const spike = 30;
+    const counts = Array.from({ length: 7 * 24 }, (_, hour) => (hour === spike ? 9 : 0));
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockGetEnvActivityTiles.mockResolvedValue(makeTileSeries({
+      start: new Date(start).toISOString(),
+      status_error: counts, config: counts, status: counts, result: counts, query_read: counts, total: counts,
+    }));
+    renderWithProviders(makeTestRouter());
+    await userEvent.click(await screen.findByRole('tab', { name: '7 days' }));
+
+    const figure = await screen.findByRole('img', { name: /Node activity by category/i }, { timeout: 5_000 });
+    const chart = getInstanceByDom(figure.firstElementChild as HTMLElement)!;
+    await waitFor(() => {
+      const [status] = chart.getOption().series as Array<{ data: Array<[number, number]> }>;
+      expect(status.data.filter(([, value]) => value > 0)).toEqual([[start + spike * 60 * 60 * 1000, 9]]);
+    });
   });
 
   it('uses the selected environment threshold instead of the global default', async () => {
