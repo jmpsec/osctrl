@@ -395,7 +395,7 @@ describe('DashboardPage', () => {
       { timeout: 5_000 },
     );
 
-    // BKLiT's responsive plot intentionally does not lay out in jsdom, so
+    // The plot has no size to lay out into in jsdom, so
     // verify the chart's accessible series contract through its legend.
     expect(chart).toHaveAccessibleName(/including reported errors/i);
     const errorColor = screen.getByLabelText('Change Reported errors color');

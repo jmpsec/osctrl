@@ -184,66 +184,16 @@ tbody[data-stale="true"] {
 
 :root,
 [data-theme="light"] {
-  --foreground: var(--text-1);
-  --muted-foreground: var(--text-3);
-  --chart-1: var(--signal);
-  --chart-2: var(--success);
-  --chart-3: var(--warning);
-  --chart-4: var(--info);
-  --chart-5: var(--text-3);
-  --chart-background: var(--bg-1);
-  --chart-foreground: var(--text-1);
-  --chart-foreground-muted: var(--text-3);
-  --chart-line-primary: var(--chart-1);
-  --chart-line-secondary: var(--chart-2);
   --chart-crosshair: color-mix(in srgb, var(--text-2) 58%, transparent);
-  --chart-grid: color-mix(in srgb, var(--border) 82%, transparent);
-  --chart-brush-border: var(--chart-grid);
   --chart-tooltip-background: rgba(28, 28, 30, 0.88);
   --chart-tooltip-foreground: #ffffff;
   --chart-tooltip-muted: rgba(255, 255, 255, 0.64);
   --chart-tooltip-border: rgba(255, 255, 255, 0.12);
   --chart-tooltip-shadow: 0 14px 40px rgba(0, 0, 0, 0.24), 0 2px 8px rgba(0, 0, 0, 0.12);
-  --chart-marker-background: var(--bg-1);
-  --chart-marker-border: var(--border-strong);
-  --chart-marker-foreground: var(--text-1);
-  --chart-label: var(--text-3);
-  --chart-scale-01: color-mix(in srgb, var(--signal) 8%, var(--bg-1));
-  --chart-scale-02: color-mix(in srgb, var(--signal) 18%, var(--bg-1));
-  --chart-scale-03: color-mix(in srgb, var(--signal) 32%, var(--bg-1));
-  --chart-scale-04: color-mix(in srgb, var(--signal) 52%, var(--bg-1));
-  --chart-scale-05: color-mix(in srgb, var(--signal) 72%, var(--bg-1));
-  --chart-scale-pattern-color: var(--bg-2);
 }
 
 [data-theme="dark"] {
   --chart-tooltip-background: rgba(38, 38, 40, 0.88);
   --chart-tooltip-border: rgba(255, 255, 255, 0.1);
   --chart-tooltip-shadow: 0 18px 48px rgba(0, 0, 0, 0.42), 0 2px 8px rgba(0, 0, 0, 0.28);
-}
-
-@theme inline {
-  --color-chart-1: var(--chart-1);
-  --color-chart-2: var(--chart-2);
-  --color-chart-3: var(--chart-3);
-  --color-chart-4: var(--chart-4);
-  --color-chart-5: var(--chart-5);
-  --color-chart-background: var(--chart-background);
-  --color-chart-foreground: var(--chart-foreground);
-  --color-chart-foreground-muted: var(--chart-foreground-muted);
-  --color-chart-crosshair: var(--chart-crosshair);
-  --color-chart-grid: var(--chart-grid);
-  --color-chart-tooltip-background: var(--chart-tooltip-background);
-  --color-chart-tooltip-foreground: var(--chart-tooltip-foreground);
-  --color-chart-tooltip-muted: var(--chart-tooltip-muted);
-  --color-chart-marker-background: var(--chart-marker-background);
-  --color-chart-marker-border: var(--chart-marker-border);
-  --color-chart-marker-foreground: var(--chart-marker-foreground);
-  --color-chart-label: var(--chart-label);
-  --color-chart-scale-01: var(--chart-scale-01);
-  --color-chart-scale-02: var(--chart-scale-02);
-  --color-chart-scale-03: var(--chart-scale-03);
-  --color-chart-scale-04: var(--chart-scale-04);
-  --color-chart-scale-05: var(--chart-scale-05);
-  --color-chart-scale-pattern-color: var(--chart-scale-pattern-color);
 }

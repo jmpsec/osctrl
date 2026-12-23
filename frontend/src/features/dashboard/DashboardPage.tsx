@@ -329,7 +329,7 @@ function ChartLegend({
   );
 }
 
-// BKLiT and Visx stay in a dashboard-only chunk so other routes do not pay
+// ECharts stays in a dashboard-only chunk so other routes do not pay
 // the chart runtime cost during their initial load.
 const ActivityLineChart = lazy(() => import('./ActivityLineChart'));
 
