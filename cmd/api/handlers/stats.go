@@ -714,16 +714,15 @@ func (h *HandlersApi) NodeActivityBatchHandler(w http.ResponseWriter, r *http.Re
 
 // OsqueryVersionsHandler — GET /api/v1/stats/osquery-versions.
 //
-// Returns fleet-wide osquery agent version breakdown for the dashboard's
-// "fleet hygiene" panel. Operators use this to spot stale agents that need
-// upgrading. Cross-env (no env filter); the dashboard already surfaces the
-// per-env breakdown in its env tiles.
+// Returns the osquery agent version breakdown for the dashboard's "fleet
+// hygiene" panel. Operators use this to spot stale agents that need upgrading.
+// It spans every environment the user can access, like StatsHandler.
 //
 // Counts include both active and inactive nodes — a node sitting at an old
 // osquery version is still "stale" even if it's offline today, because once
 // it comes back online it'll come back stale.
 // @Summary Get osquery version stats
-// @Description Returns fleet-wide osquery version counts.
+// @Description Returns osquery version counts across the environments the user can access.
 // @Tags stats
 // @Produce json
 // @Success 200 {object} nodes.OsqueryVersionCount
@@ -743,7 +742,20 @@ func (h *HandlersApi) OsqueryVersionsHandler(w http.ResponseWriter, r *http.Requ
 		apiErrorResponse(w, "missing auth context", http.StatusUnauthorized, nil)
 		return
 	}
-	rows, err := h.Nodes.Replica().GetOsqueryVersionCounts()
+	user := ctxVal.(ContextValue)[ctxUser]
+
+	allEnvs, err := h.Envs.All()
+	if err != nil {
+		apiErrorResponse(w, "failed to load environments", http.StatusInternalServerError, err)
+		return
+	}
+	envIDs := make([]uint, 0, len(allEnvs))
+	for _, e := range allEnvs {
+		if h.Users.CheckPermissionsContext(r.Context(), user, users.UserLevel, e.UUID) {
+			envIDs = append(envIDs, e.ID)
+		}
+	}
+	rows, err := h.Nodes.Replica().GetOsqueryVersionCounts(envIDs)
 	if err != nil {
 		apiErrorResponse(w, "failed to load osquery versions", http.StatusInternalServerError, err)
 		return
