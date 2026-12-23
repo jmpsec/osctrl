@@ -7,9 +7,14 @@
  *   GET /api/v1/stats/activity/env-tiles/{env}?days=N  (per env; node activity
  *                                                       line chart: status, result,
  *                                                       config, query read/write)
+ *   GET /api/v1/audit-logs?env_uuid=...&type=N         (polled every 60s; event
+ *                                                       markers on that chart)
+ *   GET /api/v1/nodes/{env} and
+ *   GET /api/v1/stats/activity/node-tiles-batch/{env}  (polled every 60s; fleet
+ *                                                       activity heatmap)
  */
 
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useMemo, useState, type ComponentProps, type ReactNode } from 'react';
 import { FileSearch, FolderOpen, RotateCcw, RotateCw } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useParams } from '@tanstack/react-router';
@@ -27,7 +32,7 @@ import {
   tileLastSeen,
   getEnvErrorNodes,
 } from '$/api/stats';
-import type { PlatformCounts, NodeTileSeries, ActivityInterval, TileCategory } from '$/api/stats';
+import type { NodeTileSeries, ActivityInterval, TileCategory } from '$/api/stats';
 import { ModalShell } from '$/components/feedback/ModalShell';
 import { listAuditLogs, LOG_TYPE_LABELS } from '$/api/audit';
 import { listNodes } from '$/api/nodes';
@@ -43,6 +48,8 @@ import { cn } from '$/lib/cn';
 import { formatRelative } from '$/lib/time';
 import { useFleetUpdates } from '$/lib/live-updates';
 import type { DistributedQuery } from '$/api/types';
+import { useActivityEvents } from './activity-events';
+import { FleetActivityHeatmap } from './FleetActivityHeatmap';
 
 // ---------------------------------------------------------------------------
 // Node-activity series, derived from the Redis-backed env-tiles endpoint.
@@ -88,6 +95,17 @@ function tileSeriesToActivity(tiles: NodeTileSeries | undefined): ActivitySeries
     // Tolerate a server that predates the status_error counter.
     statusError: (tiles.status_error ?? []).map((v) => v),
     total: tiles.total.map((v) => v),
+  };
+}
+
+function sliceSeries(series: ActivitySeries, start: number, end?: number): ActivitySeries {
+  return {
+    status: series.status.slice(start, end),
+    result: series.result.slice(start, end),
+    config: series.config.slice(start, end),
+    query: series.query.slice(start, end),
+    statusError: series.statusError.slice(start, end),
+    total: series.total.slice(start, end),
   };
 }
 
@@ -200,31 +218,20 @@ function InlineSparkline({
 
 // ---------------------------------------------------------------------------
 // Time-series chart category palette.
-// Defaults match what was hard-coded in the chart before this hook landed:
-//   Config = violet  (chart-local, distinct from --signal so it doesn't
-//                     collide with the query series in the green-teal corner)
-//   Query  = signal-teal
-//   Carve  = warning amber
-//   Enroll = info blue
+// The four stacked series run from blue to teal, so the chart reads as one
+// shape and red is left to errors. The steps are checked for contrast on both
+// themes and for color-blind separation between neighboring layers.
 // Stored in localStorage per-browser so operators can re-map colors to match
 // their mental model (e.g. "Carve is always red for me").
 // ---------------------------------------------------------------------------
 export type ChartPalette = Record<ChartCategory, string>;
 
 const DEFAULT_PALETTE: ChartPalette = {
-  status:  '#67c0ff', // info blue — status logs
-  result:  '#2bc4be', // signal teal — query results
-  config:  '#a78bfa', // violet — config fetches (agent heartbeat)
-  query:   '#4ade80', // green — distributed query reads
+  status:  '#2955d3', // deep blue — status logs
+  result:  '#1997cf', // sky — query results
+  config:  '#0b764d', // deep green — config fetches (agent heartbeat)
+  query:   '#01b597', // teal — distributed query reads
   error:   '#ff4d4f', // bright red — ERROR-severity status logs
-};
-
-const CHART_CATEGORY_LABELS: Record<ChartCategory, string> = {
-  status: 'Status logs',
-  result: 'Query results',
-  config: 'Config',
-  query: 'Queries',
-  error: 'Reported errors',
 };
 
 const PALETTE_STORAGE_KEY = 'osctrl.dashboard-chart-palette';
@@ -272,13 +279,20 @@ function useChartPalette(): [ChartPalette, (key: ChartCategory, hex: string) => 
 
 function ChartLegend({
   palette,
+  series,
+  onFocus,
   onChange,
   onReset,
 }: {
   palette: ChartPalette;
+  series: ActivitySeries;
+  /** The category under the pointer, or null when it leaves. */
+  onFocus: (key: ChartCategory | null) => void;
   onChange: (key: ChartCategory, hex: string) => void;
   onReset: () => void;
 }) {
+  const { t } = useTranslation();
+  const { formatNumber } = useLocale();
   const hasCustomColors = (Object.keys(DEFAULT_PALETTE) as ChartCategory[]).some(
     (key) => palette[key] !== DEFAULT_PALETTE[key],
   );
@@ -288,32 +302,50 @@ function ChartLegend({
       className="mb-2 flex min-h-7 flex-wrap items-center gap-x-1 gap-y-1"
       aria-label="Chart series. Select a series to change its color."
     >
-      {(Object.keys(CHART_CATEGORY_LABELS) as ChartCategory[]).map((key) => (
-        <label key={key} className="cursor-pointer">
-          <input
-            type="color"
-            value={palette[key]}
-            onChange={(event) => onChange(key, event.target.value)}
-            className="peer sr-only"
-            aria-label={`Change ${CHART_CATEGORY_LABELS[key]} color`}
-          />
-          <span
-            className={cn(
-              'inline-flex h-6 items-center gap-1.5 rounded px-1.5',
-              'text-xs font-medium text-[color:var(--text-2)]',
-              'transition-colors duration-[100ms] hover:bg-[color:var(--bg-3)] hover:text-[color:var(--text-1)]',
-              'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-[color:var(--accent)]',
-            )}
+      {(Object.keys(DEFAULT_PALETTE) as ChartCategory[]).map((key) => {
+        const latest = series[key === 'error' ? 'statusError' : key].at(-1);
+        return (
+          <label
+            key={key}
+            className="cursor-pointer"
+            onPointerEnter={() => onFocus(key)}
+            onPointerLeave={() => onFocus(null)}
           >
-            <span
-              className="h-0.5 w-3.5 rounded-full"
-              style={{ backgroundColor: palette[key] }}
-              aria-hidden
+            <input
+              type="color"
+              value={palette[key]}
+              onChange={(event) => onChange(key, event.target.value)}
+              className="peer sr-only"
+              aria-label={t('charts.activity.changeColor', {
+                category: t(`charts.activity.category.${key}`),
+              })}
             />
-            {CHART_CATEGORY_LABELS[key]}
-          </span>
-        </label>
-      ))}
+            <span
+              className={cn(
+                'inline-flex h-6 items-center gap-1.5 rounded px-1.5',
+                'text-xs font-medium text-[color:var(--text-2)]',
+                'transition-colors duration-[100ms] hover:bg-[color:var(--bg-3)] hover:text-[color:var(--text-1)]',
+                'peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-[color:var(--accent)]',
+              )}
+            >
+              <span
+                className="size-1.5 rounded-full"
+                style={{ backgroundColor: palette[key] }}
+                aria-hidden
+              />
+              {t(`charts.activity.category.${key}`)}
+              {latest !== undefined && (
+                <span
+                  className="tabular-nums text-[color:var(--text-1)]"
+                  title={t('charts.activity.now')}
+                >
+                  {formatNumber(latest)}
+                </span>
+              )}
+            </span>
+          </label>
+        );
+      })}
       {hasCustomColors && (
         <button
           type="button"
@@ -332,6 +364,37 @@ function ChartLegend({
 // ECharts stays in a dashboard-only chunk so other routes do not pay
 // the chart runtime cost during their initial load.
 const ActivityLineChart = lazy(() => import('./ActivityLineChart'));
+const FleetCompositionChart = lazy(() => import('./FleetCompositionChart'));
+
+// Holds the legend's state, so pointing at it does not re-render the dashboard.
+function ActivityChart(
+  props: Omit<ComponentProps<typeof ActivityLineChart>, 'palette' | 'focused'>,
+) {
+  const [palette, setPaletteEntry, resetPalette] = useChartPalette();
+  const [focused, setFocused] = useState<ChartCategory | null>(null);
+  return (
+    <>
+      <ChartLegend
+        palette={palette}
+        series={props.series}
+        onFocus={setFocused}
+        onChange={setPaletteEntry}
+        onReset={resetPalette}
+      />
+      <Suspense
+        fallback={(
+          <div className="mt-2" aria-label="Loading node activity chart">
+            <div className="aspect-[5/2] min-h-[220px] w-full animate-pulse rounded-md bg-[color:var(--bg-3)]" />
+            {/* The captions, zoom hint, marker key and lists below the plot. */}
+            <div className="h-[112px] sm:h-[92px]" />
+          </div>
+        )}
+      >
+        <ActivityLineChart {...props} palette={palette} focused={focused} />
+      </Suspense>
+    </>
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Mid 4-KPI card — large stat, %-delta-vs-prior chip, mini sparkline.
@@ -750,79 +813,6 @@ function OperationalWorkloadCards({
         </article>
       ))}
     </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// Top platforms — horizontal mini stacked bar + legend rows.
-// ---------------------------------------------------------------------------
-const PLATFORM_LABEL: Record<keyof PlatformCounts, string> = {
-  linux: 'Linux',
-  darwin: 'macOS',
-  windows: 'Windows',
-  other: 'Other',
-};
-const PLATFORM_COLOR: Record<keyof PlatformCounts, string> = {
-  linux: 'var(--plat-linux, var(--warning))',
-  darwin: 'var(--plat-mac, var(--info))',
-  windows: 'var(--plat-windows, var(--info))',
-  other: 'var(--text-3)',
-};
-function TopPlatformsPanel({ counts, total }: { counts: PlatformCounts; total: number }) {
-  const { t } = useTranslation();
-  const { formatNumber } = useLocale();
-  const entries = (Object.keys(counts) as (keyof PlatformCounts)[])
-    .map((k) => ({ key: k, count: counts[k] }))
-    .sort((a, b) => b.count - a.count);
-  return (
-    <section
-      aria-label={t('dashboardExt.panels.hostsByPlatform')}
-      className="rounded-lg border border-[color:var(--border)] bg-[color:var(--bg-2)] p-4"
-    >
-      <div className="flex items-baseline justify-between mb-3">
-        <h2 className="text-sm font-display font-semibold text-[color:var(--text-1)]">
-          {t('dashboardExt.panels.hostsByPlatform')}
-        </h2>
-        <span className="text-xs font-medium text-[color:var(--text-3)] tabular-nums">
-          {t('dashboard.total', { count: formatNumber(total) })}
-        </span>
-      </div>
-      {/* Stacked bar */}
-      <div className="h-2 w-full rounded-full overflow-hidden bg-[color:var(--bg-3)] flex" aria-hidden>
-        {entries.map(({ key, count }) => {
-          const pct = total > 0 ? (count / total) * 100 : 0;
-          if (pct === 0) return null;
-          return (
-            <div
-              key={key}
-              className="h-full"
-              style={{ width: `${pct}%`, background: PLATFORM_COLOR[key] }}
-              title={`${PLATFORM_LABEL[key]}: ${count}`}
-            />
-          );
-        })}
-      </div>
-      {/* Legend */}
-      <ul className="mt-3 grid grid-cols-2 gap-x-3 gap-y-1.5">
-        {entries.map(({ key, count }) => {
-          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
-          return (
-            <li key={key} className="flex items-center gap-2 text-xs">
-              <span
-                aria-hidden
-                className="w-2 h-2 rounded-full flex-shrink-0"
-                style={{ background: PLATFORM_COLOR[key] }}
-              />
-              <span className="text-[color:var(--text-2)] flex-1 truncate">{PLATFORM_LABEL[key]}</span>
-              <span className="font-medium text-[color:var(--text-1)] tabular-nums">{count}</span>
-              <span className="text-[color:var(--text-3)] tabular-nums w-9 text-right">
-                {pct}%
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 
@@ -1547,7 +1537,6 @@ export function DashboardPage() {
     refetchInterval: 30_000,
     refetchIntervalInBackground: false,
   });
-  const [palette, setPaletteEntry, resetPalette] = useChartPalette();
 
   const is401 = isError && error instanceof AuthError;
 
@@ -1619,59 +1608,42 @@ export function DashboardPage() {
       retry: 1,
     })),
   });
+  const chartInterval =
+    activityInterval === '7d' ? '7d' : activityInterval === '12h' ? '12h' : '24h';
+  const activityEvents = useActivityEvents(effectiveEnv, chartInterval);
+  const selectedActivity = activityQueries[envUuids.indexOf(effectiveEnv)];
+  const activityStatus =
+    selectedActivity?.data ? 'ready'
+    : isLoading || selectedActivity?.isLoading ? 'loading'
+    : isError || selectedActivity?.isError ? 'error'
+    : 'ready';
   const refetchActivityTiles = () => { activityQueries.forEach((q) => void q.refetch()); };
-  // Map env UUID → its tile series (or undefined while loading).
-  const tilesByUuid = new Map<string, NodeTileSeries>();
-  envUuids.forEach((uuid, i) => {
-    if (activityQueries[i]?.data) {
-      tilesByUuid.set(uuid, activityQueries[i].data);
-    }
-  });
   // Build the chart series for the selected environment only.
   // The Redis day-blob is aligned to UTC midnight, so the series always has
   // 24 (or 168 for 7d) hourly buckets — but the current hour is in the
   // middle, with future hours padded as zeros. Trim at the current hour so
   // "now" is always the rightmost data point.
-  const rawSeries: ActivitySeries = (() => {
-    if (effectiveEnv && tilesByUuid.has(effectiveEnv)) {
-      return tileSeriesToActivity(tilesByUuid.get(effectiveEnv));
-    }
-    return emptySeries(0);
-  })();
-  const tiles = effectiveEnv ? tilesByUuid.get(effectiveEnv) : undefined;
-  const trimmedSeries: ActivitySeries = (() => {
-    if (rawSeries.total.length === 0 || !tiles) return rawSeries;
-    const startMs = Date.parse(tiles.start);
-    if (Number.isNaN(startMs)) return rawSeries;
-    const currentHourIdx = Math.floor((Date.now() - startMs) / 3_600_000);
-    const cut = Math.max(1, Math.min(currentHourIdx + 1, rawSeries.total.length));
-    const trim = (arr: number[]) => arr.slice(0, cut);
-    return {
-      status: trim(rawSeries.status),
-      result: trim(rawSeries.result),
-      config: trim(rawSeries.config),
-      query: trim(rawSeries.query),
-      statusError: trim(rawSeries.statusError),
-      total: trim(rawSeries.total),
-    };
-  })();
+  //
+  // Both series are memoized because the chart redraws when they change. The
+  // hour is a dependency so they also move on when only time has passed.
+  const tiles = selectedActivity?.data;
+  const currentHour = Math.floor(Date.now() / 3_600_000);
+  const trimmedSeries = useMemo(() => {
+    const series = tileSeriesToActivity(tiles);
+    const startMs = tiles ? Date.parse(tiles.start) : NaN;
+    if (series.total.length === 0 || Number.isNaN(startMs)) return series;
+    const currentHourIdx = Math.floor(currentHour - startMs / 3_600_000);
+    return sliceSeries(series, 0, Math.max(1, currentHourIdx + 1));
+  }, [tiles, currentHour]);
   // Slice the trailing window (12h/24h/7d of hourly buckets) from the
   // trimmed series so the chart is a true "last N hours" view regardless of
   // where the UTC day boundary falls.
   const windowHours =
     activityInterval === '7d' ? 168 : activityInterval === '12h' ? 12 : 24;
-  const chartSeries: ActivitySeries = (() => {
-    if (trimmedSeries.total.length <= windowHours) return trimmedSeries;
-    const slice = (arr: number[]) => arr.slice(-windowHours);
-    return {
-      status: slice(trimmedSeries.status),
-      result: slice(trimmedSeries.result),
-      config: slice(trimmedSeries.config),
-      query: slice(trimmedSeries.query),
-      statusError: slice(trimmedSeries.statusError),
-      total: slice(trimmedSeries.total),
-    };
-  })();
+  const chartSeries = useMemo(
+    () => sliceSeries(trimmedSeries, -windowHours),
+    [trimmedSeries, windowHours],
+  );
   const [showErrorNodes, setShowErrorNodes] = useState(false);
 
   // ── Reported errors (24h) — status logs the fleet sent at osquery's ERROR
@@ -1785,7 +1757,7 @@ export function DashboardPage() {
         className="grid grid-cols-1 lg:grid-cols-3 gap-4"
       >
         <div className="lg:col-span-2 rounded-lg border border-[color:var(--border)] bg-[color:var(--bg-2)] overflow-hidden">
-          <div className="flex items-center justify-between px-4 py-3 border-b border-[color:var(--border)]">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 border-b border-[color:var(--border)]">
             <div>
               <div className="text-sm font-display font-semibold text-[color:var(--text-1)]">
                 Node activity
@@ -1796,7 +1768,7 @@ export function DashboardPage() {
             </div>
             <div className="flex items-center gap-2">
               <RefreshButton onClick={() => void refetchActivityTiles()} isPending={activityQueries.some((q) => q.isFetching)} />
-              <div className="flex items-center gap-0.5 rounded-md bg-[color:var(--bg-3)] p-0.5 text-[12px]" role="tablist" aria-label="Time range">
+              <div className="flex items-center gap-0.5 whitespace-nowrap rounded-md bg-[color:var(--bg-3)] p-0.5 text-[12px]" role="tablist" aria-label="Time range">
                 <button
                   type="button"
                   role="tab"
@@ -1846,22 +1818,12 @@ export function DashboardPage() {
             </div>
           </div>
           <div className="p-4">
-            <ChartLegend
-              palette={palette}
-              onChange={setPaletteEntry}
-              onReset={resetPalette}
+            <ActivityChart
+              series={chartSeries}
+              intervalLabel={chartInterval}
+              events={activityEvents}
+              status={activityStatus}
             />
-            <Suspense
-              fallback={(
-                <div className="mt-2 min-h-[200px] animate-pulse rounded-md bg-[color:var(--bg-3)]" aria-label="Loading node activity chart" />
-              )}
-            >
-              <ActivityLineChart
-                series={chartSeries}
-                intervalLabel={activityInterval === '7d' ? '7d' : activityInterval === '12h' ? '12h' : '24h'}
-                palette={palette}
-              />
-            </Suspense>
           </div>
         </div>
 
@@ -1952,116 +1914,104 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* ── Bottom-mid: Environments (2/3) + Top platforms (1/3) ─────────── */}
-      <section aria-label="Environments" aria-busy={isLoading} className="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        {/* Env table spans 2 columns at lg+ */}
-        <div className="lg:col-span-2">
-          <div className="flex items-center justify-between mb-3">
-            <h2 className="text-sm font-display font-semibold text-[color:var(--text-1)]">
-              Environments
-            </h2>
-            <div className="flex items-center gap-2">
-              {data && (
-                <span className="text-xs text-[color:var(--text-3)] tabular-nums">
-                  {data.environments.length} env{data.environments.length !== 1 ? 's' : ''}
-                </span>
-              )}
-              <RefreshButton onClick={() => void refetch()} isPending={isLoading} />
-            </div>
+      {/* ── Environments ─────────────────────────────────────────────────── */}
+      <section aria-label="Environments" aria-busy={isLoading}>
+        <div className="flex items-center justify-between mb-3">
+          <h2 className="text-sm font-display font-semibold text-[color:var(--text-1)]">
+            Environments
+          </h2>
+          <div className="flex items-center gap-2">
+            {data && (
+              <span className="text-xs text-[color:var(--text-3)] tabular-nums">
+                {data.environments.length} env{data.environments.length !== 1 ? 's' : ''}
+              </span>
+            )}
+            <RefreshButton onClick={() => void refetch()} isPending={isLoading} />
           </div>
-
-          {isLoading ? (
-            <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--bg-2)] overflow-hidden">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <div
-                  key={i}
-                  className="grid grid-cols-[1.6fr_0.6fr_0.6fr_0.6fr_0.6fr_0.9fr_0.5fr] gap-3 px-4 h-11 items-center border-b border-[color:var(--border)] last:border-0"
-                >
-                  <Skeleton className="h-3 w-32" />
-                  <Skeleton className="h-3 w-8 justify-self-end" />
-                  <Skeleton className="h-3 w-8 justify-self-end" />
-                  <Skeleton className="h-3 w-8 justify-self-end" />
-                  <Skeleton className="h-3 w-8 justify-self-end" />
-                  <Skeleton className="h-3 w-16 justify-self-end" />
-                  <Skeleton className="h-3 w-10 justify-self-end" />
-                </div>
-              ))}
-            </div>
-          ) : isError ? (
-            <EmptyState
-              icon={
-                <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-10 h-10 text-[color:var(--danger)]">
-                  <circle cx="12" cy="12" r="10" />
-                  <path d="M12 8v4M12 16h.01" />
-                </svg>
-              }
-              title={is401 ? 'Session expired. Please log in again.' : 'Failed to load stats.'}
-              description={is401 ? undefined : 'Check the API connection and try again.'}
-              action={
-                !is401 ? (
-                  <button
-                    onClick={() => void refetch()}
-                    className="text-sm font-medium text-[color:var(--signal)] hover:underline"
-                  >
-                    Retry
-                  </button>
-                ) : undefined
-              }
-            />
-          ) : data?.environments.length === 0 ? (
-            <EmptyState
-              icon={
-                <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-10 h-10">
-                  <path d="M3 12h6v9H3zM15 3h6v9h-6zM3 3h6v6H3zM15 15h6v6h-6z" />
-                </svg>
-              }
-              title={t('dashboardExt.panels.noEnvsConfigured')}
-              description={t('dashboardExt.panels.contactAdmin')}
-            />
-          ) : (
-            <EnvTable envs={envTableRows} />
-          )}
         </div>
 
-        {/* Top platforms — right column */}
-        <div>
-          {isLoading || isError ? (
+        {isLoading ? (
+          <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--bg-2)] overflow-hidden">
+            {Array.from({ length: 4 }).map((_, i) => (
+              <div
+                key={i}
+                className="grid grid-cols-[1.6fr_0.6fr_0.6fr_0.6fr_0.6fr_0.9fr_0.5fr] gap-3 px-4 h-11 items-center border-b border-[color:var(--border)] last:border-0"
+              >
+                <Skeleton className="h-3 w-32" />
+                <Skeleton className="h-3 w-8 justify-self-end" />
+                <Skeleton className="h-3 w-8 justify-self-end" />
+                <Skeleton className="h-3 w-8 justify-self-end" />
+                <Skeleton className="h-3 w-8 justify-self-end" />
+                <Skeleton className="h-3 w-16 justify-self-end" />
+                <Skeleton className="h-3 w-10 justify-self-end" />
+              </div>
+            ))}
+          </div>
+        ) : isError ? (
+          <EmptyState
+            icon={
+              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-10 h-10 text-[color:var(--danger)]">
+                <circle cx="12" cy="12" r="10" />
+                <path d="M12 8v4M12 16h.01" />
+              </svg>
+            }
+            title={is401 ? 'Session expired. Please log in again.' : 'Failed to load stats.'}
+            description={is401 ? undefined : 'Check the API connection and try again.'}
+            action={
+              !is401 ? (
+                <button
+                  onClick={() => void refetch()}
+                  className="text-sm font-medium text-[color:var(--signal)] hover:underline"
+                >
+                  Retry
+                </button>
+              ) : undefined
+            }
+          />
+        ) : data?.environments.length === 0 ? (
+          <EmptyState
+            icon={
+              <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className="w-10 h-10">
+                <path d="M3 12h6v9H3zM15 3h6v9h-6zM3 3h6v6H3zM15 15h6v6h-6z" />
+              </svg>
+            }
+            title={t('dashboardExt.panels.noEnvsConfigured')}
+            description={t('dashboardExt.panels.contactAdmin')}
+          />
+        ) : (
+          <EnvTable envs={envTableRows} />
+        )}
+      </section>
+
+      {/* ── Fleet composition + osquery versions ─────────────────────────── */}
+      <div className="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+        <Suspense
+          fallback={<div aria-hidden className="h-[474px] animate-pulse rounded-lg bg-[color:var(--bg-3)]" />}
+        >
+          <FleetCompositionChart environments={data?.environments} isError={isError} />
+        </Suspense>
+
+        <section aria-label="osquery agent versions">
+          <div className="flex items-center justify-between mb-3">
+            <h2 className="text-sm font-display font-semibold text-[color:var(--text-1)]">
+              osquery agent versions
+            </h2>
+            <RefreshButton onClick={() => void refetchVersions()} isPending={versionsLoading} />
+          </div>
+          {versionsLoading ? (
             <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--bg-2)] p-5 min-h-[160px]">
               <Skeleton className="h-4 w-32 mb-3" />
-              <Skeleton className="h-2 w-full rounded-full mb-3" />
               <div className="space-y-1.5">
                 {Array.from({ length: 4 }).map((_, i) => (
                   <Skeleton key={i} className="h-3 w-full" />
                 ))}
               </div>
             </div>
-          ) : data ? (
-            <TopPlatformsPanel counts={data.platform_counts} total={data.total_nodes} />
-          ) : null}
-        </div>
-      </section>
-
-      {/* ── osquery versions panel ───────────────────────────────────────── */}
-      <section aria-label="osquery agent versions">
-        <div className="flex items-center justify-between mb-3">
-          <h2 className="text-sm font-display font-semibold text-[color:var(--text-1)]">
-            osquery agent versions
-          </h2>
-          <RefreshButton onClick={() => void refetchVersions()} isPending={versionsLoading} />
-        </div>
-        {versionsLoading ? (
-          <div className="rounded-xl border border-[color:var(--border)] bg-[color:var(--bg-2)] p-5 min-h-[160px]">
-            <Skeleton className="h-4 w-32 mb-3" />
-            <div className="space-y-1.5">
-              {Array.from({ length: 4 }).map((_, i) => (
-                <Skeleton key={i} className="h-3 w-full" />
-              ))}
-            </div>
-          </div>
-        ) : (
-          <OsqueryVersionsPanel versions={versionCounts ?? []} />
-        )}
-      </section>
+          ) : (
+            <OsqueryVersionsPanel versions={versionCounts ?? []} />
+          )}
+        </section>
+      </div>
 
       {/* ── Activity feed + Endpoint health ────────────────────────────── */}
       <section aria-label={t('dashboardExt.panels.activityTitle')} className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -2112,6 +2062,9 @@ export function DashboardPage() {
           onRefresh={() => void refetchActivityTiles()}
         />
       </section>
+
+      {/* ── Hourly events per node ───────────────────────────────────────── */}
+      {effectiveEnv && <FleetActivityHeatmap env={effectiveEnv} />}
 
       {/* ── Recently seen nodes ─────────────────────────────────────────── */}
       <section aria-label="Recently seen nodes" aria-busy={recentlySeenLoading}>

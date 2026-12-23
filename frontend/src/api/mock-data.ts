@@ -9,7 +9,8 @@
 
 import type { AdminTag, CarveDetail, DistributedQuery, NodePosture, NodesPagedResponse, OsqueryNode, OsqueryTable, PostureScore, QueryResultsResponse, SavedQuery } from "./types";
 import type { AuditLogsPagedResponse } from "./audit";
-import type { NodeActivityBucket, NodeTileSeries, StatsResponse } from "./stats";
+import type { Features } from "./features";
+import type { EnvStats, NodeActivityBucket, NodeTileSeries, StatsResponse } from "./stats";
 
 export type MockApiResult = { matched: true; data: unknown } | { matched: false };
 
@@ -321,6 +322,28 @@ const mockNodes: OsqueryNode[] = [
   makeNode(12, "legacy-db-02", "linux", "5.18.1", 264, [mockTags[0], mockTags[2]], "NL", "high"),
 ];
 
+// Other environments, so fleet-wide panels have something to compare. "lab" has
+// no nodes. Queries, carves and audit entries exist only in "dev". The PURE marks
+// let production builds drop these.
+const mockEnvNodes: Record<string, OsqueryNode[]> = {
+  dev: mockNodes,
+  corp: /* @__PURE__ */ Array.from({ length: 9 }, (_, index) => {
+    const platform = index < 6 ? "darwin" : index < 8 ? "windows" : "linux";
+    const hostname = `${platform === "darwin" ? "mbp" : platform === "windows" ? "win" : "lnx"}-corp-${String(index + 1).padStart(2, "0")}`;
+    return { ...makeNode(31 + index, hostname, platform, "5.24.0", index * 11, [], "US"), environment: "corp", environment_id: 2 };
+  }),
+  production: /* @__PURE__ */ Array.from({ length: 17 }, (_, index) => {
+    const platform = index < 13 ? "linux" : "windows";
+    return { ...makeNode(51 + index, `prod-${platform === "linux" ? "app" : "iis"}-${String(index + 1).padStart(2, "0")}`, platform, index % 4 ? "5.24.0" : "5.22.0", index / 5, [], "DE"), environment: "production", environment_id: 3 };
+  }),
+  lab: [],
+};
+const allMockNodes = /* @__PURE__ */ Object.values(mockEnvNodes).flat();
+
+function envFixtures<T>(env: string, items: T[]): T[] {
+  return env !== "dev" && env in mockEnvNodes ? [] : items;
+}
+
 function makeQuery(id: number, name: string, query: string, state: "active" | "completed" | "expired" | "deleted", expected: number, executions: number, errors = 0, type = "query"): DistributedQuery {
   return {
     id,
@@ -348,7 +371,58 @@ function makeQuery(id: number, name: string, query: string, state: "active" | "c
   };
 }
 
-let mockQueries: DistributedQuery[] = [makeQuery(1, "incident-network-connections", "SELECT * FROM process_open_sockets;", "active", 12, 9, 1), makeQuery(2, "browser-extension-audit", "SELECT * FROM chrome_extensions;", "active", 7, 4), makeQuery(3, "unsigned-kernel-modules", "SELECT * FROM kernel_modules WHERE signed = 0;", "completed", 8, 8), makeQuery(4, "launch-items-review", "SELECT * FROM launchd;", "completed", 2, 2), makeQuery(5, "stale-local-admins", "SELECT * FROM users WHERE uid = 0;", "expired", 12, 10, 2)];
+let mockQueries: DistributedQuery[] = [makeQuery(1, "incident-network-connections", "SELECT * FROM process_open_sockets;", "active", 12, 9, 1), makeQuery(2, "browser-extension-audit", "SELECT * FROM chrome_extensions;", "active", 7, 4), makeQuery(3, "unsigned-kernel-modules", "SELECT * FROM kernel_modules WHERE signed = 0;", "completed", 8, 8), makeQuery(4, "launch-items-review", "SELECT * FROM launchd;", "completed", 2, 2), makeQuery(5, "stale-local-admins", "SELECT * FROM users WHERE uid = 0;", "expired", 12, 10, 2), makeQuery(6, "running-processes", "SELECT pid, parent, name, path, cmdline FROM processes;", "active", 9, 6, 1)];
+
+/** osquery sends every column as a string. */
+function processRow(pid: number, parent: number, name: string, path = "", cmdline = path): Record<string, string> {
+  return { pid: String(pid), parent: String(parent), name, path, cmdline };
+}
+
+function processRows(node: OsqueryNode): Record<string, string>[] {
+  if (node.platform === "darwin") {
+    return [
+      processRow(1, 0, "launchd", "/sbin/launchd"),
+      processRow(88, 1, "logd", "/usr/libexec/logd"),
+      processRow(143, 1, "WindowServer", "/System/Library/PrivateFrameworks/SkyLight.framework/Resources/WindowServer", "WindowServer -daemon"),
+      processRow(301, 1, "osqueryd", "/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd", "osqueryd --flagfile=/private/var/osquery/osquery.flags"),
+      processRow(302, 301, "osqueryd", "/opt/osquery/lib/osquery.app/Contents/MacOS/osqueryd", "osqueryd"),
+      processRow(610, 1, "Terminal", "/System/Applications/Utilities/Terminal.app/Contents/MacOS/Terminal"),
+      processRow(612, 610, "login", "/usr/bin/login", "login -pf local-user"),
+      processRow(613, 612, "zsh", "/bin/zsh", "-zsh"),
+      processRow(702, 613, "node", "/opt/homebrew/bin/node", "node server.js"),
+      processRow(655, 1, "Google Chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+      ...Array.from({ length: 8 }, (_, index) => processRow(660 + index, 655, "Google Chrome Helper", "/Applications/Google Chrome.app/Contents/Frameworks/Google Chrome Helper", "Google Chrome Helper --type=renderer")),
+    ];
+  }
+  if (node.platform === "windows") {
+    return [
+      processRow(4, 0, "System"),
+      processRow(612, 520, "wininit.exe", "C:\\Windows\\System32\\wininit.exe", "wininit.exe"),
+      processRow(748, 612, "services.exe", "C:\\Windows\\System32\\services.exe"),
+      processRow(1204, 748, "svchost.exe", "C:\\Windows\\System32\\svchost.exe", "svchost.exe -k netsvcs -p"),
+      processRow(2310, 748, "osqueryd.exe", "C:\\Program Files\\osquery\\osqueryd\\osqueryd.exe"),
+      // Its parent has already exited.
+      processRow(4120, 4066, "explorer.exe", "C:\\Windows\\explorer.exe"),
+      processRow(5012, 4120, "powershell.exe", "C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe", "powershell.exe -NoLogo"),
+      processRow(5188, 5012, "whoami.exe", "C:\\Windows\\System32\\whoami.exe", "whoami /all"),
+    ];
+  }
+  return [
+    processRow(1, 0, "systemd", "/usr/lib/systemd/systemd", "/sbin/init"),
+    processRow(2, 0, "kthreadd"),
+    ...Array.from({ length: 72 }, (_, index) => processRow(3 + index, 2, `kworker/${Math.floor(index / 4)}:${index % 4}`)),
+    processRow(412, 1, "systemd-journald", "/usr/lib/systemd/systemd-journald"),
+    processRow(701, 1, "osqueryd", "/opt/osquery/bin/osqueryd", "/opt/osquery/bin/osqueryd --flagfile /etc/osquery/osquery.flags"),
+    processRow(709, 701, "osqueryd", "/opt/osquery/bin/osqueryd"),
+    processRow(820, 1, "nginx", "/usr/sbin/nginx", "nginx: master process /usr/sbin/nginx"),
+    ...Array.from({ length: 4 }, (_, index) => processRow(821 + index, 820, "nginx", "/usr/sbin/nginx", "nginx: worker process")),
+    processRow(903, 1, "sshd", "/usr/sbin/sshd", "sshd: /usr/sbin/sshd -D"),
+    processRow(1412, 903, "sshd", "/usr/sbin/sshd", "sshd: deploy [priv]"),
+    processRow(1418, 1412, "bash", "/usr/bin/bash", "-bash"),
+    processRow(1502, 1418, "python3", "/usr/bin/python3", "python3 /srv/tools/rotate.py --verbose"),
+    processRow(1510, 1502, "curl", "/usr/bin/curl", "curl -fsS https://updates.example.com/manifest.json"),
+  ];
+}
 
 let mockSavedQueries: SavedQuery[] = [
   { id: 1, created_at: ago(48 * DAY), updated_at: ago(4 * DAY), name: "Listening ports", creator: "admin", query: "SELECT pid, port, protocol, address FROM listening_ports;", environment_id: 1 },
@@ -363,14 +437,36 @@ let mockCarves: DistributedQuery[] = [
   { ...makeQuery(23, "nginx-access-logs", "/var/log/nginx/access.log", "expired", 4, 2, 1, "carve"), carve_status: "EXPIRED" },
 ];
 
-const mockAudit: AuditLogsPagedResponse["items"] = [
-  { id: 1, created_at: ago(4 * 60 * 1000), service: "osctrl-api", username: "admin", line: "ran query incident-network-connections against 12 nodes", log_type: 4, severity: 1, source_ip: "127.0.0.1", environment_id: 1, env_uuid: "dev" },
-  { id: 2, created_at: ago(19 * 60 * 1000), service: "osctrl-api", username: "security-bot", line: "tagged edge-prod-03.sfo with needs-attention", log_type: 6, severity: 1, source_ip: "10.24.0.8", environment_id: 1, env_uuid: "dev" },
-  { id: 3, created_at: ago(42 * 60 * 1000), service: "osctrl-tls", username: "node", line: "node mbp-sloane enrolled successfully", log_type: 3, severity: 0, source_ip: "10.24.0.23", environment_id: 1, env_uuid: "dev" },
-  { id: 4, created_at: ago(2 * HOUR), service: "osctrl-api", username: "admin", line: "created carve collect-suspicious-binary", log_type: 5, severity: 1, source_ip: "127.0.0.1", environment_id: 1, env_uuid: "dev" },
-  { id: 5, created_at: ago(5 * HOUR), service: "osctrl-api", username: "admin", line: "updated environment dev configuration", log_type: 7, severity: 1, source_ip: "127.0.0.1", environment_id: 1, env_uuid: "dev" },
-  { id: 6, created_at: ago(9 * HOUR), service: "osctrl-api", username: "admin", line: "logged in", log_type: 1, severity: 0, source_ip: "127.0.0.1", environment_id: 0 },
+type AuditFixture = [age: number, username: string, logType: number, line: string, env?: string];
+
+// The dashboard matches the server's wording (pkg/auditlog), so keep to it.
+const auditFixtures: AuditFixture[] = [
+  [4 * 60 * 1000, "admin", 4, "user admin created new query: SELECT * FROM process_open_sockets;"],
+  [6 * 60 * 1000, "security-bot", 4, "user security-bot created new query: SELECT pid, parent, name, path, cmdline FROM processes;"],
+  [19 * 60 * 1000, "security-bot", 6, "tagged edge-prod-03.sfo with needs-attention"],
+  [42 * 60 * 1000, "node", 3, "node mbp-sloane enrolled successfully"],
+  [2 * HOUR, "admin", 5, "user admin created new carve for: /tmp/update-agent"],
+  [5 * HOUR, "admin", 7, "user admin performed configuration action: config patch on env dev"],
+  [5 * HOUR + 30_000, "admin", 7, "user admin performed configuration action: intervals patch on env dev: config=300 log=60 query=60"],
+  [9 * HOUR, "admin", 1, "logged in", ""],
+  [15 * HOUR, "security-bot", 4, "user security-bot created new query: SELECT * FROM chrome_extensions;"],
+  [21 * HOUR, "admin", 4, "user admin created new query: SELECT * FROM kernel_modules WHERE signed = 0;"],
+  [2 * DAY, "admin", 5, "user admin created new carve for: /var/log/nginx/access.log"],
+  [3 * DAY + 4 * HOUR, "admin", 7, "user admin performed configuration action: config patch on env dev"],
+  [5 * DAY, "security-bot", 4, "user security-bot created new query: SELECT * FROM launchd;"],
 ];
+const mockAudit: AuditLogsPagedResponse["items"] = /* @__PURE__ */ auditFixtures.map(([age, username, log_type, line, env = "dev"], index) => ({
+  id: auditFixtures.length - index,
+  created_at: ago(age),
+  service: username === "node" ? "osctrl-tls" : "osctrl-api",
+  username,
+  line,
+  log_type,
+  severity: log_type === 1 || log_type === 3 ? 0 : 1,
+  source_ip: username === "admin" ? "127.0.0.1" : "10.24.0.8",
+  environment_id: env ? 1 : 0,
+  ...(env && { env_uuid: env }),
+}));
 
 function activeNode(node: OsqueryNode) {
   return Date.parse(node.last_seen) >= now - 72 * HOUR;
@@ -389,12 +485,15 @@ function platformCounts(nodes: OsqueryNode[]) {
   return counts;
 }
 
-function tileSeries(seed = 1, days = 2): NodeTileSeries {
+/** Whole UTC days up to today, with the hours still to come left at zero. */
+function tileSeries(seed = 1, days = 2, level = 1, lastSeen = now): NodeTileSeries {
   const length = Math.max(24, days * 24);
+  const start = Math.floor(now / DAY) * DAY + DAY - length * HOUR;
   const make = (offset: number, scale: number) =>
     Array.from({ length }, (_, index) => {
+      if (start + index * HOUR > lastSeen) return 0;
       const wave = Math.sin((index + seed + offset) / 4) + 1;
-      return index % (9 + offset) === 0 ? 0 : Math.round(wave * scale + ((index + seed) % 3));
+      return index % (9 + offset) === 0 ? 0 : Math.round((wave * scale + ((index + seed) % 3)) * level);
     });
   const config = make(1, 2);
   const status = make(2, 8);
@@ -407,7 +506,7 @@ function tileSeries(seed = 1, days = 2): NodeTileSeries {
   const enroll = make(6, 0.35);
   const total = status.map((_, index) => status[index] + result[index] + config[index] + query_read[index] + query_write[index] + enroll[index]);
   return {
-    start: new Date(now - (length - 1) * HOUR).toISOString(),
+    start: new Date(start).toISOString(),
     bucket_seconds: 3600,
     enroll,
     status_error,
@@ -418,6 +517,13 @@ function tileSeries(seed = 1, days = 2): NodeTileSeries {
     query_write,
     total,
   };
+}
+
+function nodeTiles(uuid: string, days: number): NodeTileSeries {
+  const node = allMockNodes.find((item) => item.uuid === uuid);
+  if (!node) return tileSeries(1, days);
+  // A spread of quiet and busy nodes, silent once they stop checking in.
+  return tileSeries(node.id, days, [1, 0.3, 4, 20, 60][node.id % 5], Date.parse(node.last_seen));
 }
 
 const NODE_ACTIVITY_INTERVAL_HOURS: Record<string, number> = {
@@ -507,41 +613,45 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
     return hit(mockOsqueryTables);
   }
 
+  if (method === "GET" && pathname === "/api/v1/features") {
+    return hit({ posture: true, service_config: false, accelerated: false, file_explorer: false } satisfies Features);
+  }
+
   // Dashboard and activity surfaces.
   if (method === "GET" && pathname.startsWith("/api/v1/environments/inactive-hours/")) {
     return hit({ override_hours: null, inactive_hours: 72, source: "default" });
   }
   if (method === "GET" && pathname === "/api/v1/stats") {
-    const active = mockNodes.filter(activeNode).length;
-    const activeQueries = mockQueries.filter((query) => query.active).length;
-    const activeCarves = mockCarves.filter((carve) => carve.active).length;
+    const environments: EnvStats[] = Object.entries(mockEnvNodes).map(([name, nodes]) => {
+      const active = nodes.filter(activeNode).length;
+      return {
+        uuid: name,
+        name,
+        inactive_hours: 72,
+        active,
+        inactive: nodes.length - active,
+        total: nodes.length,
+        active_queries: envFixtures(name, mockQueries).filter((query) => query.active).length,
+        active_carves: envFixtures(name, mockCarves).filter((carve) => carve.active).length,
+        platform_counts: platformCounts(nodes),
+      };
+    });
+    const active = allMockNodes.filter(activeNode).length;
     const stats: StatsResponse = {
-      total_nodes: mockNodes.length,
+      total_nodes: allMockNodes.length,
       active_nodes: active,
-      inactive_nodes: mockNodes.length - active,
+      inactive_nodes: allMockNodes.length - active,
       inactive_hours: 72,
-      total_active_queries: activeQueries,
-      total_active_carves: activeCarves,
-      platform_counts: platformCounts(mockNodes),
-      environments: [
-        {
-          uuid: "dev",
-          name: "dev",
-          inactive_hours: 72,
-          active,
-          inactive: mockNodes.length - active,
-          total: mockNodes.length,
-          active_queries: activeQueries,
-          active_carves: activeCarves,
-          platform_counts: platformCounts(mockNodes),
-        },
-      ],
+      total_active_queries: mockQueries.filter((query) => query.active).length,
+      total_active_carves: mockCarves.filter((carve) => carve.active).length,
+      platform_counts: platformCounts(allMockNodes),
+      environments,
     };
     return hit(stats);
   }
   if (method === "GET" && pathname === "/api/v1/stats/osquery-versions") {
     const counts = new Map<string, number>();
-    for (const node of mockNodes) counts.set(node.osquery_version, (counts.get(node.osquery_version) ?? 0) + 1);
+    for (const node of allMockNodes) counts.set(node.osquery_version, (counts.get(node.osquery_version) ?? 0) + 1);
     return hit([...counts].map(([version, count]) => ({ version, count })).sort((a, b) => b.count - a.count));
   }
   if (method === "GET" && pathname.includes("/api/v1/stats/activity/env-tiles/")) {
@@ -550,12 +660,12 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   if (method === "GET" && pathname.includes("/api/v1/stats/activity/node-tiles-batch/")) {
     const uuids = (url.searchParams.get("uuids") ?? "").split(",").filter(Boolean);
     const days = Number(url.searchParams.get("days") ?? 2);
-    return hit(Object.fromEntries(uuids.map((uuid, index) => [uuid, tileSeries(index + 1, days)])));
+    // One node is left out, as the server does for nodes it will not report on.
+    return hit(Object.fromEntries(uuids.filter((uuid) => uuid !== "mock-node-010").map((uuid) => [uuid, nodeTiles(uuid, days)])));
   }
   if (method === "GET" && pathname.includes("/api/v1/stats/activity/node-tiles/")) {
     const uuid = pathname.split("/").at(-1) ?? "";
-    const seed = mockNodes.findIndex((node) => node.uuid === uuid) + 1;
-    return hit(tileSeries(Math.max(seed, 1), Number(url.searchParams.get("days") ?? 2)));
+    return hit(nodeTiles(uuid, Number(url.searchParams.get("days") ?? 2)));
   }
   if (method === "GET" && pathname.includes("/api/v1/stats/activity/node-batch/")) {
     const uuids = (url.searchParams.get("uuids") ?? "").split(",").filter(Boolean);
@@ -573,14 +683,15 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   // Nodes list, detail, logs, and posture.
   const nodeDetail = pathname.match(/^\/api\/v1\/nodes\/[^/]+\/node\/([^/]+)$/);
   if (method === "GET" && nodeDetail) {
-    return hit(mockNodes.find((node) => node.uuid === decodeURIComponent(nodeDetail[1])) ?? mockNodes[0]);
+    return hit(allMockNodes.find((node) => node.uuid === decodeURIComponent(nodeDetail[1])) ?? mockNodes[0]);
   }
   const nodeList = pathname.match(/^\/api\/v1\/nodes\/([^/]+)$/);
   if (method === "GET" && nodeList) {
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
     const status = url.searchParams.get("status");
     const platform = url.searchParams.get("platform");
-    const filtered = mockNodes.filter((node) => {
+    const nodes = mockEnvNodes[decodeURIComponent(nodeList[1])] ?? mockNodes;
+    const filtered = nodes.filter((node) => {
       if (q && !`${node.hostname} ${node.localname} ${node.ip_address} ${node.uuid}`.toLowerCase().includes(q)) return false;
       if (status === "active" && !activeNode(node)) return false;
       if (status === "inactive" && activeNode(node)) return false;
@@ -607,18 +718,41 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   }
   if (method === "GET" && /\/posture\/score$/.test(pathname)) {
     const uuid = pathname.split("/").at(-3) ?? mockNodes[0].uuid;
+    // As in pkg/posture: a warning costs a quarter of the weight, a failure all of it.
+    const weights = { critical: 30, high: 20, medium: 10, low: 5 };
+    const control = (id: number, category: string, title: string, severity: keyof typeof weights, status: "pass" | "warn" | "fail", detail: string) => ({
+      category,
+      control_id: `OSCTRL-${id}`,
+      framework: "CIS",
+      title,
+      description: `${title}.`,
+      status,
+      severity,
+      score: status === "fail" ? weights[severity] : status === "warn" ? Math.floor(weights[severity] / 4) : 0,
+      max_score: weights[severity],
+      detail,
+    });
+    const controls = [
+      control(1, "disk_encryption", "Disk encryption enabled", "critical", "pass", "Encryption is enabled."),
+      control(2, "users", "No unexpected local admins", "high", "warn", "One account requires review."),
+      control(3, "users", "No accounts without a password", "medium", "pass", "None found."),
+      control(4, "ssh_keys", "SSH keys are encrypted", "medium", "fail", "Two unencrypted keys."),
+      control(5, "ssh_keys", "No stale authorized keys", "low", "pass", "None found."),
+      control(6, "listening_ports", "No unexpected listening ports", "high", "warn", "Port 8080 is open."),
+      control(7, "patches", "Security updates installed", "high", "warn", "Three updates pending."),
+      control(8, "startup_items", "No unsigned startup items", "medium", "pass", "None found."),
+    ];
+    const sum = (key: "score" | "max_score") => controls.reduce((total, item) => total + item[key], 0);
+    const count = (status: string) => controls.filter((item) => item.status === status).length;
     const score: PostureScore = {
       node_uuid: uuid,
       timestamp: ago(2 * HOUR),
-      total_score: 24,
+      total_score: Math.round((100 * sum("score")) / sum("max_score")),
       risk_level: "medium",
-      pass_count: 8,
-      warn_count: 2,
-      fail_count: 1,
-      controls: [
-        { category: "hardening", control_id: "OSCTRL-1", framework: "CIS", title: "Disk encryption enabled", description: "System disk should be encrypted.", status: "pass", severity: "high", score: 0, max_score: 20, detail: "Encryption is enabled." },
-        { category: "access", control_id: "OSCTRL-2", framework: "CIS", title: "No unexpected local admins", description: "Administrative access should be constrained.", status: "warn", severity: "medium", score: 8, max_score: 12, detail: "One account requires review." },
-      ],
+      pass_count: count("pass"),
+      warn_count: count("warn"),
+      fail_count: count("fail"),
+      controls,
     };
     return hit(score);
   }
@@ -635,25 +769,29 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   }
 
   // Distributed queries and their results.
-  const queryList = pathname.match(/^\/api\/v1\/queries\/[^/]+\/list\/([^/]+)$/);
+  const queryList = pathname.match(/^\/api\/v1\/queries\/([^/]+)\/list\/([^/]+)$/);
   if (method === "GET" && queryList) {
-    const target = decodeURIComponent(queryList[1]);
+    const target = decodeURIComponent(queryList[2]);
     const q = (url.searchParams.get("q") ?? "").toLowerCase();
-    const filtered = mockQueries.filter((query) => queryStateMatches(query, target) && (!q || `${query.name} ${query.creator} ${query.query}`.toLowerCase().includes(q)));
+    const filtered = envFixtures(queryList[1], mockQueries).filter((query) => queryStateMatches(query, target) && (!q || `${query.name} ${query.creator} ${query.query}`.toLowerCase().includes(q)));
     return hit(page(filtered, url.searchParams));
   }
   const queryResults = pathname.match(/^\/api\/v1\/queries\/[^/]+\/results\/([^/]+)$/);
   if (method === "GET" && queryResults) {
     const name = decodeURIComponent(queryResults[1]);
-    const items = mockNodes.slice(0, 7).map((node, index) => ({
-      id: index + 1,
-      created_at: ago((index + 1) * 4 * 60 * 1000),
-      uuid: node.uuid,
-      environment: "dev",
-      name,
-      data: JSON.stringify({ hostname: node.hostname, platform: node.platform, pid: 400 + index, path: `/usr/bin/mock-${index}` }),
-      status: index === 5 ? 1 : 0,
-    }));
+    const items = mockNodes.slice(0, 7).map((node, index) => {
+      const failed = index === 5;
+      const rows = name === "running-processes" ? processRows(node) : [{ hostname: node.hostname, platform: node.platform, pid: String(400 + index), path: `/usr/bin/mock-${index}` }];
+      return {
+        id: index + 1,
+        created_at: ago((index + 1) * 4 * 60 * 1000),
+        uuid: node.uuid,
+        environment: "dev",
+        name,
+        data: JSON.stringify({ name, status: failed ? 1 : 0, message: failed ? "query failed" : "", result: failed ? [] : rows }),
+        status: failed ? 1 : 0,
+      };
+    });
     return hit({ ...page(items, url.searchParams), since: ago(HOUR) } satisfies QueryResultsResponse);
   }
   const queryAction = pathname.match(/^\/api\/v1\/queries\/[^/]+\/(delete|expire|complete)\/([^/]+)$/);
@@ -701,15 +839,15 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   }
 
   // Carves and carve detail.
-  const carvePath = pathname.match(/^\/api\/v1\/carves\/[^/]+(?:\/([^/]+))?$/);
+  const carvePath = pathname.match(/^\/api\/v1\/carves\/([^/]+)(?:\/([^/]+))?$/);
   if (carvePath) {
-    const name = carvePath[1] ? decodeURIComponent(carvePath[1]) : undefined;
+    const name = carvePath[2] ? decodeURIComponent(carvePath[2]) : undefined;
     if (method === "GET" && !name) {
       const target = url.searchParams.get("target") ?? "all";
       const q = (url.searchParams.get("q") ?? "").toLowerCase();
       return hit(
         page(
-          mockCarves.filter((carve) => queryStateMatches(carve, target) && (!q || `${carve.name} ${carve.path}`.toLowerCase().includes(q))),
+          envFixtures(carvePath[1], mockCarves).filter((carve) => queryStateMatches(carve, target) && (!q || `${carve.name} ${carve.path}`.toLowerCase().includes(q))),
           url.searchParams,
         ),
       );
@@ -748,7 +886,13 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   if (method === "POST" && /^\/api\/v1\/tags\/[^/]+\/(add|edit|remove)$/.test(pathname)) return hit({ data: "Mock tag action completed" });
   if (method === "GET" && pathname === "/api/v1/audit-logs") {
     const qType = url.searchParams.get("type");
-    const filtered = qType ? mockAudit.filter((item) => item.log_type === Number(qType)) : mockAudit;
+    const envUuid = url.searchParams.get("env_uuid");
+    const since = Date.parse(url.searchParams.get("since") ?? "");
+    const until = Date.parse(url.searchParams.get("until") ?? "");
+    const filtered = mockAudit.filter((item) => {
+      const created = Date.parse(item.created_at);
+      return (!qType || item.log_type === Number(qType)) && (!envUuid || item.env_uuid === envUuid) && !(created < since) && !(created > until);
+    });
     return hit(page(filtered, url.searchParams));
   }
 
