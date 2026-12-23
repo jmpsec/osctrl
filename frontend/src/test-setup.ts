@@ -16,7 +16,7 @@ Object.defineProperty(window, 'scrollTo', {
   writable: true,
 });
 
-// BKLiT's responsive charts use ResizeObserver through Visx. jsdom does not
+// The dashboard chart tracks its container with ResizeObserver. jsdom does not
 // provide it, so component tests need a no-op observer implementation.
 class TestResizeObserver implements ResizeObserver {
   observe() {}
