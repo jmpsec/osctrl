@@ -90,18 +90,20 @@ type OsqueryVersionCount struct {
 	Count   int64  `json:"count"`
 }
 
-// GetOsqueryVersionCounts returns the per-version node counts across every
-// environment the caller's already filtered down to (no env arg — the dashboard
-// renders fleet-wide; if a per-env variant is wanted later it lives next to
-// this one). Sorted by count DESC so the most-common version sits first.
-// One GROUP BY query.
-func GetOsqueryVersionCounts(db *gorm.DB) ([]OsqueryVersionCount, error) {
-	var rows []OsqueryVersionCount
+// GetOsqueryVersionCounts returns the per-version node counts across the given
+// environments, which the caller must limit to those the user can access.
+// Without any it returns an empty list. Sorted by count DESC so the most-common
+// version sits first. One GROUP BY query.
+func GetOsqueryVersionCounts(db *gorm.DB, envIDs []uint) ([]OsqueryVersionCount, error) {
+	rows := []OsqueryVersionCount{}
+	if len(envIDs) == 0 {
+		return rows, nil
+	}
 	err := db.Model(&OsqueryNode{}).
 		Select("osquery_version AS version, COUNT(*) AS count").
-		Where("osquery_version <> ''").
+		Where("environment_id IN ? AND osquery_version <> ''", envIDs).
 		Group("osquery_version").
-		Order("count DESC").
+		Order("count DESC, osquery_version").
 		Scan(&rows).Error
 	if err != nil {
 		return nil, err

@@ -404,8 +404,8 @@ func (n *NodeManager) UUIDsByEnv(envID uint) ([]string, error) {
 }
 
 // GetOsqueryVersionCounts wrapper.
-func (n *NodeManager) GetOsqueryVersionCounts() ([]OsqueryVersionCount, error) {
-	return GetOsqueryVersionCounts(n.DB)
+func (n *NodeManager) GetOsqueryVersionCounts(envIDs []uint) ([]OsqueryVersionCount, error) {
+	return GetOsqueryVersionCounts(n.DB, envIDs)
 }
 
 // UpdateMetadata records the metadata osquery decorates its log batches with

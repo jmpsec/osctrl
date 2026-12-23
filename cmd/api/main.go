@@ -1426,7 +1426,7 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	muxAPI.Handle(
 		"GET "+_apiPath(apiStatsPath),
 		handlerAuthCheck(http.HandlerFunc(handlersApi.StatsHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
-	// API: fleet-wide osquery version breakdown for dashboard's hygiene panel.
+	// API: osquery version breakdown across accessible environments for dashboard's hygiene panel.
 	muxAPI.Handle(
 		"GET "+_apiPath(apiStatsPath)+"/osquery-versions",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.OsqueryVersionsHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
