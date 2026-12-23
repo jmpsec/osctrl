@@ -7,7 +7,9 @@ import { cn } from '$/lib/cn';
 import {
   buildProcessTree,
   expandableProcesses,
+  INITIAL_ROWS,
   initialExpansion,
+  visibleProcesses,
   type ProcessHost,
 } from './process-tree';
 import { ProcessTreeList } from './ProcessTreeList';
@@ -44,7 +46,7 @@ export function ProcessTreePanel({
   const { t } = useTranslation();
   const { formatNumber, formatDateTime } = useLocale();
   const selectId = useId();
-  const [view, setView] = useState<'diagram' | 'list'>('diagram');
+  const [chosenView, setView] = useState<'diagram' | 'list' | null>(null);
   const [chosenUuid, setChosenUuid] = useState<string | null>(null);
   // What the user opened, kept by pid so a refresh does not undo it.
   const [opened, setOpened] = useState<{ uuid: string; pids: ReadonlySet<number> } | null>(null);
@@ -53,6 +55,10 @@ export function ProcessTreePanel({
   const rows = host?.rows;
   const tree = useMemo(() => buildProcessTree(rows ?? []), [rows]);
   const initial = useMemo(() => initialExpansion(tree), [tree]);
+  // A real host can have hundreds of processes directly under its first one. That
+  // reads as a list, not as a diagram, so start there unless the user chose.
+  const crowded = useMemo(() => visibleProcesses(tree, initial).length > INITIAL_ROWS, [tree, initial]);
+  const view = chosenView ?? (crowded ? 'list' : 'diagram');
   const expanded = opened && opened.uuid === host?.uuid ? opened.pids : initial;
 
   const partial = totalPages > 1 && (

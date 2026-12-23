@@ -200,11 +200,18 @@ describe('buildActivityOption', () => {
 
 describe('timeTicks', () => {
   it.each<[ActivityInterval, string[]]>([
-    ['12h', ['4:00 AM', '6:00 AM', '8:00 AM', '10:00 AM']],
+    ['12h', ['4:00 AM', '6:00 AM', '8:00 AM']],
     ['24h', ['6:00 PM', '12:00 AM', '6:00 AM']],
     ['7d', ['9 Mon', '10 Tue', '11 Wed', '12 Thu', '13 Fri']],
   ])('labels round local times across %s, clear of both ends', (interval, labels) => {
     expect(timeTicks(activityWindow(interval, NOW)).map(({ label }) => label)).toEqual(labels);
+  });
+});
+
+describe('timeTicks beside dated captions', () => {
+  it('leaves more room at both ends', () => {
+    const range = activityWindow('24h', NOW);
+    expect(timeTicks(range, true).map(({ label }) => label)).toEqual(['12:00 AM']);
   });
 });
 

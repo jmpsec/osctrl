@@ -70,6 +70,14 @@ describe('ProcessTreePanel', () => {
     expect(container.querySelector('svg')).toHaveTextContent('alpha');
   });
 
+  it('starts with the list when a process has too many children to draw, until told otherwise', async () => {
+    const rows = [{ pid: 1, parent: 0 }, ...Array.from({ length: 700 }, (_, i) => ({ pid: i + 2, parent: 1 }))];
+    render(panel({ hosts: [host('uuid-a', rows)] }));
+    expect(screen.getByRole('tree')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'diagram' }));
+    expect(screen.queryByRole('tree')).not.toBeInTheDocument();
+  });
+
   it('says what the tree leaves out', () => {
     const rows = [...CHAIN, CHAIN[0], { pid: 'x', parent: '0' }, { pid: 40, parent: 39 }, { pid: 50, parent: 50 }];
     render(panel({ hosts: [host('uuid-a', rows, 2)], page: 2, totalPages: 3 }));

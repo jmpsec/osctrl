@@ -202,7 +202,7 @@ export function buildProcessTree(rows: readonly unknown[]): ProcessTree {
 }
 
 const INITIAL_DEPTH = 3;
-const INITIAL_ROWS = 60;
+export const INITIAL_ROWS = 60;
 const INITIAL_MIN_ROWS = 10;
 
 /**
