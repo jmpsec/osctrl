@@ -48,7 +48,7 @@ import { cn } from '$/lib/cn';
 import { formatRelative } from '$/lib/time';
 import { useFleetUpdates } from '$/lib/live-updates';
 import type { DistributedQuery } from '$/api/types';
-import { useActivityEvents } from './activity-events';
+import { hourOf, useActivityEvents } from './activity-events';
 import { FleetActivityHeatmap } from './FleetActivityHeatmap';
 
 // ---------------------------------------------------------------------------
@@ -71,10 +71,18 @@ export interface ActivitySeries {
   query: number[];
   statusError: number[];
   total: number[];
+  /** When the first bucket starts, in epoch milliseconds. NaN without data. */
+  start: number;
+  bucketMs: number;
 }
+
+/** The parts of an ActivitySeries that hold one count per bucket. */
+export type ActivityCounts = Exclude<keyof ActivitySeries, 'start' | 'bucketMs'>;
 
 function emptySeries(n: number): ActivitySeries {
   return {
+    start: NaN,
+    bucketMs: 3_600_000,
     status: new Array<number>(n).fill(0),
     result: new Array<number>(n).fill(0),
     config: new Array<number>(n).fill(0),
@@ -88,6 +96,8 @@ function tileSeriesToActivity(tiles: NodeTileSeries | undefined): ActivitySeries
   if (!tiles) return emptySeries(0);
   const n = tiles.total.length;
   return {
+    start: Date.parse(tiles.start),
+    bucketMs: tiles.bucket_seconds * 1000,
     status: tiles.status.map((v) => v),
     result: tiles.result.map((v) => v),
     config: tiles.config.map((v) => v),
@@ -98,14 +108,18 @@ function tileSeriesToActivity(tiles: NodeTileSeries | undefined): ActivitySeries
   };
 }
 
-function sliceSeries(series: ActivitySeries, start: number, end?: number): ActivitySeries {
+/** Like Array.slice on every count, moving the start time along with them. */
+function sliceSeries(series: ActivitySeries, from: number, to?: number): ActivitySeries {
+  const first = from < 0 ? Math.max(0, series.total.length + from) : from;
   return {
-    status: series.status.slice(start, end),
-    result: series.result.slice(start, end),
-    config: series.config.slice(start, end),
-    query: series.query.slice(start, end),
-    statusError: series.statusError.slice(start, end),
-    total: series.total.slice(start, end),
+    start: series.start + first * series.bucketMs,
+    bucketMs: series.bucketMs,
+    status: series.status.slice(first, to),
+    result: series.result.slice(first, to),
+    config: series.config.slice(first, to),
+    query: series.query.slice(first, to),
+    statusError: series.statusError.slice(first, to),
+    total: series.total.slice(first, to),
   };
 }
 
@@ -297,13 +311,17 @@ function ChartLegend({
     (key) => palette[key] !== DEFAULT_PALETTE[key],
   );
 
+  // Stale data can end before the current hour, which then has no count to show.
+  const last = series.total.length - 1;
+  const isCurrent = series.start + last * series.bucketMs === hourOf(Date.now());
+
   return (
     <div
       className="mb-2 flex min-h-7 flex-wrap items-center gap-x-1 gap-y-1"
       aria-label="Chart series. Select a series to change its color."
     >
       {(Object.keys(DEFAULT_PALETTE) as ChartCategory[]).map((key) => {
-        const latest = series[key === 'error' ? 'statusError' : key].at(-1);
+        const latest = isCurrent ? series[key === 'error' ? 'statusError' : key][last] ?? 0 : undefined;
         return (
           <label
             key={key}
@@ -1622,7 +1640,8 @@ export function DashboardPage() {
   // The Redis day-blob is aligned to UTC midnight, so the series always has
   // 24 (or 168 for 7d) hourly buckets — but the current hour is in the
   // middle, with future hours padded as zeros. Trim at the current hour so
-  // "now" is always the rightmost data point.
+  // hours that have not happened yet are not drawn. A stale response can end
+  // before the current hour.
   //
   // Both series are memoized because the chart redraws when they change. The
   // hour is a dependency so they also move on when only time has passed.
@@ -1630,10 +1649,10 @@ export function DashboardPage() {
   const currentHour = Math.floor(Date.now() / 3_600_000);
   const trimmedSeries = useMemo(() => {
     const series = tileSeriesToActivity(tiles);
-    const startMs = tiles ? Date.parse(tiles.start) : NaN;
-    if (series.total.length === 0 || Number.isNaN(startMs)) return series;
-    const currentHourIdx = Math.floor(currentHour - startMs / 3_600_000);
-    return sliceSeries(series, 0, Math.max(1, currentHourIdx + 1));
+    const currentBucket = Math.floor((currentHour * 3_600_000 - series.start) / series.bucketMs);
+    return Number.isNaN(currentBucket)
+      ? series
+      : sliceSeries(series, 0, Math.max(1, currentBucket + 1));
   }, [tiles, currentHour]);
   // Slice the trailing window (12h/24h/7d of hourly buckets) from the
   // trimmed series so the chart is a true "last N hours" view regardless of

@@ -17,7 +17,7 @@ import {
   type ActivityEventKind,
   type TimeRange,
 } from './activity-events';
-import type { ActivitySeries, ChartCategory, ChartPalette } from './DashboardPage';
+import type { ActivityCounts, ActivitySeries, ChartCategory, ChartPalette } from './DashboardPage';
 
 export type ActivityInterval = '12h' | '24h' | '7d';
 export type ActivityChartOption = ComposeOption<
@@ -29,7 +29,7 @@ export type ActivityChartOption = ComposeOption<
   | MarkPointComponentOption
 >;
 
-export const CATEGORIES: Array<{ key: ChartCategory; source: keyof ActivitySeries }> = [
+export const CATEGORIES: Array<{ key: ChartCategory; source: ActivityCounts }> = [
   { key: 'status', source: 'status' },
   { key: 'result', source: 'result' },
   { key: 'config', source: 'config' },
@@ -94,13 +94,17 @@ export function clampZoom(zoom: TimeRange | null, window: TimeRange): TimeRange 
   return zoomBetween(zoom.from, zoom.to, window);
 }
 
-/** Hourly counts, oldest first. The last count belongs to the current hour. */
+/**
+ * The counts inside the window, oldest first, each at the time its own bucket
+ * starts. Hours the server has not reported, as when a refresh has failed since,
+ * have no point.
+ */
 export function activityPoints(series: ActivitySeries, window: TimeRange) {
   const count = Math.max(...CATEGORIES.map(({ source }) => series[source].length));
   return Array.from({ length: count }, (_, index) => ({
-    time: window.to - (count - 1 - index) * HOUR_MS,
+    time: series.start + index * series.bucketMs,
     values: CATEGORIES.map(({ source }) => series[source][index] ?? 0),
-  }));
+  })).filter(({ time }) => time >= window.from && time <= window.to);
 }
 
 export function formatHour(time: number, interval: ActivityInterval): string {
