@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jmpsec/osctrl/pkg/version"
 )
 
 func TestValidateTLSConfigValuesAcceptsKafkaAndMultipleLoggers(t *testing.T) {
@@ -112,6 +114,30 @@ func TestValidateOsctrldRateLimits(t *testing.T) {
 		}
 		if err := ValidateTLSConfigValues(TLSConfiguration{Service: YAMLConfigurationService{Auth: AuthNone}, RateLimits: &d}); err == nil {
 			t.Errorf("%s: ValidateTLSConfigValues accepted an invalid limit", name)
+		}
+	}
+}
+
+func TestResolveVersionCheckURL(t *testing.T) {
+	for raw, want := range map[string]string{
+		"":                              version.VersionDataURL,
+		"http://10.0.0.5:8080/v.json":   "http://10.0.0.5:8080/v.json",
+		"https://mirror.internal/v?a=b": "https://mirror.internal/v?a=b",
+	} {
+		if got, err := ResolveVersionCheckURL(raw); err != nil || got != want {
+			t.Errorf("ResolveVersionCheckURL(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, raw := range []string{
+		"mirror.internal/v.json", "/v.json", "//mirror.internal/v.json", "https:///v.json",
+		"https://:443/v.json", "https:v.json", "ftp://mirror.internal/v.json",
+		"file:///etc/passwd", " https://mirror.internal/v.json", "https://user:hunter2@[bad/v.json",
+	} {
+		_, err := ResolveVersionCheckURL(raw)
+		if err == nil {
+			t.Errorf("ResolveVersionCheckURL(%q) accepted an invalid URL", raw)
+		} else if strings.Contains(err.Error(), "hunter2") {
+			t.Errorf("error leaks the URL's password: %v", err)
 		}
 	}
 }

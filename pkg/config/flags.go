@@ -353,9 +353,16 @@ func initServiceFlags(params *ServiceParameters) []cli.Flag {
 		&cli.BoolFlag{
 			Name:        "version-check",
 			Value:       true,
-			Usage:       "Check stats.osctrl.net at startup (and for the health page) for the suggested osctrl release. Set to false on hosts without outbound internet access.",
+			Usage:       "Check --version-check-url at startup (and for the health page) for the suggested osctrl release. Set to false on hosts without outbound internet access.",
 			Sources:     cli.EnvVars("SERVICE_VERSION_CHECK"),
 			Destination: &params.Service.VersionCheck,
+		},
+		&cli.StringFlag{
+			Name:        "version-check-url",
+			Value:       version.VersionDataURL,
+			Usage:       "Absolute http/https URL the version check fetches release data from, such as an internal mirror. Empty means the default. Not used when --version-check=false.",
+			Sources:     cli.EnvVars("SERVICE_VERSION_CHECK_URL"),
+			Destination: &params.Service.VersionCheckURL,
 		},
 		&cli.BoolFlag{
 			Name:        "vuln-enabled",

@@ -121,11 +121,15 @@ service:
   # heartbeat, and cached upgrade status. Requires a service restart to
   # change.
   healthEnabled: false
-  # Check https://stats.osctrl.net/version_data.json at startup and log
+  # Fetch versionCheckURL at startup and log
   # whether this build is at least the suggested release. Set to false on
   # hosts without outbound internet access; with healthEnabled the
   # health page then shows the check as not run. Default true.
   versionCheck: true
+  # Where the version check fetches release data from, such as an
+  # internal mirror. Must be an absolute http/https URL. Empty or omitted
+  # means the default below. Not used when versionCheck is false.
+  versionCheckURL: https://stats.osctrl.net/version_data.json
   # Enable vulnerability monitoring. When false (default), no
   # vulnerability routes are registered, no tables are created and no
   # advisory feeds are downloaded. When true, osctrl-api downloads OSV and

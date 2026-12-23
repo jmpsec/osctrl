@@ -402,6 +402,18 @@ func TestUpdateSection_InvalidJSON(t *testing.T) {
 	assert.Contains(t, err.Error(), "not valid JSON")
 }
 
+// A bad version check URL would stop the next start once written to YAML.
+func TestUpdateSection_VersionCheckURL(t *testing.T) {
+	db := setupTestDB(t)
+	m := &ServiceConfigManager{DB: db}
+	require.NoError(t, m.Seed(config.ServiceTLS, testTLSParams(), 0))
+
+	_, err := m.UpdateSection(config.ServiceTLS, "service", `{"VersionCheckURL":"ftp://mirror"}`, 0)
+	require.ErrorContains(t, err, "version check URL")
+	_, err = m.UpdateSection(config.ServiceTLS, "service", `{"VersionCheckURL":"https://mirror.internal/v.json"}`, 0)
+	require.NoError(t, err)
+}
+
 // UpdateSection must reject an unknown service.
 func TestUpdateSection_UnknownService(t *testing.T) {
 	db := setupTestDB(t)

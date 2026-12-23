@@ -178,13 +178,13 @@ func init() {
 }
 
 // Retrieve latest release information and compare, unless --version-check is off
-func checkLatestRelease(enabled bool) {
+func checkLatestRelease(enabled bool, url string) {
 	if !enabled {
 		log.Info().Msg("Version check disabled (--version-check=false)")
 		return
 	}
 	log.Info().Msg("Checking for the latest release...")
-	latest, err := version.RetrieveVersionData(version.VersionDataURL)
+	latest, err := version.RetrieveVersionData(url)
 	if err != nil {
 		log.Err(err).Msg("Error retrieving latest release information")
 		return
@@ -432,6 +432,13 @@ func osctrlService() {
 	if err := serviceConfigMgr.Resolve(config.ServiceTLS, flagParams, settings.NoEnvironmentID); err != nil {
 		log.Fatal().Msgf("Error resolving service config - %v", err)
 	}
+	// The version checks start here so database overrides apply to them. The
+	// URL is resolved again because an override may be empty.
+	flagParams.Service.VersionCheckURL, err = config.ResolveVersionCheckURL(flagParams.Service.VersionCheckURL)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Error in the stored service config")
+	}
+	go checkLatestRelease(flagParams.Service.VersionCheck, flagParams.Service.VersionCheckURL)
 	// Carves are built from the resolved config so DB overrides apply.
 	log.Info().Msg("Initialize carves")
 	filecarves, err = carves.CreateFileCarvesFromConfig(db.Conn, flagParams.Carver)
@@ -992,7 +999,8 @@ func cliAction(ctx context.Context, cmd *cli.Command) error {
 		}
 		flagParams = loadedYAMLToServiceParams(serviceConfiguration, flagParams.ServiceConfigFile)
 	}
-	return nil
+	flagParams.Service.VersionCheckURL, err = config.ResolveVersionCheckURL(flagParams.Service.VersionCheckURL)
+	return err
 }
 
 func initializeLoggers(cfg config.YAMLConfigurationService) {
@@ -1109,8 +1117,6 @@ func main() {
 			}
 			// Initialize service logger
 			initializeLoggers(*flagParams.Service)
-			// Analyze version and compare with the latest release, runs in a separate goroutine to not delay the service startup
-			go checkLatestRelease(flagParams.Service.VersionCheck)
 			// Service starts!
 			osctrlService()
 			return nil

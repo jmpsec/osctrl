@@ -96,10 +96,14 @@ service:
   # writes a heartbeat row (version, uptime, goroutines, worker
   # counters) every 60s. Requires a service restart to change.
   healthEnabled: false
-  # Check https://stats.osctrl.net/version_data.json at startup and log
+  # Fetch versionCheckURL at startup and log
   # whether this build is at least the suggested release. Set to false on
   # hosts without outbound internet access. Default true.
   versionCheck: true
+  # Where the version check fetches release data from, such as an
+  # internal mirror. Must be an absolute http/https URL. Empty or omitted
+  # means the default below. Not used when versionCheck is false.
+  versionCheckURL: https://stats.osctrl.net/version_data.json
   # Store software inventory from osctrl:vuln: scheduled queries for
   # vulnerability matching by osctrl-api. When false (default) those results
   # are discarded and no tables are created. Requires a restart.
