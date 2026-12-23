@@ -113,17 +113,23 @@ export function formatHour(time: number, interval: ActivityInterval): string {
 
 const TICK_HOURS = [1, 2, 3, 6, 12, 24];
 const MAX_TICKS = 6;
-// Closer to an end than this, a time would run into the caption there.
-const TICK_EDGE = 0.12;
+// Closer to an end than this, a time would run into the caption there. A zoomed
+// week has the longer captions, with a date and an hour.
+const TICK_EDGE = 0.2;
+const DATED_TICK_EDGE = 0.3;
 
 /** Round local times to label between the two ends of the visible range. */
-export function timeTicks({ from, to }: TimeRange): Array<{ time: number; label: string }> {
+export function timeTicks(
+  { from, to }: TimeRange,
+  datedEnds = false,
+): Array<{ time: number; label: string }> {
+  const edge = datedEnds ? DATED_TICK_EDGE : TICK_EDGE;
   const hours = (to - from) / HOUR_MS;
   const step = TICK_HOURS.find((size) => hours / size <= MAX_TICKS) ?? 24;
   const ticks = [];
   for (let time = from; time <= to; time += HOUR_MS) {
     const position = (time - from) / (to - from);
-    if (position < TICK_EDGE || position > 1 - TICK_EDGE) continue;
+    if (position < edge || position > 1 - edge) continue;
     const date = new Date(time);
     if (date.getHours() % step !== 0) continue;
     ticks.push({

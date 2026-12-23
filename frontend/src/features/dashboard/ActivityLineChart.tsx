@@ -230,7 +230,7 @@ export default function ActivityLineChart({
           style={{ marginLeft: PLOT_INSET.left, marginRight: PLOT_INSET.right }}
         >
           <span>{zoom ? formatHour(zoom.from, intervalLabel) : t(`charts.activity.ago.${intervalLabel}`)}</span>
-          {timeTicks(visible).map(({ time, label }) => (
+          {timeTicks(visible, zoom !== null && intervalLabel === '7d').map(({ time, label }) => (
             <span
               key={time}
               className="absolute hidden -translate-x-1/2 whitespace-nowrap md:block"
