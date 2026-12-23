@@ -1,3 +1,4 @@
+import { lazy, Suspense, useMemo, useState } from 'react';
 import { resourceRefetchInterval, useResourceUpdates } from '$/lib/live-updates';
 import { useParams, useNavigate, useSearch, Link } from '@tanstack/react-router';
 import { useTranslation } from 'react-i18next';
@@ -12,6 +13,11 @@ import { SkeletonRow } from '$/components/data/Skeleton';
 import { EmptyState } from '$/components/data/EmptyState';
 import { Pagination } from '$/components/data/Pagination';
 import { StatusBadge } from '$/components/data/StatusBadge';
+import { collectProcessHosts } from './process-tree';
+import { ProcessTreePanel } from './ProcessTreePanel';
+
+// Keeps ECharts out of the main bundle.
+const QueryProgressBar = lazy(() => import('./QueryProgressBar'));
 
 // ---------------------------------------------------------------------------
 // Status badge
@@ -108,6 +114,13 @@ export function QueryDetailPage() {
     uuidToHostname.set(n.uuid, n.hostname || n.localname || n.uuid);
   }
 
+  // Results with pid and parent columns can also be shown as a tree.
+  const [resultView, setResultView] = useState<'table' | 'tree'>('table');
+  const processHosts = useMemo(
+    () => collectProcessHosts(resultsData?.items),
+    [resultsData?.items],
+  );
+
   // Redirect to login on 401
   if ((metaError && metaErr instanceof AuthError) || (resultsError && resultsErr instanceof AuthError)) {
     void navigate({ to: '/login' });
@@ -198,15 +211,6 @@ export function QueryDetailPage() {
         {query && (
           <div className="mt-2 flex flex-wrap gap-4 text-xs text-[color:var(--text-2)]">
             <span>{t('queryDetail.creator')} <strong className="text-[color:var(--text-1)]">{query.creator}</strong></span>
-            <span>
-              Progress:{' '}
-              <strong className="tabular-nums text-[color:var(--text-1)]">
-                {query.executions}/{query.expected}
-              </strong>
-              {query.errors > 0 && (
-                <span className="ml-1 text-[color:var(--danger)]">({query.errors} errors)</span>
-              )}
-            </span>
             <span>{t('queryDetail.typeLabel')} <strong className="text-[color:var(--text-1)]">{query.type}</strong></span>
             <span>{t('queryDetail.created')} <strong className="text-[color:var(--text-1)]" title={query.created_at}>{formatRelative(query.created_at)}</strong></span>
             <span>
@@ -220,6 +224,16 @@ export function QueryDetailPage() {
                   : 'never'}
               </strong>
             </span>
+          </div>
+        )}
+
+        {query && (
+          <div className="mt-3">
+            <Suspense
+              fallback={<div aria-hidden className="h-[60px] animate-pulse rounded-md bg-[color:var(--bg-3)]" />}
+            >
+              <QueryProgressBar query={query} />
+            </Suspense>
           </div>
         )}
 
@@ -286,7 +300,7 @@ export function QueryDetailPage() {
       </div>
 
       {/* ── Results section header ── */}
-      <div className="flex items-center gap-3 px-6 py-3 border-b border-[color:var(--border)]">
+      <div className="flex flex-wrap items-center gap-3 px-6 py-3 border-b border-[color:var(--border)]">
         <h2 className="text-sm font-semibold text-[color:var(--text-1)]">
           Results
           {totalItems > 0 && (
@@ -295,7 +309,30 @@ export function QueryDetailPage() {
             </span>
           )}
         </h2>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          {/* Still offered from the tree when a page has no process rows, as
+              it is the way back to the table. */}
+          {(processHosts.length > 0 || resultView === 'tree') && (
+            <div role="group" aria-label={t('charts.processTree.resultsView')} className="flex gap-1">
+              {(['table', 'tree'] as const).map((view) => (
+                <button
+                  key={view}
+                  type="button"
+                  aria-pressed={resultView === view}
+                  onClick={() => setResultView(view)}
+                  className={cn(
+                    'px-3 py-1 text-xs font-medium rounded-md',
+                    'border border-[color:var(--border)] text-[color:var(--text-2)]',
+                    'hover:text-[color:var(--text-1)] hover:bg-[color:var(--bg-3)] transition-colors',
+                    'focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--signal)]',
+                    resultView === view && 'bg-[color:var(--bg-3)] text-[color:var(--text-1)]',
+                  )}
+                >
+                  {view === 'table' ? t('charts.processTree.showTable') : t('charts.processTree.showTree')}
+                </button>
+              ))}
+            </div>
+          )}
           {/* Refresh button mirrors the legacy admin's "Refresh table" control.
               Automatic refresh is adaptive, and the explicit button keeps the
               same operator control when watching a distributed query land. */}
@@ -344,107 +381,118 @@ export function QueryDetailPage() {
           cells. Status is overlaid on the Created cell as a small badge so
           we don't sacrifice horizontal room to a near-always-"ok" column. */}
       <div className="flex-1 overflow-auto min-h-0">
-        <table className="w-full text-sm border-collapse">
-          <thead>
-            <tr className="border-b border-[color:var(--border)] bg-[color:var(--bg-0)] sticky top-0 z-10">
-              <th
-                scope="col"
-                className="w-[160px] px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide whitespace-nowrap"
-              >
-                Created
-              </th>
-              <th
-                scope="col"
-                className="w-[200px] px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide"
-              >
-                Node
-              </th>
-              <th
-                scope="col"
-                className="px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide"
-              >
-                Data
-              </th>
-            </tr>
-          </thead>
-
-          <tbody>
-            {/* Loading skeleton */}
-            {resultsLoading &&
-              Array.from({ length: 5 }).map((_, i) => (
-                <SkeletonRow key={i} cells={3} />
-              ))}
-
-            {/* Error state */}
-            {resultsError && !resultsLoading && (
-              <tr>
-                <td colSpan={3}>
-                  <EmptyState
-                    icon={
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <circle cx="12" cy="12" r="10" />
-                        <path d="M12 8v4M12 16h.01" />
-                      </svg>
-                    }
-                    title={resultsErr instanceof Error ? resultsErr.message : 'Failed to load results'}
-                  />
-                </td>
+        {resultView === 'tree' ? (
+          <ProcessTreePanel
+            hosts={processHosts}
+            hostnames={uuidToHostname}
+            page={page}
+            totalPages={totalPages}
+            isLoading={resultsLoading}
+            error={resultsError ? resultsErr : null}
+          />
+        ) : (
+          <table className="w-full text-sm border-collapse">
+            <thead>
+              <tr className="border-b border-[color:var(--border)] bg-[color:var(--bg-0)] sticky top-0 z-10">
+                <th
+                  scope="col"
+                  className="w-[160px] px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide whitespace-nowrap"
+                >
+                  Created
+                </th>
+                <th
+                  scope="col"
+                  className="w-[200px] px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide"
+                >
+                  Node
+                </th>
+                <th
+                  scope="col"
+                  className="px-4 py-3 text-left text-xs font-medium text-[color:var(--text-2)] uppercase tracking-wide"
+                >
+                  Data
+                </th>
               </tr>
-            )}
+            </thead>
 
-            {/* Empty state (HTTP 200, items: []) */}
-            {!resultsLoading && !resultsError && rows.length === 0 && (
-              <tr>
-                <td colSpan={3}>
-                  <EmptyState
-                    icon={
-                      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
-                        <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
-                      </svg>
-                    }
-                    title={t('queryDetail.noResultsYet')}
-                  />
-                </td>
-              </tr>
-            )}
+            <tbody>
+              {/* Loading skeleton */}
+              {resultsLoading &&
+                Array.from({ length: 5 }).map((_, i) => (
+                  <SkeletonRow key={i} cells={3} />
+                ))}
 
-            {/* Data rows */}
-            {!resultsLoading &&
-              !resultsError &&
-              rows.map((row) => {
-                const hostname = uuidToHostname.get(row.uuid);
-                return (
-                  <tr
-                    key={row.id}
-                    className="border-b border-[color:var(--border)] hover:bg-[color:var(--bg-3)] transition-colors align-top"
-                  >
-                    <td
-                      className="px-4 py-2 tabular-nums text-xs text-[color:var(--text-2)] whitespace-nowrap"
-                      title={row.createdAt}
+              {/* Error state */}
+              {resultsError && !resultsLoading && (
+                <tr>
+                  <td colSpan={3}>
+                    <EmptyState
+                      icon={
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <circle cx="12" cy="12" r="10" />
+                          <path d="M12 8v4M12 16h.01" />
+                        </svg>
+                      }
+                      title={resultsErr instanceof Error ? resultsErr.message : 'Failed to load results'}
+                    />
+                  </td>
+                </tr>
+              )}
+
+              {/* Empty state (HTTP 200, items: []) */}
+              {!resultsLoading && !resultsError && rows.length === 0 && (
+                <tr>
+                  <td colSpan={3}>
+                    <EmptyState
+                      icon={
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
+                          <path d="M21 11.5a8.38 8.38 0 01-.9 3.8 8.5 8.5 0 01-7.6 4.7 8.38 8.38 0 01-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 01-.9-3.8 8.5 8.5 0 014.7-7.6 8.38 8.38 0 013.8-.9h.5a8.48 8.48 0 018 8v.5z" />
+                        </svg>
+                      }
+                      title={t('queryDetail.noResultsYet')}
+                    />
+                  </td>
+                </tr>
+              )}
+
+              {/* Data rows */}
+              {!resultsLoading &&
+                !resultsError &&
+                rows.map((row) => {
+                  const hostname = uuidToHostname.get(row.uuid);
+                  return (
+                    <tr
+                      key={row.id}
+                      className="border-b border-[color:var(--border)] hover:bg-[color:var(--bg-3)] transition-colors align-top"
                     >
-                      <div className="flex items-center gap-2">
-                        <span>{formatRelative(row.createdAt)}</span>
-                        <ResultStatusBadge code={row.status} />
-                      </div>
-                    </td>
-                    <td className="px-4 py-2 text-xs">
-                      <Link
-                        to="/_app/env/$env/nodes/$uuid"
-                        params={{ env, uuid: row.uuid }}
-                        className="text-[color:var(--signal)] hover:underline"
-                        title={row.uuid}
+                      <td
+                        className="px-4 py-2 tabular-nums text-xs text-[color:var(--text-2)] whitespace-nowrap"
+                        title={row.createdAt}
                       >
-                        {hostname ?? `${row.uuid.slice(0, 8)}…`}
-                      </Link>
-                    </td>
-                    <td className="px-4 py-2">
-                      <ResultPayload results={row.results} parseError={row.parseError} />
-                    </td>
-                  </tr>
-                );
-              })}
-          </tbody>
-        </table>
+                        <div className="flex items-center gap-2">
+                          <span>{formatRelative(row.createdAt)}</span>
+                          <ResultStatusBadge code={row.status} />
+                        </div>
+                      </td>
+                      <td className="px-4 py-2 text-xs">
+                        <Link
+                          to="/_app/env/$env/nodes/$uuid"
+                          params={{ env, uuid: row.uuid }}
+                          className="text-[color:var(--signal)] hover:underline"
+                          title={row.uuid}
+                        >
+                          {hostname ?? `${row.uuid.slice(0, 8)}…`}
+                        </Link>
+                      </td>
+                      <td className="px-4 py-2">
+                        <ResultPayload results={row.results} parseError={row.parseError} />
+                      </td>
+                    </tr>
+                  );
+                })}
+            </tbody>
+          </table>
+        )}
       </div>
 
       {/* ── Pagination footer ── */}

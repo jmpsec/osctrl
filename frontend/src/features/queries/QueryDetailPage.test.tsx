@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -172,5 +172,58 @@ describe('QueryDetailPage', () => {
 
     await screen.findByText('SELECT 1;');
     expect(screen.queryByRole('button', { name: 'Complete query' })).not.toBeInTheDocument();
+  });
+
+  it('counts nodes that answered with an error as reported', async () => {
+    mockGetQuery.mockResolvedValue(makeQuery({ expected: 10, executions: 3, errors: 2 }));
+    renderWithProviders(makeTestRouter());
+
+    expect(
+      await screen.findByText('5 of 10 nodes reported (50%)', undefined, { timeout: 5_000 }),
+    ).toBeInTheDocument();
+  });
+
+  it('offers a process tree next to the table when results have pid and parent', async () => {
+    const user = userEvent.setup();
+    mockListNodes.mockResolvedValue({ items: [{ uuid: 'NODE-1', hostname: 'web-01', localname: '' }] });
+    mockListQueryResults.mockResolvedValue({
+      items: [{
+        id: 1, created_at: new Date().toISOString(), uuid: 'NODE-1', environment: 'test-env',
+        name: 'q_test_0001', status: 0,
+        data: JSON.stringify({ result: [
+          { pid: '1', parent: '0', name: 'init' },
+          { pid: '7', parent: '1', name: 'sshd' },
+        ] }),
+      }],
+      page: 1, page_size: 50, total_items: 1, total_pages: 1,
+    });
+    renderWithProviders(makeTestRouter());
+
+    const treeButton = await screen.findByRole('button', { name: 'Process tree' });
+    expect(screen.getByRole('columnheader', { name: 'pid' })).toBeInTheDocument();
+    expect(treeButton).toHaveAttribute('aria-pressed', 'false');
+
+    await user.click(treeButton);
+    expect(screen.queryByRole('columnheader', { name: 'pid' })).not.toBeInTheDocument();
+    await user.click(await screen.findByRole('button', { name: 'List' }));
+    const tree = screen.getByRole('tree', { name: 'Processes on web-01' });
+    expect(within(tree).getAllByRole('treeitem')).toHaveLength(2);
+
+    await user.click(screen.getByRole('button', { name: 'Table' }));
+    expect(screen.getByRole('columnheader', { name: 'pid' })).toBeInTheDocument();
+  });
+
+  it('has no process tree for other results', async () => {
+    mockListQueryResults.mockResolvedValue({
+      items: [{
+        id: 1, created_at: new Date().toISOString(), uuid: 'NODE-1', environment: 'test-env',
+        name: 'q_test_0001', status: 0, data: JSON.stringify({ result: [{ version: '5.24.0' }] }),
+      }],
+      page: 1, page_size: 50, total_items: 1, total_pages: 1,
+    });
+    renderWithProviders(makeTestRouter());
+
+    expect(await screen.findByText('5.24.0')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Process tree' })).not.toBeInTheDocument();
   });
 });
