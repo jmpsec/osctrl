@@ -1,8 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
+	"net/url"
 	"time"
+
+	"github.com/jmpsec/osctrl/pkg/version"
 )
 
 // Valid values for authentication in configuration
@@ -145,11 +149,28 @@ func validateRateLimit(name string, limit YAMLConfigurationRateLimit) error {
 	return nil
 }
 
+// ResolveVersionCheckURL returns the URL the version check fetches: raw, or
+// the default when raw is empty. The error leaves the value out because a
+// mirror URL may carry credentials.
+func ResolveVersionCheckURL(raw string) (string, error) {
+	if raw == "" {
+		return version.VersionDataURL, nil
+	}
+	u, err := url.Parse(raw)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
+		return "", errors.New("invalid version check URL (--version-check-url, SERVICE_VERSION_CHECK_URL or service.versionCheckURL): must be an absolute http or https URL")
+	}
+	return raw, nil
+}
+
 // Helper to validate the TLS configuration values
 func ValidateTLSConfigValues(cfg TLSConfiguration) error {
 	// Check if values are valid
 	if !validAuth[cfg.Service.Auth] {
 		return fmt.Errorf("invalid auth method: %s", cfg.Service.Auth)
+	}
+	if _, err := ResolveVersionCheckURL(cfg.Service.VersionCheckURL); err != nil {
+		return err
 	}
 	if cfg.Logger != nil {
 		if len(cfg.Logger.Types) > 0 {

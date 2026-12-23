@@ -239,6 +239,9 @@ func loadYAMLConfiguration(file string) (config.APIConfiguration, error) {
 	if !validAuth[cfg.Service.Auth] {
 		return cfg, fmt.Errorf("invalid auth method: '%s'", cfg.Service.Auth)
 	}
+	if _, err := config.ResolveVersionCheckURL(cfg.Service.VersionCheckURL); err != nil {
+		return cfg, err
+	}
 	if cfg.RateLimits != nil {
 		if err := config.ValidateRateLimits(*cfg.RateLimits, "login", "preAuth", "serviceConfigApply"); err != nil {
 			return cfg, err
@@ -285,13 +288,13 @@ func init() {
 }
 
 // Retrieve latest release information and compare, unless --version-check is off
-func checkLatestRelease(enabled bool) {
+func checkLatestRelease(enabled bool, url string) {
 	if !enabled {
 		log.Info().Msg("Version check disabled (--version-check=false)")
 		return
 	}
 	log.Info().Msg("Checking for the latest release...")
-	latest, err := version.RetrieveVersionData(version.VersionDataURL)
+	latest, err := version.RetrieveVersionData(url)
 	if err != nil {
 		log.Err(err).Msg("Error retrieving latest release information")
 		return
@@ -472,28 +475,9 @@ func osctrlAPIService() {
 	// API routes are not registered.
 	var healthMgr *health.Manager
 	var healthVersions *health.VersionCache
-	var versionCheckURL string // empty when the check is off
 	if flagParams.Service.HealthEnabled {
 		healthMgr = health.NewManager(db.Conn)
 		healthVersions = health.NewVersionCache(buildVersion)
-		// Seed from the boot check, then refresh daily. This is an external
-		// HTTP call, so reading the status must never trigger it. With
-		// --version-check=false the page reports the check as not run.
-		if flagParams.Service.VersionCheck {
-			versionCheckURL = version.VersionDataURL
-			go func() {
-				if err := healthVersions.Refresh(versionCheckURL); err != nil {
-					log.Err(err).Msg("error retrieving version data for health")
-				}
-				ticker := time.NewTicker(24 * time.Hour)
-				defer ticker.Stop()
-				for range ticker.C {
-					if err := healthVersions.Refresh(versionCheckURL); err != nil {
-						log.Err(err).Msg("error refreshing version data for health")
-					}
-				}
-			}()
-		}
 		log.Info().Msg("Health system enabled")
 	} else {
 		log.Info().Msg("Health system disabled (enable with --health-enabled)")
@@ -610,6 +594,32 @@ func osctrlAPIService() {
 	log.Info().Msg("Resolving service config from DB")
 	if err := serviceConfigMgr.Resolve(config.ServiceAPI, flagParams, settings.NoEnvironmentID); err != nil {
 		log.Fatal().Msgf("Error resolving service config - %v", err)
+	}
+	// The version checks start here so database overrides apply to them. The
+	// URL is resolved again because an override may be empty.
+	flagParams.Service.VersionCheckURL, err = config.ResolveVersionCheckURL(flagParams.Service.VersionCheckURL)
+	if err != nil {
+		log.Fatal().Err(err).Msg("Error in the stored service config")
+	}
+	go checkLatestRelease(flagParams.Service.VersionCheck, flagParams.Service.VersionCheckURL)
+	// Fill the health page's version cache now, then daily. This is an external
+	// HTTP call, so reading the status must never trigger it. With
+	// --version-check=false the page reports the check as not run.
+	var versionCheckURL string // empty when the check is off
+	if healthVersions != nil && flagParams.Service.VersionCheck {
+		versionCheckURL = flagParams.Service.VersionCheckURL
+		go func() {
+			if err := healthVersions.Refresh(versionCheckURL); err != nil {
+				log.Err(err).Msg("error retrieving version data for health")
+			}
+			ticker := time.NewTicker(24 * time.Hour)
+			defer ticker.Stop()
+			for range ticker.C {
+				if err := healthVersions.Refresh(versionCheckURL); err != nil {
+					log.Err(err).Msg("error refreshing version data for health")
+				}
+			}
+		}()
 	}
 	// Carves are built from the resolved config so DB overrides apply.
 	log.Info().Msg("Initialize carves")
@@ -2040,7 +2050,8 @@ func cliAction(ctx context.Context, cmd *cli.Command) error {
 		}
 		flagParams = loadedYAMLToServiceParams(serviceConfiguration, flagParams.ServiceConfigFile)
 	}
-	return nil
+	flagParams.Service.VersionCheckURL, err = config.ResolveVersionCheckURL(flagParams.Service.VersionCheckURL)
+	return err
 }
 
 func initializeLoggers(cfg config.YAMLConfigurationService) {
@@ -2170,8 +2181,6 @@ func main() {
 			}
 			// Initialize service logger
 			initializeLoggers(*flagParams.Service)
-			// Analyze version and compare with the latest release, runs in a separate goroutine to not delay the service startup
-			go checkLatestRelease(flagParams.Service.VersionCheck)
 			// Run the service
 			osctrlAPIService()
 			return nil

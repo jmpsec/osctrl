@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/version"
 	"github.com/urfave/cli/v3"
 )
 
@@ -379,4 +380,25 @@ func TestServiceVersionCheckFlagDefaultsOn(t *testing.T) {
 		return
 	}
 	t.Fatal("missing version-check service flag")
+}
+
+func TestServiceVersionCheckURLFlag(t *testing.T) {
+	params := &ServiceParameters{Service: &YAMLConfigurationService{}}
+	for _, flag := range initServiceFlags(params) {
+		f, ok := flag.(*cli.StringFlag)
+		if !ok || f.Name != "version-check-url" {
+			continue
+		}
+		if f.Value != version.VersionDataURL {
+			t.Fatalf("version-check-url default = %q, want %q", f.Value, version.VersionDataURL)
+		}
+		if f.Destination != &params.Service.VersionCheckURL {
+			t.Fatal("version-check-url flag does not wire Service.VersionCheckURL")
+		}
+		if got := f.Sources.EnvKeys(); len(got) != 1 || got[0] != "SERVICE_VERSION_CHECK_URL" {
+			t.Fatalf("version-check-url env vars = %v, want [SERVICE_VERSION_CHECK_URL]", got)
+		}
+		return
+	}
+	t.Fatal("missing version-check-url service flag")
 }

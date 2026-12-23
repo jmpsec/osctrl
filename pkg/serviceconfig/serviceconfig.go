@@ -505,6 +505,17 @@ func validateSectionValue(service, name, value string) error {
 	if !json.Valid([]byte(value)) {
 		return fmt.Errorf("value is not valid JSON")
 	}
+	if name == "service" {
+		// Saved values can be written back to the YAML file, where a bad URL
+		// would stop the next start.
+		var svc config.YAMLConfigurationService
+		if err := json.Unmarshal([]byte(value), &svc); err != nil {
+			return fmt.Errorf("unmarshal service: %w", err)
+		}
+		if _, err := config.ResolveVersionCheckURL(svc.VersionCheckURL); err != nil {
+			return err
+		}
+	}
 	if name == "osquery" {
 		var osquery config.YAMLConfigurationOsquery
 		if err := json.Unmarshal([]byte(value), &osquery); err != nil {
