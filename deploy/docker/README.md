@@ -33,13 +33,19 @@ Do not commit `.env`.
 
 ## TLS Certificate
 
-Generate the development certificate and private key from `deploy/docker/conf/tls/openssl.cnf`:
+Generate the development certificate and private key:
 
 ```bash
 make docker_dev_certs
 ```
 
-The generated `osctrl.crt` and `osctrl.key` are local development material and must not be committed. To customize names or subject alternative names, copy and edit `openssl.cnf.example` before generating the certificate.
+The generated `osctrl.crt` and `osctrl.key` are local development material and must not be committed. The certificate is issued for `osctrl.example.com`; pass `BASE_DOMAIN` to change the domain:
+
+```bash
+make docker_dev_certs BASE_DOMAIN=example.org
+```
+
+To customize anything else, such as subject alternative names, copy `deploy/docker/conf/tls/openssl.cnf.example` to `openssl.cnf` in the same directory and edit it. When `openssl.cnf` exists, it is used instead of the example.
 
 ## Build and Start
 

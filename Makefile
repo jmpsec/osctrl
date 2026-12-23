@@ -255,12 +255,16 @@ docker_dev_shell_postgres:
 docker_dev_shell_redis:
 	docker exec -it osctrl-redis-dev /bin/sh
 
-# Generate self-signed TLS certificates for docker dev environment
+# Generate self-signed TLS certificates for docker dev environment. Uses openssl.cnf
+# if present, otherwise openssl.cnf.example. BASE_DOMAIN defaults to example.com and is
+# filled in here because LibreSSL (stock macOS) does not support ENV:: in config files.
 docker_dev_certs:
+	sed 's/$${BASE_DOMAIN}/$(or $(BASE_DOMAIN),example.com)/g' \
+		$(or $(wildcard deploy/docker/conf/tls/openssl.cnf),deploy/docker/conf/tls/openssl.cnf.example) | \
 	openssl req -x509 -newkey rsa:4096 -sha256 -days 365 -nodes \
 		-keyout deploy/docker/conf/tls/osctrl.key \
 		-out deploy/docker/conf/tls/osctrl.crt \
-		-config deploy/docker/conf/tls/openssl.cnf
+		-config /dev/stdin
 
 # Build dev docker containers and run them (also generates new certificates)
 docker_dev_build:
