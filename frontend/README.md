@@ -96,7 +96,7 @@ frontend/
 └── scripts/          Build helpers, including Monaco asset staging
 ```
 
-The main frontend stack is React Query, TanStack Router, TanStack Table, Radix UI, Tailwind CSS, React Hook Form, Zod, Monaco Editor, Visx, Motion, and Lucide icons.
+The main frontend stack is React Query, TanStack Router, TanStack Table, Radix UI, Tailwind CSS, React Hook Form, Zod, Monaco Editor, Apache ECharts, and Lucide icons.
 
 ## API and Authorization
 
