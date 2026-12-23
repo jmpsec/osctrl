@@ -2,7 +2,7 @@ import type { LineSeriesOption } from 'echarts/charts';
 import type { GridComponentOption, TooltipComponentOption } from 'echarts/components';
 import type { ComposeOption } from 'echarts/core';
 import { activeLocaleTag, formatLocaleNumber } from '$/i18n/useLocale';
-import type { ActivitySeries, ChartCategory, ChartPalette } from './DashboardPage';
+import type { ActivityCounts, ActivitySeries, ChartCategory, ChartPalette } from './DashboardPage';
 
 export type ActivityInterval = '12h' | '24h' | '7d';
 export type ActivityChartOption = ComposeOption<
@@ -10,13 +10,13 @@ export type ActivityChartOption = ComposeOption<
 >;
 
 const HOUR_MS = 60 * 60 * 1000;
-const INTERVAL_MS: Record<ActivityInterval, number> = {
-  '12h': 12 * HOUR_MS,
-  '24h': 24 * HOUR_MS,
-  '7d': 7 * 24 * HOUR_MS,
+const INTERVAL_HOURS: Record<ActivityInterval, number> = {
+  '12h': 12,
+  '24h': 24,
+  '7d': 7 * 24,
 };
 
-const CATEGORIES: Array<{ key: ChartCategory; label: string; source: keyof ActivitySeries }> = [
+const CATEGORIES: Array<{ key: ChartCategory; label: string; source: ActivityCounts }> = [
   { key: 'status', label: 'Status logs', source: 'status' },
   { key: 'result', label: 'Query results', source: 'result' },
   { key: 'config', label: 'Config', source: 'config' },
@@ -91,9 +91,10 @@ export function buildActivityOption({
   animate: boolean;
 }): ActivityChartOption {
   const pointCount = Math.max(...CATEGORIES.map(({ source }) => series[source].length));
-  const start = now - INTERVAL_MS[interval];
-  const timeAt = (index: number) =>
-    pointCount > 1 ? start + (index / (pointCount - 1)) * INTERVAL_MS[interval] : now;
+  const timeAt = (index: number) => series.start + index * series.bucketMs;
+  // The axis covers the whole interval up to the current hour, so hours with no
+  // bucket stay empty instead of the others being stretched over them.
+  const currentHour = Math.floor(now / HOUR_MS) * HOUR_MS;
 
   return {
     animation: animate,
@@ -101,7 +102,12 @@ export function buildActivityOption({
     animationEasing: 'cubicOut',
     animationDurationUpdate: 420,
     grid: { top: 12, right: 8, bottom: 8, left: 8 },
-    xAxis: { type: 'time', show: false, min: 'dataMin', max: 'dataMax' },
+    xAxis: {
+      type: 'time',
+      show: false,
+      min: currentHour - (INTERVAL_HOURS[interval] - 1) * HOUR_MS,
+      max: currentHour,
+    },
     yAxis: {
       type: 'value',
       min: 0,
