@@ -13753,7 +13753,8 @@ paths:
         - stats
   /api/v1/stats/osquery-versions:
     get:
-      description: Returns fleet-wide osquery version counts.
+      description: Returns osquery version counts across the environments the user can
+        access.
       responses:
         "200":
           description: OK
