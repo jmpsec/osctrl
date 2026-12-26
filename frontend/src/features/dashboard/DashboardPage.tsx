@@ -64,10 +64,18 @@ export interface ActivitySeries {
   query: number[];
   statusError: number[];
   total: number[];
+  /** When the first bucket starts, in epoch milliseconds. NaN without data. */
+  start: number;
+  bucketMs: number;
 }
+
+/** The parts of an ActivitySeries that hold one count per bucket. */
+export type ActivityCounts = Exclude<keyof ActivitySeries, 'start' | 'bucketMs'>;
 
 function emptySeries(n: number): ActivitySeries {
   return {
+    start: NaN,
+    bucketMs: 3_600_000,
     status: new Array<number>(n).fill(0),
     result: new Array<number>(n).fill(0),
     config: new Array<number>(n).fill(0),
@@ -81,6 +89,8 @@ function tileSeriesToActivity(tiles: NodeTileSeries | undefined): ActivitySeries
   if (!tiles) return emptySeries(0);
   const n = tiles.total.length;
   return {
+    start: Date.parse(tiles.start),
+    bucketMs: tiles.bucket_seconds * 1000,
     status: tiles.status.map((v) => v),
     result: tiles.result.map((v) => v),
     config: tiles.config.map((v) => v),
@@ -88,6 +98,21 @@ function tileSeriesToActivity(tiles: NodeTileSeries | undefined): ActivitySeries
     // Tolerate a server that predates the status_error counter.
     statusError: (tiles.status_error ?? []).map((v) => v),
     total: tiles.total.map((v) => v),
+  };
+}
+
+/** Like Array.slice on every count, moving the start time along with them. */
+function sliceSeries(series: ActivitySeries, from: number, to?: number): ActivitySeries {
+  const first = from < 0 ? Math.max(0, series.total.length + from) : from;
+  return {
+    start: series.start + first * series.bucketMs,
+    bucketMs: series.bucketMs,
+    status: series.status.slice(first, to),
+    result: series.result.slice(first, to),
+    config: series.config.slice(first, to),
+    query: series.query.slice(first, to),
+    statusError: series.statusError.slice(first, to),
+    total: series.total.slice(first, to),
   };
 }
 
@@ -329,7 +354,7 @@ function ChartLegend({
   );
 }
 
-// BKLiT and Visx stay in a dashboard-only chunk so other routes do not pay
+// ECharts stays in a dashboard-only chunk so other routes do not pay
 // the chart runtime cost during their initial load.
 const ActivityLineChart = lazy(() => import('./ActivityLineChart'));
 
@@ -1631,47 +1656,20 @@ export function DashboardPage() {
   // The Redis day-blob is aligned to UTC midnight, so the series always has
   // 24 (or 168 for 7d) hourly buckets — but the current hour is in the
   // middle, with future hours padded as zeros. Trim at the current hour so
-  // "now" is always the rightmost data point.
-  const rawSeries: ActivitySeries = (() => {
-    if (effectiveEnv && tilesByUuid.has(effectiveEnv)) {
-      return tileSeriesToActivity(tilesByUuid.get(effectiveEnv));
-    }
-    return emptySeries(0);
-  })();
+  // hours that have not happened yet are not drawn. A stale response can end
+  // before the current hour.
   const tiles = effectiveEnv ? tilesByUuid.get(effectiveEnv) : undefined;
-  const trimmedSeries: ActivitySeries = (() => {
-    if (rawSeries.total.length === 0 || !tiles) return rawSeries;
-    const startMs = Date.parse(tiles.start);
-    if (Number.isNaN(startMs)) return rawSeries;
-    const currentHourIdx = Math.floor((Date.now() - startMs) / 3_600_000);
-    const cut = Math.max(1, Math.min(currentHourIdx + 1, rawSeries.total.length));
-    const trim = (arr: number[]) => arr.slice(0, cut);
-    return {
-      status: trim(rawSeries.status),
-      result: trim(rawSeries.result),
-      config: trim(rawSeries.config),
-      query: trim(rawSeries.query),
-      statusError: trim(rawSeries.statusError),
-      total: trim(rawSeries.total),
-    };
-  })();
+  const allSeries = tileSeriesToActivity(tiles);
+  const currentBucket = Math.floor((Date.now() - allSeries.start) / allSeries.bucketMs);
+  const trimmedSeries = Number.isNaN(currentBucket)
+    ? allSeries
+    : sliceSeries(allSeries, 0, Math.max(1, currentBucket + 1));
   // Slice the trailing window (12h/24h/7d of hourly buckets) from the
   // trimmed series so the chart is a true "last N hours" view regardless of
   // where the UTC day boundary falls.
   const windowHours =
     activityInterval === '7d' ? 168 : activityInterval === '12h' ? 12 : 24;
-  const chartSeries: ActivitySeries = (() => {
-    if (trimmedSeries.total.length <= windowHours) return trimmedSeries;
-    const slice = (arr: number[]) => arr.slice(-windowHours);
-    return {
-      status: slice(trimmedSeries.status),
-      result: slice(trimmedSeries.result),
-      config: slice(trimmedSeries.config),
-      query: slice(trimmedSeries.query),
-      statusError: slice(trimmedSeries.statusError),
-      total: slice(trimmedSeries.total),
-    };
-  })();
+  const chartSeries = sliceSeries(trimmedSeries, -windowHours);
   const [showErrorNodes, setShowErrorNodes] = useState(false);
 
   // ── Reported errors (24h) — status logs the fleet sent at osquery's ERROR

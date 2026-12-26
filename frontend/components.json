@@ -17,8 +17,5 @@
     "ui": "$/components/atoms",
     "lib": "$/lib",
     "hooks": "$/hooks"
-  },
-  "registries": {
-    "@bklit": "https://ui.bklit.com/r/{name}.json"
   }
 }

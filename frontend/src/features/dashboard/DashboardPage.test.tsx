@@ -1,3 +1,4 @@
+import { getInstanceByDom } from 'echarts/core';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { render, screen, waitFor, act, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -395,11 +396,33 @@ describe('DashboardPage', () => {
       { timeout: 5_000 },
     );
 
-    // BKLiT's responsive plot intentionally does not lay out in jsdom, so
+    // The plot has no size to lay out into in jsdom, so
     // verify the chart's accessible series contract through its legend.
     expect(chart).toHaveAccessibleName(/including reported errors/i);
     const errorColor = screen.getByLabelText('Change Reported errors color');
     expect(errorColor).toHaveValue('#ff4d4f');
+  });
+
+  it('draws each count at its own hour when the week has fewer buckets than hours', async () => {
+    // Seven UTC days, of which only the first hours of the last have passed.
+    const day = 24 * 60 * 60 * 1000;
+    const start = Math.floor(Date.now() / day) * day - 6 * day;
+    const spike = 30;
+    const counts = Array.from({ length: 7 * 24 }, (_, hour) => (hour === spike ? 9 : 0));
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockGetEnvActivityTiles.mockResolvedValue(makeTileSeries({
+      start: new Date(start).toISOString(),
+      status_error: counts, config: counts, status: counts, result: counts, query_read: counts, total: counts,
+    }));
+    renderWithProviders(makeTestRouter());
+    await userEvent.click(await screen.findByRole('tab', { name: '7 days' }));
+
+    const figure = await screen.findByRole('img', { name: /Node activity by category/i }, { timeout: 5_000 });
+    const chart = getInstanceByDom(figure.firstElementChild as HTMLElement)!;
+    await waitFor(() => {
+      const [status] = chart.getOption().series as Array<{ data: Array<[number, number]> }>;
+      expect(status.data.filter(([, value]) => value > 0)).toEqual([[start + spike * 60 * 60 * 1000, 9]]);
+    });
   });
 
   it('uses the selected environment threshold instead of the global default', async () => {
