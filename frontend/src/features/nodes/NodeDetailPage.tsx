@@ -1,4 +1,4 @@
-import { useState, useRef, useEffect, useMemo } from 'react';
+import { lazy, Suspense, useState, useRef, useEffect, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '$/lib/usePageTitle';
 import { useLocale } from '$/i18n/useLocale';
@@ -56,6 +56,9 @@ import { NodeVulnerabilitiesTab } from '$/features/vulnerabilities/NodeVulnerabi
 import { NodeBaselinesTab } from '$/features/baselines/NodeBaselinesTab';
 import { recomputePostureScore, controlKey } from './postureScore';
 import { appPath } from '$/lib/base-path'
+
+// Keeps ECharts out of the node page until the posture tab is opened.
+const PostureRadar = lazy(() => import('./PostureRadar'));
 
 // NodeHeatmapBucket is the merged per-node activity grid the heatmap renders.
 // status/result/query come from the DB-backed logging buckets (full history,
@@ -2399,7 +2402,7 @@ function PostureTab({ env, uuid }: { env: string; uuid: string }) {
     staleTime: 30_000,
     retry: 1,
   });
-  const { data: scoreData, isLoading: scoreLoading } = useQuery({
+  const { data: scoreData, isError: scoreFailed } = useQuery({
     queryKey: ['node-posture-score', env, uuid],
     queryFn: () => getNodePostureScore(env, uuid),
     staleTime: 30_000,
@@ -2409,6 +2412,11 @@ function PostureTab({ env, uuid }: { env: string; uuid: string }) {
   // by default so the displayed score starts identical to the server's.
   const [excludedControls, setExcludedControls] = useState<Set<string>>(() => new Set());
   useEffect(() => setExcludedControls(new Set()), [uuid]);
+  // The radar follows the same checkboxes as the score. Null means no controls.
+  const countedControls = useMemo(
+    () => scoreData && (scoreData.controls?.filter((c) => !excludedControls.has(controlKey(c))) ?? null),
+    [scoreData, excludedControls],
+  );
 
   if (isLoading) {
     return (
@@ -2463,6 +2471,13 @@ function PostureTab({ env, uuid }: { env: string; uuid: string }) {
             })
           }
         />
+      )}
+      {(scoreData || scoreFailed) && (
+        <Suspense
+          fallback={<div aria-hidden className="h-[404px] animate-pulse rounded-lg bg-[color:var(--bg-3)]" />}
+        >
+          <PostureRadar controls={countedControls} isError={scoreFailed} />
+        </Suspense>
       )}
       {data.map((item) => (
         <PostureCard key={item.category} item={item} />

@@ -599,6 +599,36 @@ describe('NodeDetailPage', () => {
     expect(screen.getByRole('button', { name: /firewall/i })).toBeInTheDocument();
   });
 
+  it('says so when the posture score fails to load', async () => {
+    const user = userEvent.setup();
+    mockGetFeatures.mockResolvedValue({ posture: true, service_config: false, accelerated: false, file_explorer: false });
+    mockGetNodePosture.mockResolvedValue([
+      {
+        id: 12,
+        created_at: '2026-07-16T09:00:00Z',
+        updated_at: '2026-07-16T09:05:00Z',
+        node_uuid: 'abc12345-0000-0000-0000-000000000001',
+        environment: 'test-env',
+        category: 'firewall',
+        query_name: 'osctrl:posture:firewall',
+        row_count: 1,
+        summary: JSON.stringify([{ enabled: '1' }]),
+        first_seen: '2026-07-16T09:00:00Z',
+        last_seen: '2026-07-16T09:05:00Z',
+      },
+    ]);
+    mockGetNodePostureScore.mockRejectedValue(new Error('boom'));
+
+    renderWithProviders(makeTestRouter());
+    await user.click(await screen.findByRole('tab', { name: 'Posture' }));
+
+    // The query retries once after a second before it counts as failed.
+    expect(
+      await screen.findByText('The posture score could not be loaded.', undefined, { timeout: 8_000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /firewall/i })).toBeInTheDocument();
+  });
+
   it('recomputes the risk score live when a control is unchecked', async () => {
     const user = userEvent.setup();
     mockGetFeatures.mockResolvedValue({ posture: true, service_config: false, accelerated: false, file_explorer: false });
@@ -670,6 +700,9 @@ describe('NodeDetailPage', () => {
       expect(screen.getByText('86')).toBeInTheDocument();
     });
     expect(screen.getByText('Critical', { selector: 'span' })).toBeInTheDocument();
+    // The per-category chart counts the same checks as the score.
+    const risks = await screen.findByRole('list', { name: 'Risk by category' }, { timeout: 5_000 });
+    expect(within(risks).getAllByRole('listitem')).toHaveLength(2);
 
     // Uncheck the failing critical control — only the passing low-severity
     // one remains, so the score drops to 0 and the level to low. No new
@@ -681,6 +714,7 @@ describe('NodeDetailPage', () => {
     });
     expect(screen.getByText('Low', { selector: 'span' })).toBeInTheDocument();
     expect(screen.getByText('1/2 checks counted')).toBeInTheDocument();
+    expect(within(risks).getAllByRole('listitem')).toHaveLength(1);
     expect(mockGetNodePostureScore).toHaveBeenCalledTimes(1);
 
     // Re-checking it restores the original score.
