@@ -18,7 +18,6 @@ set -euo pipefail
 
 pkg_dir=$(realpath "$1")
 repo=$2
-url=https://packages.osctrl.net/arch
 key=${GPGKEY:-}
 gpg_sign=(gpg --batch --yes)
 [ -n "$key" ] && gpg_sign+=(--local-user "$key")
@@ -47,24 +46,7 @@ for pair in x86_64:amd64 aarch64:arm64; do
 done
 
 gpg --batch --armor --export ${key:+"$key"} >"$repo/arch/osctrl.asc"
+# The page is edited in jmpsec/packages.osctrl.net; only its key fingerprint is
+# set here, so it stays right after a key rotation.
 fingerprint=$(gpg --batch --with-colons --fingerprint ${key:+"$key"} | awk -F: '/^fpr/ {print $10; exit}')
-cat >"$repo/arch/index.html" <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>osctrl packages for Arch Linux</title></head>
-<body>
-<h1>osctrl pacman repository</h1>
-<p>Arch Linux, x86_64 and aarch64. The latest release only; <code>pacman -Syu</code> keeps it current.</p>
-<pre>
-curl -fsSL -o /tmp/osctrl.asc $url/osctrl.asc
-sudo pacman-key --add /tmp/osctrl.asc
-sudo pacman-key --lsign-key $fingerprint
-printf '[osctrl]\nSigLevel = Required\nServer = $url/\$arch\n' | sudo tee -a /etc/pacman.conf
-sudo pacman -Syu osctrl
-</pre>
-<p>Signing key fingerprint: <code>$fingerprint</code></p>
-<p>See <a href="https://docs.osctrl.net">docs.osctrl.net</a> and
-<a href="https://github.com/jmpsec/osctrl">github.com/jmpsec/osctrl</a>.</p>
-</body>
-</html>
-EOF
+sed -i -E "s/\b[0-9A-F]{40}\b/$fingerprint/g" "$repo/arch/index.html"

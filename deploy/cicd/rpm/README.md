@@ -16,8 +16,8 @@ GoReleaser signs each package with `RPM_GPG_PRIVATE_KEY` (nfpm's
    `https://packages.osctrl.net/pool/<tag>/<file>`, as for APT. Earlier
    releases come from the old metadata, so every version stays installable.
    `repomd.xml` is signed (`repomd.xml.asc`) and pushed to `web/rpm/` of
-   `jmpsec/packages.osctrl.net`, with the public key, `osctrl.repo` and a
-   landing page;
+   `jmpsec/packages.osctrl.net`, with the public key and `osctrl.repo`. The
+   landing page is edited there: the script only sets its key fingerprint;
 3. the job waits for the new metadata to be live, then installs the release
    from `https://packages.osctrl.net/rpm` in clean AlmaLinux 8 and 9
    containers, with `gpgcheck` and `repo_gpgcheck` on.

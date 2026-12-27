@@ -66,7 +66,7 @@ chmod 644 "$dists/Release"
 "${gpg_sign[@]}" --clearsign -o "$dists/InRelease" "$dists/Release"
 "${gpg_sign[@]}" --armor --detach-sign -o "$dists/Release.gpg" "$dists/Release"
 
-# The rest of the site: the public key, the deb822 source and a landing page.
+# The rest of the site: the public key and the deb822 source.
 gpg --batch --export ${key:+"$key"} >"$repo/osctrl.gpg"
 gpg --batch --armor --export ${key:+"$key"} >"$repo/osctrl.asc"
 cat >"$repo/osctrl.sources" <<EOF
@@ -78,25 +78,7 @@ Signed-By: /etc/apt/keyrings/osctrl.gpg
 EOF
 echo "packages.osctrl.net" >"$repo/CNAME"
 touch "$repo/.nojekyll"
+# The page is edited in jmpsec/packages.osctrl.net; only its key fingerprint is
+# set here, so it stays right after a key rotation.
 fingerprint=$(gpg --batch --with-colons --fingerprint ${key:+"$key"} | awk -F: '/^fpr/ {print $10; exit}')
-cat >"$repo/index.html" <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>osctrl packages</title></head>
-<body>
-<h1>osctrl APT repository</h1>
-<p>Debian 12 and later and Ubuntu 22.04 and later, amd64 and arm64.</p>
-<pre>
-sudo install -d -m 0755 /etc/apt/keyrings
-sudo curl -fsSL -o /etc/apt/keyrings/osctrl.gpg $url/osctrl.gpg
-sudo curl -fsSL -o /etc/apt/sources.list.d/osctrl.sources $url/osctrl.sources
-sudo apt-get update
-sudo apt-get install osctrl-tls osctrl-api osctrl-cli osctrl-frontend
-</pre>
-<p>Signing key fingerprint: <code>$fingerprint</code></p>
-<p>Arch Linux: see <a href="arch/">arch/</a>. RHEL and Fedora: see <a href="rpm/">rpm/</a>.</p>
-<p>See <a href="https://docs.osctrl.net">docs.osctrl.net</a> and
-<a href="https://github.com/jmpsec/osctrl">github.com/jmpsec/osctrl</a>.</p>
-</body>
-</html>
-EOF
+sed -i -E "s/\b[0-9A-F]{40}\b/$fingerprint/g" "$repo/index.html"
