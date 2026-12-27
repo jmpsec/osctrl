@@ -22,6 +22,7 @@ import type { NodeTileSeries, StatsResponse } from '$/api/stats';
 // Mock the nodes API module
 // ---------------------------------------------------------------------------
 const mockListNodes = vi.fn<() => Promise<NodesPagedResponse>>();
+const mockArchiveNodes = vi.fn();
 const mockListNodeViews = vi.fn<() => Promise<NodeView[]>>(() => Promise.resolve([]));
 const mockGetInactiveHours = vi.fn();
 const mockGetFeatures = vi.fn<() => Promise<Features>>();
@@ -33,6 +34,7 @@ vi.mock('$/api/nodes', () => ({
   listNodeViews: () => mockListNodeViews(),
   saveNodeView: vi.fn(),
   deleteNodeView: vi.fn(),
+  archiveNodes: (...args: unknown[]) => mockArchiveNodes(...args),
 }));
 
 vi.mock('$/api/environments', () => ({
@@ -283,6 +285,22 @@ describe('NodesTablePage', () => {
     renderWithProviders(makeTestRouter('/_app/env/env-uuid/nodes'));
     await user.click(await screen.findByRole('checkbox', { name: 'Select node web-server-01' }));
     expect(await screen.findByRole('button', { name: 'Tag selected nodes' })).toBeInTheDocument();
+  });
+
+  it('archives the selected nodes and clears the selection', async () => {
+    const user = userEvent.setup();
+    mockGetMe.mockResolvedValue(makeMe({ admin: true }));
+    mockListNodes.mockResolvedValue(makeResponse());
+    mockArchiveNodes.mockImplementation(async (_env: string, uuids: string[], preview: boolean) =>
+      uuids.map((uuid) => ({ uuid, hostname: 'web-server-01', last_seen: '2024-01-01T00:00:00Z', active: false, status: preview ? 'ready' : 'archived' })));
+    renderWithProviders(makeTestRouter());
+    await user.click(await screen.findByRole('checkbox', { name: 'Select node web-server-01' }));
+    await user.click(await screen.findByRole('button', { name: 'Archive selected nodes' }));
+    const calls = mockListNodes.mock.calls.length;
+    await user.click(await screen.findByRole('button', { name: 'Archive 1 node' }));
+    await waitFor(() => expect(screen.queryByText('1 selected')).not.toBeInTheDocument());
+    expect(mockArchiveNodes).toHaveBeenLastCalledWith('test-env', ['abc12345-0000-0000-0000-000000000001'], false);
+    await waitFor(() => expect(mockListNodes.mock.calls.length).toBeGreaterThan(calls));
   });
 
   it('replaces every filter in the URL with those of the chosen view', async () => {

@@ -19,47 +19,45 @@ import (
 	"github.com/urfave/cli/v3"
 )
 
-// deleteNodeOverride removes the config and flags overrides, the osctrld
-// status and the extension assignments and statuses of a node just deleted by
-// UUID. ArchiveDeleteByUUID matches the
-// uppercased UUID, so that is the node row's key. A failure is logged, not
-// returned: the node is already gone.
+// deleteNodeOverrides removes the config and flags overrides, the osctrld
+// status, the osquery pin and the extension assignments and statuses of nodes
+// just deleted by UUID. Deleting matches the uppercased UUID, so that is the
+// node row's key. A failure is logged, not returned: the node is already gone.
 // ponytail: the CLI has no Redis, so osctrl-tls may keep a cached copy for up
 // to the cache TTL; it only applies if the same UUID re-enrolls in that window.
-func deleteNodeOverride(uuid string) {
-	uuid = strings.ToUpper(uuid)
-	// These rows are keyed by UUID alone; if the UUID is still enrolled in
-	// another environment they may belong to that node.
-	if nodesmgr.CheckByUUID(uuid) {
+func deleteNodeOverrides(uuids ...string) {
+	if len(uuids) == 0 {
 		return
 	}
-	m, err := nodeconfig.NewManager(nodesmgr.DB, nil)
-	if err == nil {
-		err = m.Delete(context.Background(), uuid)
+	// Each manager checks its tables when created, so create them once.
+	m, configErr := nodeconfig.NewManager(nodesmgr.DB, nil)
+	f, flagsErr := nodeconfig.NewFlagsManager(nodesmgr.DB, nil)
+	e, extensionsErr := extensions.NewManager(nodesmgr.DB)
+	o, osqueryErr := osqueryversions.NewManager(nodesmgr.DB)
+	if err := errors.Join(configErr, flagsErr, extensionsErr, osqueryErr); err != nil {
+		log.Err(err).Msgf("error removing overrides of %d deleted nodes", len(uuids))
 	}
-	if err != nil {
-		log.Err(err).Msgf("error removing config override of deleted node %s", uuid)
-	}
-	f, err := nodeconfig.NewFlagsManager(nodesmgr.DB, nil)
-	if err == nil {
-		err = errors.Join(f.Delete(context.Background(), uuid), f.DeleteStatus(uuid))
-	}
-	if err != nil {
-		log.Err(err).Msgf("error removing flags override of deleted node %s", uuid)
-	}
-	e, err := extensions.NewManager(nodesmgr.DB)
-	if err == nil {
-		err = e.DeleteNode(uuid)
-	}
-	if err != nil {
-		log.Err(err).Msgf("error removing extensions of deleted node %s", uuid)
-	}
-	o, err := osqueryversions.NewManager(nodesmgr.DB)
-	if err == nil {
-		err = o.DeleteNodeRecords(uuid)
-	}
-	if err != nil {
-		log.Err(err).Msgf("error removing osquery pin of deleted node %s", uuid)
+	for _, uuid := range uuids {
+		uuid = strings.ToUpper(uuid)
+		// These rows are keyed by UUID alone; if the UUID is still enrolled in
+		// another environment they may belong to that node.
+		if nodesmgr.CheckByUUID(uuid) {
+			continue
+		}
+		remove := func(what string, managerErr error, run func() error) {
+			if managerErr != nil {
+				return
+			}
+			if err := run(); err != nil {
+				log.Err(err).Msgf("error removing %s of deleted node %s", what, uuid)
+			}
+		}
+		remove("config override", configErr, func() error { return m.Delete(context.Background(), uuid) })
+		remove("flags override", flagsErr, func() error {
+			return errors.Join(f.Delete(context.Background(), uuid), f.DeleteStatus(uuid))
+		})
+		remove("extensions", extensionsErr, func() error { return e.DeleteNode(uuid) })
+		remove("osquery pin", osqueryErr, func() error { return o.DeleteNodeRecords(uuid) })
 	}
 }
 
@@ -185,7 +183,7 @@ func deleteNode(ctx context.Context, cmd *cli.Command) error {
 		if err := nodesmgr.ArchiveDeleteByUUIDEnv(uuid, env); err != nil {
 			return fmt.Errorf("error deleting - %w", err)
 		}
-		deleteNodeOverride(uuid)
+		deleteNodeOverrides(uuid)
 		// Audit log
 		auditlogsmgr.NodeAction(getShellUsername(), "delete node "+uuid, "CLI", 0)
 	} else if apiFlag {

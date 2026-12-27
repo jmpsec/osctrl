@@ -1462,6 +1462,18 @@ func init() {
 					Action: cliWrapper(deleteNode),
 				},
 				{
+					Name:        "archive",
+					Usage:       "Delete and archive many nodes of an environment",
+					Description: "Prints what became of each node. One that fails does not stop the others. A node that still runs osquery enrolls again as a new one.",
+					Flags: []cli.Flag{
+						&cli.StringSliceFlag{Name: "uuid", Aliases: []string{"u"}, Usage: "Node UUID, can be repeated"},
+						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "File with one node UUID per line; lines that start with # are skipped"},
+						&cli.StringFlag{Name: "env", Aliases: []string{"e"}, Usage: "Environment name or UUID"},
+						&cli.BoolFlag{Name: "preview", Usage: "Only show what would be archived"},
+					},
+					Action: cliWrapper(archiveNodes),
+				},
+				{
 					Name:    "tag",
 					Aliases: []string{"t"},
 					Usage:   "Tag an existing node",

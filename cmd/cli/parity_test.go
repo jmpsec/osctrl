@@ -60,6 +60,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/mfa"
+	"github.com/jmpsec/osctrl/pkg/nodeconfig"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/santa"
@@ -157,7 +158,10 @@ func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 		require.NoError(t, baselines.Migrate(r.DB))
 		baselinesMgr = baselines.NewManager(r.DB)
 	}
+	nodeConfig, err := nodeconfig.NewManager(r.DB, nil)
+	require.NoError(t, err)
 	h := handlers.CreateHandlersApi(
+		handlers.WithNodeConfig(nodeConfig),
 		handlers.WithBaselines(baselinesMgr),
 		handlers.WithSanta(santaMgr),
 		handlers.WithDB(r.DB),
@@ -385,6 +389,7 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"DELETE /api/v1/environments/{env}", "EnvironmentDeleteHandler"},
 	{"GET /api/v1/environments/config/{env}", "EnvironmentConfigHandler"},
 	{"PATCH /api/v1/environments/config/{env}", "EnvironmentConfigPatchHandler"},
+	{"POST /api/v1/nodes/{env}/archive", "NodesArchiveHandler"},
 	{"GET /api/v1/environments/auto-archive/{env}", "EnvironmentAutoArchiveHandler"},
 	{"PUT /api/v1/environments/auto-archive/{env}", "EnvironmentAutoArchiveSetHandler"},
 	{"GET /api/v1/environments/config-versions/{env}", "EnvConfigVersionsHandler"},

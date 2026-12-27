@@ -318,6 +318,13 @@ type ApiNodeGenericRequest struct {
 	UUID string `json:"uuid"`
 }
 
+// ApiNodesArchiveRequest to archive many nodes of an environment
+type ApiNodesArchiveRequest struct {
+	UUIDs []string `json:"uuids" binding:"required" maxItems:"500"`
+	// Preview reports what would be archived and changes nothing
+	Preview bool `json:"preview"`
+}
+
 // NodeConfigResponse is a node's osquery configuration override state.
 // Applied equals Environment when there is no override or it has expired.
 type NodeConfigResponse struct {

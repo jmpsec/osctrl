@@ -1239,6 +1239,9 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 		"DELETE "+_apiPath(apiNodesPath)+"/{env}/views/{id}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.NodeViewDeleteHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	muxAPI.Handle(
+		"POST "+_apiPath(apiNodesPath)+"/{env}/archive",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.NodesArchiveHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
 		"POST "+_apiPath(apiNodesPath)+"/{env}/tag",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.TagNodeHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	muxAPI.Handle(

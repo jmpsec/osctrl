@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"path"
 
 	"github.com/jmpsec/osctrl/pkg/nodes"
@@ -58,6 +59,25 @@ func (api *OsctrlAPI) DeleteNode(env, identifier string) error {
 		return fmt.Errorf("can not parse body - %w", err)
 	}
 	return nil
+}
+
+// ArchiveNodes archives up to nodes.MaxArchiveNodes nodes of an environment and
+// returns what became of each. A preview changes nothing.
+func (api *OsctrlAPI) ArchiveNodes(env string, uuids []string, preview bool) ([]nodes.ArchiveResult, error) {
+	body, err := json.Marshal(types.ApiNodesArchiveRequest{UUIDs: uuids, Preview: preview})
+	if err != nil {
+		return nil, fmt.Errorf("error marshaling data - %w", err)
+	}
+	reqURL := fmt.Sprintf("%s%s", api.Configuration.URL, path.Join(APIPath, APINodes, url.PathEscape(env), "archive"))
+	raw, err := api.PostGeneric(reqURL, bytes.NewReader(body))
+	if err != nil {
+		return nil, fmt.Errorf("error api request - %w - %s", err, string(raw))
+	}
+	var results []nodes.ArchiveResult
+	if err := json.Unmarshal(raw, &results); err != nil {
+		return nil, fmt.Errorf("can not parse body - %w", err)
+	}
+	return results, nil
 }
 
 // TagNode to tag node in osctrl

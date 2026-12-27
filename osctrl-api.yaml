@@ -7376,6 +7376,70 @@ paths:
       summary: List all nodes
       tags:
         - nodes
+  "/api/v1/nodes/{env}/archive":
+    post:
+      description: "Archives and deletes up to 500 nodes of an environment, and
+        returns what became of each: archived, not_found or failed. One that
+        fails does not stop the others. With preview, nothing changes and the
+        nodes that would be archived are ready."
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/types.ApiNodesArchiveRequest"
+        description: The nodes
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/nodes.ArchiveResult"
+                type: array
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Archive nodes
+      tags:
+        - nodes
   "/api/v1/nodes/{env}/delete":
     post:
       description: Deletes a node from an environment.
@@ -17611,6 +17675,25 @@ components:
         up_to_date:
           type: boolean
       type: object
+    nodes.ArchiveResult:
+      properties:
+        active:
+          description: Active is set when the node still checks in, so it will enroll again.
+          type: boolean
+        hostname:
+          type: string
+        last_seen:
+          type: string
+        status:
+          enum:
+            - ready
+            - archived
+            - not_found
+            - failed
+          type: string
+        uuid:
+          type: string
+      type: object
     nodes.AutoArchive:
       properties:
         days:
@@ -19127,6 +19210,18 @@ components:
           type: integer
         uuid:
           type: string
+      type: object
+    types.ApiNodesArchiveRequest:
+      properties:
+        preview:
+          description: Preview reports what would be archived and changes nothing
+          type: boolean
+        uuids:
+          items:
+            type: string
+          type: array
+      required:
+        - uuids
       type: object
     types.ApiQueriesResponse:
       properties:

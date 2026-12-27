@@ -59,7 +59,7 @@ func TestCommandsRegisteredForTheirMode(t *testing.T) {
 	}
 	// Helpers that branch on the mode themselves: calling one counts as using
 	// both modes. Each must really mention both.
-	bothModeHelpers := []string{"editEnvConfigSection"}
+	bothModeHelpers := []string{"editEnvConfigSection", "archiveNodesChunk"}
 	for _, h := range bothModeHelpers {
 		if funcs[h] == nil || !mentions(funcs[h].Body, "osctrlAPI") || !mentions(funcs[h].Body, "envs") {
 			t.Errorf("%s is listed as handling both modes but does not use osctrlAPI and envs", h)
