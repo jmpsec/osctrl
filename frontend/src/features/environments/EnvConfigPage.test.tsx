@@ -491,8 +491,32 @@ describe('EnvConfigPage', () => {
     await user.click(await screen.findByRole('button', { name: 'Add Vulnerability inventory (Linux) to schedule' }));
 
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('rowheader', { name: 'osctrl:vuln:deb' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit as JSON' }));
     const editors = screen.getAllByTestId('code-editor').map((el) => el.textContent ?? '');
     expect(editors.some((text) => text.includes('osctrl:vuln:deb') && text.includes('"interval": 86400'))).toBe(true);
+  });
+
+  it('saves a scheduled query edited in the form', async () => {
+    const user = userEvent.setup();
+    const config = { options: '{}', packs: '{"p":{"queries":{}}}', decorators: '{}', atc: '{}', flags: '' };
+    mockGetConfig.mockResolvedValue({ ...config, schedule: '{"users":{"query":"select 1","interval":60}}' });
+    mockPatchConfig.mockImplementation(async (_env, body) => ({ ...config, schedule: body.schedule }));
+    renderWithProviders();
+
+    await user.click(await screen.findByRole('tab', { name: 'Schedule' }));
+    expect(screen.queryByTestId('code-editor')).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Edit users' }));
+    await user.clear(screen.getByLabelText('Interval (seconds)'));
+    await user.type(screen.getByLabelText('Interval (seconds)'), '300');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(mockPatchConfig).not.toHaveBeenCalled();
+    await user.click(screen.getByRole('button', { name: 'Save section' }));
+
+    const schedule = JSON.stringify({ users: { query: 'select 1', interval: 300 } }, null, 2);
+    await waitFor(() => expect(mockPatchConfig).toHaveBeenCalledWith('dev', { schedule }));
+    await user.click(screen.getByRole('tab', { name: 'Packs' }));
+    expect(screen.getByRole('group', { name: 'Pack p' })).toBeInTheDocument();
   });
 
   it('hides the inventory picker while vulnerability monitoring is disabled', async () => {

@@ -31,15 +31,18 @@ type ScheduleConf map[string]ScheduleQuery
 
 // ScheduleQuery to hold the scheduled queries in the configuration
 // https://osquery.readthedocs.io/en/stable/deployment/configuration/#schedule
+//
+// osquery takes a missing removed or denylist as true, so those are pointers: a
+// stored false must not be lost.
 type ScheduleQuery struct {
 	Query    string      `json:"query,omitempty"`
 	Interval json.Number `json:"interval,omitempty"`
-	Removed  bool        `json:"removed,omitempty"`
+	Removed  *bool       `json:"removed,omitempty"`
 	Snapshot bool        `json:"snapshot,omitempty"`
 	Platform string      `json:"platform,omitempty"`
 	Version  string      `json:"version,omitempty"`
 	Shard    json.Number `json:"shard,omitempty"`
-	Denylist bool        `json:"denylist,omitempty"`
+	Denylist *bool       `json:"denylist,omitempty"`
 }
 
 // PacksConf to hold all the packs in the configuration

@@ -24,6 +24,7 @@ import type { PostureProfile } from '$/api/types';
 import { EnvExtensionsTab } from './EnvExtensionsTab';
 import { EnvSensitivePathsTab } from './EnvSensitivePathsTab';
 import { EnvConfigHistoryTab } from './EnvConfigHistoryTab';
+import { PacksForm, ScheduleForm } from './QueryForms';
 import { useMe } from '$/lib/useMe';
 import { envCaps } from '$/lib/access';
 import { EnvOsqueryTab } from './EnvOsqueryTab';
@@ -115,9 +116,9 @@ const SECTIONS: {
 // to `__proto__` mutates the prototype chain instead of creating an own
 // property, so the surrounding JSON.stringify silently drops the entry —
 // confusing UX, and a real prototype-pollution bug waiting to happen if
-// someone copies the AddOptionForm / AddScheduledQueryForm pattern into a
-// path that reads off `parsed` later. Rejected up front by both inline
-// forms below.
+// someone copies the AddOptionForm pattern into a
+// path that reads off `parsed` later. Rejected up front by the inline
+// form below.
 const RESERVED_OPTION_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
 
 /** The saved queries osquery may not be able to run, on every tab since any save can add one. */
@@ -170,6 +171,8 @@ export function EnvConfigPage() {
   // they save or explicitly reset.
   const [draft, setDraft] = useState<EnvConfigResponse | null>(null);
   const [saveErr, setSaveErr] = useState<string | null>(null);
+  // The schedule and packs open as forms; everything else is only text.
+  const [asJSON, setAsJSON] = useState(false);
   const [showPosturePicker, setShowPosturePicker] = useState(false);
   const [postureAggressiveness, setPostureAggressiveness] = useState(1);
   const [showVulnPicker, setShowVulnPicker] = useState(false);
@@ -533,6 +536,7 @@ export function EnvConfigPage() {
           const isDirty = dirty.has(key);
           const before = cfgQuery.data?.[key] ?? '';
           const after = draft[key];
+          const SectionForm = key === 'schedule' ? ScheduleForm : key === 'packs' ? PacksForm : null;
           return (
             <section
               key={key}
@@ -550,6 +554,15 @@ export function EnvConfigPage() {
                 <DocsLink href={docsUrl} label={`${label.toLowerCase()} docs`} />
                 <p className="text-xs text-[color:var(--text-3)] truncate flex-1">{help}</p>
                 {isDirty && <StatusBadge variant="warning" label={t('settingsPage.pending')} />}
+                {SectionForm && (
+                  <button
+                    type="button"
+                    onClick={() => setAsJSON((v) => !v)}
+                    className="text-xs px-2 py-0.5 rounded text-[color:var(--text-2)] hover:text-[color:var(--text-1)] hover:bg-[color:var(--bg-3)]"
+                  >
+                    {asJSON ? 'Edit as form' : 'Edit as JSON'}
+                  </button>
+                )}
                 <button
                   type="button"
                   disabled={!isDirty}
@@ -577,12 +590,9 @@ export function EnvConfigPage() {
                 </button>
               </header>
 
-              {/* Per-section inline form: Options + Schedule get the
-                  legacy admin's add-row affordance so operators don't
-                  have to know JSON to append a new entry. The forms
-                  parse the current draft, mutate the parsed object,
-                  re-serialize, and stuff it back into the draft state —
-                  same path Save section already validates. */}
+              {/* The forms parse the current draft, change the parsed
+                  object, and put it back into the draft as JSON, so it
+                  is saved the same way as an edit in the editor. */}
               {key === 'options' && (
                 <AddOptionForm
                   draftValue={after}
@@ -591,57 +601,52 @@ export function EnvConfigPage() {
                   }
                 />
               )}
-              {key === 'schedule' && (
-                <>
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]">Quick add</span>
-                    <div className="flex items-center gap-2">
-                      {vulnsEnabled && (
-                        <button
-                          type="button"
-                          onClick={() => setShowVulnPicker(true)}
-                          className={cn(
-                            'px-2.5 py-1 text-xs font-medium rounded',
-                            'text-[color:var(--signal)] border border-[color:var(--signal)]/30',
-                            'hover:bg-[color:var(--signal)]/10 transition-colors',
-                          )}
-                        >
-                          {t('vulns.addInventory')}
-                        </button>
-                      )}
-                      {postureEnabled && (
-                        <button
-                          type="button"
-                          onClick={() => setShowPosturePicker(true)}
-                          className={cn(
-                            'px-2.5 py-1 text-xs font-medium rounded',
-                            'text-[color:var(--signal)] border border-[color:var(--signal)]/30',
-                            'hover:bg-[color:var(--signal)]/10 transition-colors',
-                          )}
-                        >
-                          Add posture checks
-                        </button>
-                      )}
-                    </div>
+              {key === 'schedule' && (vulnsEnabled || postureEnabled) && (
+                <div className="flex items-center justify-end px-3 pt-2">
+                  <div className="flex items-center gap-2">
+                    {vulnsEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setShowVulnPicker(true)}
+                        className={cn(
+                          'px-2.5 py-1 text-xs font-medium rounded',
+                          'text-[color:var(--signal)] border border-[color:var(--signal)]/30',
+                          'hover:bg-[color:var(--signal)]/10 transition-colors',
+                        )}
+                      >
+                        {t('vulns.addInventory')}
+                      </button>
+                    )}
+                    {postureEnabled && (
+                      <button
+                        type="button"
+                        onClick={() => setShowPosturePicker(true)}
+                        className={cn(
+                          'px-2.5 py-1 text-xs font-medium rounded',
+                          'text-[color:var(--signal)] border border-[color:var(--signal)]/30',
+                          'hover:bg-[color:var(--signal)]/10 transition-colors',
+                        )}
+                      >
+                        Add posture checks
+                      </button>
+                    )}
                   </div>
-                  <AddScheduledQueryForm
-                    draftValue={after}
-                    onAdd={(next) =>
-                      setDraft((d) => (d ? { ...d, schedule: next } : d))
-                    }
-                  />
-                </>
+                </div>
               )}
 
-              <CodeEditor
-                aria-labelledby={`section-${key}-label`}
-                value={after}
-                language={language}
-                onChange={(v) =>
-                  setDraft((d) => (d ? { ...d, [key]: v } : d))
-                }
-                height="calc(100vh - 220px)"
-              />
+              {SectionForm && !asJSON ? (
+                <SectionForm value={after} onChange={(v) => setDraft((d) => (d ? { ...d, [key]: v } : d))} />
+              ) : (
+                <CodeEditor
+                  aria-labelledby={`section-${key}-label`}
+                  value={after}
+                  language={language}
+                  onChange={(v) =>
+                    setDraft((d) => (d ? { ...d, [key]: v } : d))
+                  }
+                  height="calc(100vh - 220px)"
+                />
+              )}
               {isDirty && diffsOpen[key] && (
                 <div className="p-3 border-t border-[color:var(--border)]">
                   <DiffView before={before} after={after} />
@@ -1466,135 +1471,6 @@ function AddOptionForm({
       </div>
       {err && (
         <p role="alert" className="mt-1.5 text-xs text-[color:var(--danger)]">
-          {err}
-        </p>
-      )}
-    </div>
-  );
-}
-
-// ---------------------------------------------------------------------------
-// AddScheduledQueryForm — inline form for the Schedule section.
-//
-// Same shape as AddOptionForm but the value is an object
-//   { "name": { "query": "<SQL>", "interval": <int> } }
-// per osquery's schedule format. interval defaults to 60s, matching
-// what the legacy admin's add-row affordance seeded the field with.
-// ---------------------------------------------------------------------------
-function AddScheduledQueryForm({
-  draftValue,
-  onAdd,
-}: {
-  draftValue: string;
-  onAdd: (next: string) => void;
-}) {
-  const [name, setName] = useState('');
-  const [query, setQuery] = useState('');
-  const [interval, setInterval] = useState(60);
-  const [err, setErr] = useState<string | null>(null);
-
-  function handleAdd() {
-    setErr(null);
-    const trimmedName = name.trim();
-    const trimmedQuery = query.trim();
-    if (!trimmedName) {
-      setErr('Query name is required.');
-      return;
-    }
-    if (!trimmedQuery) {
-      setErr('Query SQL is required.');
-      return;
-    }
-    if (!Number.isFinite(interval) || interval < 1) {
-      setErr('Interval must be a positive integer (seconds).');
-      return;
-    }
-    if (RESERVED_OPTION_NAMES.has(trimmedName)) {
-      setErr(`"${trimmedName}" is a reserved JavaScript property name and can't be used as a query name.`);
-      return;
-    }
-    let parsed: Record<string, unknown>;
-    try {
-      const obj = JSON.parse(draftValue || '{}') as unknown;
-      if (typeof obj !== 'object' || obj === null || Array.isArray(obj)) {
-        setErr('Schedule section is not a JSON object — fix it manually first.');
-        return;
-      }
-      parsed = obj as Record<string, unknown>;
-    } catch {
-      setErr('Schedule section has invalid JSON — fix it manually first.');
-      return;
-    }
-    if (Object.prototype.hasOwnProperty.call(parsed, trimmedName)) {
-      setErr(`A query named "${trimmedName}" already exists in the schedule.`);
-      return;
-    }
-    parsed[trimmedName] = { query: trimmedQuery, interval };
-    onAdd(JSON.stringify(parsed, null, 2));
-    setName('');
-    setQuery('');
-    setInterval(60);
-  }
-
-  return (
-    <div className="px-3 py-2 border-b border-[color:var(--border)] bg-[color:var(--bg-2)] space-y-2">
-      <div className="flex items-center gap-2">
-        <span className="text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]">
-          Add scheduled query
-        </span>
-      </div>
-      <div className="flex items-start gap-2 flex-wrap">
-        <input
-          type="text"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          placeholder="query_name"
-          className={cn(
-            'w-[180px] px-2 py-1 rounded text-xs',
-            'bg-[color:var(--bg-3)] border border-[color:var(--border)] text-[color:var(--text-1)]',
-            'focus:outline focus:outline-2 focus:outline-[color:var(--signal)]',
-          )}
-        />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="SELECT … FROM osquery_info;"
-          className={cn(
-            'flex-1 min-w-[220px] px-2 py-1 rounded text-xs font-mono-tabular',
-            'bg-[color:var(--bg-3)] border border-[color:var(--border)] text-[color:var(--text-1)]',
-            'focus:outline focus:outline-2 focus:outline-[color:var(--signal)]',
-          )}
-        />
-        <label className="flex items-center gap-1 text-xs text-[color:var(--text-3)]">
-          interval
-          <input
-            type="number"
-            min={1}
-            value={interval}
-            onChange={(e) => setInterval(Number(e.target.value))}
-            className={cn(
-              'w-16 px-2 py-1 rounded text-xs text-center tabular-nums',
-              'bg-[color:var(--bg-3)] border border-[color:var(--border)] text-[color:var(--text-1)]',
-              'focus:outline focus:outline-2 focus:outline-[color:var(--signal)]',
-            )}
-          />
-          s
-        </label>
-        <button
-          type="button"
-          onClick={handleAdd}
-          className={cn(
-            'text-xs px-3 py-1 rounded font-medium',
-            'bg-[color:var(--signal)] text-[color:var(--accent-contrast)] hover:bg-[color:var(--signal-bright)]',
-            'transition-colors',
-          )}
-        >
-          Add
-        </button>
-      </div>
-      {err && (
-        <p role="alert" className="text-xs text-[color:var(--danger)]">
           {err}
         </p>
       )}
