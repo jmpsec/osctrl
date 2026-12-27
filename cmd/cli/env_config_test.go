@@ -362,3 +362,48 @@ func TestScheduleEditsKeepUnmodelledKeysParity(t *testing.T) {
 		require.Equal(t, "d1", got["k1"]["description"], mode)
 	}
 }
+
+// captureStderr returns what fn writes to stderr.
+func captureStderr(t *testing.T, fn func()) string {
+	t.Helper()
+	f, err := os.CreateTemp(t.TempDir(), "stderr")
+	require.NoError(t, err)
+	stderr := os.Stderr
+	os.Stderr = f
+	defer func() { os.Stderr = stderr; _ = f.Close() }()
+	fn()
+	out, err := os.ReadFile(f.Name())
+	require.NoError(t, err)
+	return string(out)
+}
+
+// A query with broken SQL is saved with a warning on stderr, in both modes.
+func TestEnvConfigCommandsWarnAboutQueries(t *testing.T) {
+	rig := newParityRig(t)
+	rig.SeedEnv("pdb")
+	rig.SeedEnv("papi")
+	file := filepath.Join(t.TempDir(), "osquery.conf")
+	require.NoError(t, os.WriteFile(file, []byte(`{"schedule":{"s":{"query":"selec 3","interval":60}}}`), 0o600))
+	scheduled := "⚠️  scheduled query bad: near \"selec\": syntax error\n"
+	for _, step := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"add-scheduled-query", "-Q", "good", "-q", "select 1", "-i", "60"}, ""},
+		{[]string{"add-scheduled-query", "-Q", "bad", "-q", "selec 1", "-i", "60"}, scheduled},
+		{[]string{"add-scheduled-query", "-Q", "bad", "-q", "selec 2", "-i", "60"}, scheduled},
+		{[]string{"add-osquery-option", "-o", "o", "-t", "int", "-i", "5"}, ""},
+		{[]string{"add-new-pack", "-p", "pk", "-P", "linux", "-v", "1.0", "-s", "10"}, ""},
+		{[]string{"add-query-to-pack", "-p", "pk", "-Q", "pq", "-q", "selec 1", "-i", "30"}, "⚠️  pack pk, pq: near \"selec\": syntax error\n"},
+		{[]string{"import-config", "-f", file}, "⚠️  scheduled query s: near \"selec\": syntax error\n"},
+	} {
+		for name, run := range map[string]func(...string) (string, error){"pdb": rig.RunDB, "papi": rig.RunAPI} {
+			got := captureStderr(t, func() {
+				_, err := run(append([]string{"env", step.args[0], "-n", name}, step.args[1:]...)...)
+				require.NoError(t, err)
+			})
+			require.Equal(t, step.want, got, "%s %v", name, step.args)
+		}
+	}
+	require.Contains(t, storedConf(t, rig, "pdb")["schedule"], "selec 3")
+}

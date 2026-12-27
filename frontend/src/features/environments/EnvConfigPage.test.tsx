@@ -215,6 +215,33 @@ describe('EnvConfigPage', () => {
     mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false, osctrld: true });
   });
 
+  it('lists the saved queries osquery may not be able to run', async () => {
+    const conf = await mockGetConfig();
+    mockGetConfig.mockResolvedValue({
+      ...conf,
+      warnings: [
+        { section: 'schedule', query: 'logins', problem: 'no such column: nme' },
+        { section: 'packs', pack: 'ir', query: 'hashes', problem: 'near "selec": syntax error' },
+        { section: 'packs', pack: 'odd', problem: 'the pack is neither a file path nor an object with queries' },
+      ],
+    });
+    const user = userEvent.setup();
+    renderWithProviders();
+    await user.click(await screen.findByText('3 saved queries may not run in osquery'));
+    const items = screen.getAllByRole('listitem').map((li) => li.textContent);
+    expect(items).toEqual([
+      'Schedule: logins — no such column: nme',
+      'Pack ir: hashes — near "selec": syntax error',
+      'Pack odd — the pack is neither a file path nor an object with queries',
+    ]);
+  });
+
+  it('says nothing about queries when there are no warnings', async () => {
+    renderWithProviders();
+    await screen.findByRole('checkbox', { name: 'Use global default' });
+    expect(screen.queryByText(/may not run in osquery/)).not.toBeInTheDocument();
+  });
+
   it('inherits the global value, saves an override, and resets to inheritance', async () => {
     const user = userEvent.setup();
     const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });

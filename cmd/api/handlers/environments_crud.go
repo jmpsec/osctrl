@@ -337,7 +337,7 @@ func (h *HandlersApi) EnvironmentDeleteHandler(w http.ResponseWriter, r *http.Re
 // Returns the env's JSON-shaped config sections (options/schedule/packs/
 // decorators/atc/flags) so the SPA's Monaco editor can render each section.
 // @Summary Get environment config
-// @Description Returns raw osquery config sections for an environment.
+// @Description Returns raw osquery config sections for an environment, with warnings for the scheduled and pack queries osquery may not be able to run.
 // @Tags environments
 // @Produce json
 // @Param env path string true "Environment name or UUID"
@@ -375,7 +375,7 @@ func (h *HandlersApi) EnvironmentConfigHandler(w http.ResponseWriter, r *http.Re
 		h.denyEnv(w, r, ctx, env.ID, "permission check failed")
 		return
 	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, envConfigResponse(env))
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, h.envConfigResponse(env))
 }
 
 // EnvironmentConfigPatchHandler - PATCH /api/v1/environments/config/{env}
@@ -384,7 +384,7 @@ func (h *HandlersApi) EnvironmentConfigHandler(w http.ResponseWriter, r *http.Re
 // Each non-nil field is validated as JSON before persisting; an invalid
 // payload is rejected with 400 (no partial writes).
 // @Summary Update environment config
-// @Description Updates raw osquery config sections for an environment.
+// @Description Updates raw osquery config sections for an environment. Scheduled and pack queries osquery may not be able to run are saved, and listed as warnings in the response.
 // @Tags environments
 // @Accept json
 // @Produce json
@@ -477,7 +477,7 @@ func (h *HandlersApi) EnvironmentConfigPatchHandler(w http.ResponseWriter, r *ht
 	h.invalidateEnvCache(r.Context(), env.UUID)
 	h.AuditLog.ConfAction(ctx[ctxUser], "config patch on env "+env.Name, strings.Split(r.RemoteAddr, ":")[0], env.ID)
 	updated, _ := h.Envs.Get(envVar)
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, envConfigResponse(updated))
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, h.envConfigResponse(updated))
 }
 
 // EnvironmentIntervalsPatchHandler - PATCH /api/v1/environments/intervals/{env}

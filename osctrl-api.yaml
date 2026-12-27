@@ -3927,7 +3927,9 @@ paths:
         - environments
   "/api/v1/environments/config/{env}":
     get:
-      description: Returns raw osquery config sections for an environment.
+      description: Returns raw osquery config sections for an environment, with
+        warnings for the scheduled and pack queries osquery may not be able to
+        run.
       parameters:
         - description: Environment name or UUID
           in: path
@@ -3996,7 +3998,9 @@ paths:
       tags:
         - environments
     patch:
-      description: Updates raw osquery config sections for an environment.
+      description: Updates raw osquery config sections for an environment. Scheduled
+        and pack queries osquery may not be able to run are saved, and listed as
+        warnings in the response.
       parameters:
         - description: Environment name or UUID
           in: path
@@ -19026,6 +19030,15 @@ components:
           type: string
         schedule:
           type: string
+        warnings:
+          description: >-
+            Warnings are the scheduled and pack queries osquery may not be able
+            to
+
+            run. They never stop a configuration from being saved.
+          items:
+            $ref: "#/components/schemas/types.QueryWarning"
+          type: array
       type: object
     types.EnvCreateRequest:
       properties:
@@ -19892,6 +19905,17 @@ components:
         type:
           type: string
         value:
+          type: string
+      type: object
+    types.QueryWarning:
+      properties:
+        pack:
+          type: string
+        problem:
+          type: string
+        query:
+          type: string
+        section:
           type: string
       type: object
     types.SavedQueriesPagedResponse:

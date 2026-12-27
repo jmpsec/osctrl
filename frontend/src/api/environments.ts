@@ -79,6 +79,15 @@ export interface EnvConfigResponse {
   decorators: string;
   atc: string;
   flags: string;
+  warnings?: QueryWarning[];
+}
+
+/** A scheduled or pack query osquery may not be able to run. It is saved anyway. */
+export interface QueryWarning {
+  section: 'schedule' | 'packs';
+  pack?: string;
+  query?: string;
+  problem: string;
 }
 
 export interface EnvConfigPatchRequest {

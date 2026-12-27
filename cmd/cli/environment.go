@@ -1203,10 +1203,13 @@ func importConfig(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 		auditlogsmgr.ConfAction(getShellUsername(), "config patch on env "+e.Name, "CLI", e.ID)
+		warnQueriesDB(e.UUID, slices.Collect(maps.Keys(sections))...)
 	} else if apiFlag {
-		if err := osctrlAPI.PatchEnvConfigSections(envName, sections); err != nil {
+		warnings, err := osctrlAPI.PatchEnvConfigSections(envName, sections)
+		if err != nil {
 			return err
 		}
+		warnQueries(warnings, slices.Collect(maps.Keys(sections))...)
 	}
 	fmt.Printf("✅ %s imported successfully\n", strings.Join(slices.Sorted(maps.Keys(sections)), ", "))
 	return nil
