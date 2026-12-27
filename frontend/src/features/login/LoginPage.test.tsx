@@ -69,10 +69,11 @@ function makeTestRouter() {
   return createRouter({ routeTree, history });
 }
 
-function renderWithProviders() {
-  const queryClient = new QueryClient({
+function renderWithProviders(
+  queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false } },
-  });
+  }),
+) {
   const router = makeTestRouter();
   return render(
     <QueryClientProvider client={queryClient}>
@@ -308,5 +309,63 @@ describe('LoginPage second factor', () => {
 
     expect(await screen.findByText(/invalid multi-factor authentication/i)).toBeInTheDocument();
     expect(screen.queryByTestId('app')).not.toBeInTheDocument();
+  });
+});
+
+// An expired session reaches this page without a reload, so data fetched by
+// the previous user is still in memory when the next one signs in.
+describe('LoginPage previous user data', () => {
+  const challenge = (methods: string[], enrollment = false): LoginResult => ({
+    kind: 'mfa',
+    challenge: 'challenge-id',
+    methods,
+    enrollment,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockListMethods.mockResolvedValue([{ type: 'password', loginUrl: '/api/v1/login' }]);
+    const session = { token: 't', csrf_token: 'c' };
+    mockSubmitMFACode.mockResolvedValue(session);
+    mockLoginWithSecurityKey.mockResolvedValue(session);
+    mockBeginEnrollment.mockResolvedValue({ secret: 'SECRET', uri: 'otpauth://x', qr: '' });
+    mockFinishEnrollment.mockResolvedValue({ ...session, recovery_codes: ['CODE1-CODE1'] });
+  });
+
+  async function enterCode(user: ReturnType<typeof userEvent.setup>, button: RegExp) {
+    await user.type(await screen.findByLabelText(/authentication code/i), '123456');
+    await user.click(screen.getByRole('button', { name: button }));
+  }
+
+  it.each<[string, LoginResult, (user: ReturnType<typeof userEvent.setup>) => Promise<void>]>([
+    ['a password', { kind: 'session', data: { token: 't', csrf_token: 'c' } }, async () => {}],
+    ['a code', challenge(['totp']), (user) => enterCode(user, /^verify$/i)],
+    [
+      'a security key',
+      challenge(['webauthn']),
+      async (user) => user.click(await screen.findByRole('button', { name: /security key or passkey/i })),
+    ],
+    [
+      'a new second factor',
+      challenge(['totp'], true),
+      async (user) => {
+        await enterCode(user, /confirm and sign in/i);
+        await user.click(await screen.findByRole('button', { name: /i have saved them/i }));
+      },
+    ],
+  ])('is cleared after signing in with %s', async (_name, result, secondStep) => {
+    mockLogin.mockResolvedValue(result);
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    queryClient.setQueryData(['stats'], { total_nodes: 42 });
+
+    const user = userEvent.setup();
+    renderWithProviders(queryClient);
+    await user.type(await screen.findByLabelText(/username/i), 'admin');
+    await user.type(screen.getByLabelText(/^password$/i), 'hunter2');
+    await user.click(screen.getByRole('button', { name: /sign in/i }));
+    await secondStep(user);
+
+    await screen.findByTestId('app');
+    expect(queryClient.getQueryData(['stats'])).toBeUndefined();
   });
 });
