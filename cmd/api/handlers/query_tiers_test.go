@@ -197,3 +197,30 @@ func TestRawCarveSQLNeedsFullCarveInTargetEnv(t *testing.T) {
 	require.NoError(t, f.h.DB.Model(&queries.DistributedQuery{}).Count(&count).Error)
 	require.Zero(t, count)
 }
+
+// Raw SQL that carves is a carve: its files are listed and downloaded there.
+func TestRawCarveSQLIsRecordedAsCarve(t *testing.T) {
+	f := setupTiers(t)
+	f.user(t, "raw")
+	f.tier(t, "raw", f.env.UUID, users.QueryLevel, users.TierTags, 7)
+	f.tier(t, "raw", f.env.UUID, users.CarveLevel, users.TierFull)
+	sql := "SELECT * FROM carves WHERE carve = 1 AND path IN (SELECT path FROM hash WHERE path LIKE '/tmp/%' AND sha256 = 'x')"
+	rr := f.run(t, false, "raw", types.ApiDistributedQueryRequest{Query: sql})
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	// The query tier still limits the targets.
+	ids, expected := f.targeted(t, rr)
+	require.Equal(t, []uint{f.n1.ID}, ids)
+	require.Equal(t, 1, expected)
+
+	var resp types.ApiQueriesResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &resp))
+	r := consoleRequest(http.MethodGet, "/carves", nil, "raw")
+	r.SetPathValue("env", f.env.Name)
+	r.SetPathValue("name", resp.Name)
+	rr = httptest.NewRecorder()
+	f.h.CarveShowHandler(rr, r)
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var detail types.CarveDetailResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &detail))
+	require.Equal(t, sql, detail.Query.Query)
+}

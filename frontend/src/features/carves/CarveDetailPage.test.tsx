@@ -143,6 +143,19 @@ describe('CarveDetailPage', () => {
     mockActOnCarve.mockResolvedValue({ message: 'ok' });
   });
 
+  it('stops waiting once a carve finished without files', async () => {
+    mockGetCarve.mockResolvedValue(makeCarveDetail({ query: makeQuery({ completed: true, active: false }) }));
+    renderWithProviders(makeTestRouter());
+    expect(await screen.findByText('No files were carved.')).toBeInTheDocument();
+  });
+
+  it('shows the query when the carve has no single path', async () => {
+    const sql = 'SELECT * FROM carves WHERE carve = 1 AND path IN (SELECT path FROM hash)';
+    mockGetCarve.mockResolvedValue(makeCarveDetail({ query: makeQuery({ path: '', query: sql }) }));
+    renderWithProviders(makeTestRouter());
+    expect(await screen.findByText(sql)).toBeInTheDocument();
+  });
+
   it('shows a complete button for incomplete carves and triggers the action', async () => {
     const user = userEvent.setup();
     renderWithProviders(makeTestRouter());

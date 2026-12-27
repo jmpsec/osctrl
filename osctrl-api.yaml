@@ -9036,7 +9036,9 @@ paths:
       tags:
         - queries
     post:
-      description: Starts a new distributed query.
+      description: Starts a new distributed query. SQL that selects from the carves
+        table with carve = 1 is recorded as a file carve and needs full carve
+        access.
       parameters:
         - description: Environment name or UUID
           in: path

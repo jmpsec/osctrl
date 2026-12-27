@@ -11,6 +11,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/dbutil"
 	"github.com/jmpsec/osctrl/pkg/events"
+	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
@@ -266,6 +267,17 @@ func (c *Carves) GetBlocks(sessionid string) ([]CarvedBlock, error) {
 		}
 	}
 	return out, nil
+}
+
+// AllCompleted reports whether every node answered the carve and every file it
+// asked for arrived. A node can answer with several files, or with none.
+func AllCompleted(query queries.DistributedQuery, files []CarvedFile) bool {
+	for _, file := range files {
+		if file.Status != StatusCompleted {
+			return false
+		}
+	}
+	return query.Expected > 0 && query.Executions+query.Errors >= query.Expected
 }
 
 // GetByQuery to get a carve by query name

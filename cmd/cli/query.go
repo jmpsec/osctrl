@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/handlers"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/olekukonko/tablewriter"
@@ -263,7 +264,7 @@ func runQuery(ctx context.Context, cmd *cli.Command) error {
 	tagList := csvSplit(cmd.String("tag"))
 	expHours := cmd.Int("expiration")
 	hidden := cmd.Bool("hidden")
-	queryName := queries.GenQueryName()
+	queryName, queryType := carves.NameAndType(query)
 	if dbFlag {
 		e, err := envs.Get(env)
 		if err != nil {
@@ -280,7 +281,7 @@ func runQuery(ctx context.Context, cmd *cli.Command) error {
 			Active:        true,
 			Expiration:    expTime,
 			Hidden:        hidden,
-			Type:          queries.StandardQueryType,
+			Type:          queryType,
 			EnvironmentID: e.ID,
 		}
 		if err := queriesmgr.Create(&newQuery); err != nil {
@@ -315,7 +316,11 @@ func runQuery(ctx context.Context, cmd *cli.Command) error {
 			return fmt.Errorf("error set expected - %w", err)
 		}
 		// Audit log
-		auditlogsmgr.NewQuery(getShellUsername(), query, "CLI", e.ID)
+		if queryType == queries.CarveQueryType {
+			auditlogsmgr.NewCarve(getShellUsername(), query, "CLI", e.ID)
+		} else {
+			auditlogsmgr.NewQuery(getShellUsername(), query, "CLI", e.ID)
+		}
 	} else if apiFlag {
 		q, err := osctrlAPI.RunQuery(env, query, uuidList, hostList, platformList, tagList, hidden, expHours)
 		if err != nil {

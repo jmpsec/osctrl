@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { EnvAccess, UserMeResponse } from '$/api/types';
-import { canLogContentRule, canReadNodeData, canSeePage, canWritePage, envCaps, isReadOnlyAdmin, isSuperuser, type Page } from './access';
+import { canCarveByQuery, canLogContentRule, canReadNodeData, canSeePage, canWritePage, envCaps, isReadOnlyAdmin, isSuperuser, type Page } from './access';
 
 const PAGES: Page[] = [
   'users', 'environments', 'settings', 'serviceConfig', 'logSinks', 'extensions',
@@ -76,6 +76,18 @@ describe('canLogContentRule', () => {
     ['read-only admin', me({ read_only_admin: true }), 'e1', false],
     ['undefined me', undefined, 'e1', false],
   ])('%s', (_n, m, env, want) => expect(canLogContentRule(m, env)).toBe(want));
+});
+
+describe('canCarveByQuery', () => {
+  const withEnv = (a: EnvAccess) => me({ permissions: { e1: a } });
+  it.each([
+    ['superuser', me({ admin: true }), true],
+    ['env admin', withEnv(acc({ admin: true })), true],
+    ['query and full carve tier', withEnv(acc({ query_tier: 'standard', carve_tier: 'full' })), true],
+    ['standard carve tier', withEnv(acc({ query_tier: 'full', carve_tier: 'standard' })), false],
+    ['no query access', withEnv(acc({ query_tier: 'none', carve_tier: 'full' })), false],
+    ['undefined me', undefined, false],
+  ])('%s', (_n, m, want) => expect(canCarveByQuery(m, 'e1')).toBe(want));
 });
 
 describe('canReadNodeData', () => {

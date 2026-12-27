@@ -5,12 +5,16 @@ import (
 	"encoding/base64"
 	"fmt"
 	"path/filepath"
+	"regexp"
 	"strings"
 
+	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/utils"
 )
 
 const (
+	// NamePrefix starts the name of every carve
+	NamePrefix = "carve_"
 	// S3proto to be used as s3 URL
 	S3proto = "s3://"
 	// S3URL to format the s3 URL
@@ -84,7 +88,20 @@ func CheckCompressionBlock(block CarvedBlock) (bool, error) {
 
 // Helper to generate a random carve name
 func GenCarveName() string {
-	return "carve_" + utils.RandomForNames()
+	return NamePrefix + utils.RandomForNames()
+}
+
+// carveRequest matches the condition that makes osquery collect files, as
+// opposed to listing earlier carves.
+var carveRequest = regexp.MustCompile(`(?i)\bcarve\s*=\s*'?1\b`)
+
+// NameAndType returns the generated name and the type for on-demand SQL. SQL
+// that collects files is a carve, so its files are listed with the others.
+func NameAndType(sql string) (name, queryType string) {
+	if queries.IsCarveQuery(sql) && carveRequest.MatchString(sql) {
+		return GenCarveName(), queries.CarveQueryType
+	}
+	return queries.GenQueryName(), queries.StandardQueryType
 }
 
 // escapeSQLString returns s with every single quote doubled, so the

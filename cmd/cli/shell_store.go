@@ -996,7 +996,7 @@ func runDistributedQuery(req runQueryReq) (types.ApiQueriesResponse, error) {
 			return types.ApiQueriesResponse{}, fmt.Errorf("env: %w", err)
 		}
 	}
-	queryName := queries.GenQueryName()
+	queryName, queryType := carves.NameAndType(req.Query)
 	expTime := queries.QueryExpiration(req.ExpHours)
 	if req.ExpHours == 0 {
 		expTime = time.Time{}
@@ -1008,7 +1008,7 @@ func runDistributedQuery(req runQueryReq) (types.ApiQueriesResponse, error) {
 		Active:        true,
 		Expiration:    expTime,
 		Hidden:        req.Hidden,
-		Type:          queries.StandardQueryType,
+		Type:          queryType,
 		EnvironmentID: e.ID,
 	}
 	if err := queriesmgr.Create(&newQuery); err != nil {
@@ -1035,7 +1035,11 @@ func runDistributedQuery(req runQueryReq) (types.ApiQueriesResponse, error) {
 	if err := queriesmgr.SetExpected(queryName, len(targetNodesID), e.ID); err != nil {
 		return types.ApiQueriesResponse{}, fmt.Errorf("set expected: %w", err)
 	}
-	auditlogsmgr.NewQuery(getShellUsername(), req.Query, "CLI", e.ID)
+	if queryType == queries.CarveQueryType {
+		auditlogsmgr.NewCarve(getShellUsername(), req.Query, "CLI", e.ID)
+	} else {
+		auditlogsmgr.NewQuery(getShellUsername(), req.Query, "CLI", e.ID)
+	}
 	return types.ApiQueriesResponse{Name: queryName}, nil
 }
 

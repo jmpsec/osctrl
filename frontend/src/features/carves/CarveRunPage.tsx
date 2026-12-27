@@ -1,15 +1,18 @@
 import { useState, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '$/lib/usePageTitle';
-import { useParams, useNavigate } from '@tanstack/react-router';
+import { useParams, useNavigate, Link } from '@tanstack/react-router';
 import { useQuery } from '@tanstack/react-query';
 import { runCarve } from '$/api/carves';
 import { AuthError } from '$/api/client';
+import { listEnvironments } from '$/api/environments';
 import { listCarveSamples, type CarveSample } from '$/api/samples';
 import type { TargetSelection } from '$/components/forms/TargetSelector';
 import { TargetingPanel } from '$/features/queries/components/TargetingPanel';
 import { StickyFooter } from '$/features/queries/components/StickyFooter';
+import { canCarveByQuery } from '$/lib/access';
 import { cn } from '$/lib/cn';
+import { useMe } from '$/lib/useMe';
 import { StatusBadge } from '$/components/data/StatusBadge';
 import { MetadataBadge } from '$/components/data/MetadataBadge';
 
@@ -32,6 +35,14 @@ const EXP_OPTIONS = [
   { label: '7 days', value: 168 },
   { label: 'No expiration', value: 0 },
 ] as const;
+
+// osquery collects every path the inner query returns.
+const CARVE_QUERY_TEMPLATE = `SELECT * FROM carves
+WHERE carve = 1 AND path IN (
+  SELECT path FROM hash
+  WHERE path LIKE '/tmp/%'
+    AND sha256 = '<sha256>'
+);`;
 
 const EMPTY_TARGET: TargetSelection = {
   uuids: [],
@@ -74,6 +85,16 @@ export function CarveRunPage() {
   const [expHours, setExpHours] = useState<number>(24);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const { data: me } = useMe();
+  const { data: environments } = useQuery({
+    queryKey: ['environments'],
+    queryFn: () => listEnvironments(),
+    staleTime: 60_000,
+  });
+  // The route param is the env name or UUID.
+  const envUuid = environments?.find((e) => e.name === env || e.uuid === env)?.uuid;
+  const showQueryLink = envUuid !== undefined && canCarveByQuery(me, envUuid);
 
   // Carve sample paths shipped with the binary. Pre-auth endpoint; if it fails
   // we just hide the sample row — the path input still works manually.
@@ -224,6 +245,20 @@ export function CarveRunPage() {
                 <StatusBadge variant="success" label="Absolute path" />
               )}
             </div>
+            {showQueryLink && (
+              <p className="mt-2 text-xs text-[color:var(--text-3)]">
+                Don't know the exact path?{' '}
+                <Link
+                  to="/_app/env/$env/queries/new"
+                  params={{ env }}
+                  search={{ sql: CARVE_QUERY_TEMPLATE }}
+                  className="text-[color:var(--text-link)] hover:underline"
+                >
+                  Choose files with a query
+                </Link>
+                , for example by hash.
+              </p>
+            )}
           </section>
 
           {/* ── Sample paths (platform-grouped) ──────────────────────── */}

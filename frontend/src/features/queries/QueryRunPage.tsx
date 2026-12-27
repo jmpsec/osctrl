@@ -168,8 +168,9 @@ export function QueryRunPage() {
         hidden,
         exp_hours: expHours,
       });
+      // SQL that collects files comes back as a carve.
       void navigate({
-        to: '/_app/env/$env/queries/$name',
+        to: result.query_name.startsWith('carve_') ? '/_app/env/$env/carves/$name' : '/_app/env/$env/queries/$name',
         params: { env, name: result.query_name },
       });
     } catch (err) {
