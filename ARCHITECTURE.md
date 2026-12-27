@@ -11,7 +11,7 @@
 
 `cmd/mcp` builds `osctrl-mcp`, a stateless Model Context Protocol server launched by an MCP client over stdio. It does not connect to the database directly: every tool call uses an API bearer token to call `osctrl-api`. The same tools can also be hosted inside `osctrl-api` at `/api/v1/mcp` using HTTP transport. See [`MCP.md`](./MCP.md) for the complete client and tool reference.
 
-Both HTTP services share the same data model and business logic in `pkg/*`. PostgreSQL, MySQL, and SQLite are supported through GORM in [`pkg/backend`](./pkg/backend/backend.go). Redis is a required runtime dependency for both services: it backs shared environment and settings caches, distributed-query dispatch hints, node activity rollups, and alert state. Direct database reads remain the primary path for most CRUD and list operations, while node-key caching, compiled alert rules, and live log exporters retain process-local state.
+Both HTTP services share the same data model and business logic in `pkg/*`. PostgreSQL, MySQL, and SQLite are supported through GORM in [`pkg/backend`](./pkg/backend/backend.go). SQLite uses the cgo-free `modernc.org/sqlite` driver, because released binaries and images are built with `CGO_ENABLED=0`. Redis is a required runtime dependency for both services: it backs shared environment and settings caches, distributed-query dispatch hints, node activity rollups, and alert state. Direct database reads remain the primary path for most CRUD and list operations, while node-key caching, compiled alert rules, and live log exporters retain process-local state.
 
 The system is UUID-scoped in two important ways:
 
