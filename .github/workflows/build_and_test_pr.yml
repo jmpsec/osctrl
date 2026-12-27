@@ -56,6 +56,10 @@ jobs:
           }
           retry 3 go test ./...
 
+      # Releases are built without cgo, which a SQLite driver may need.
+      - name: SQLite without cgo
+        run: CGO_ENABLED=0 go test -count=1 ./pkg/backend
+
       - name: Validate GoReleaser config
         uses: goreleaser/goreleaser-action@f06c13b6b1a9625abc9e6e439d9c05a8f2190e94 # v7.2.3
         with:

@@ -8,7 +8,6 @@ import (
 	"github.com/spf13/viper"
 
 	"gorm.io/driver/postgres"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
@@ -116,7 +115,7 @@ func openDB(cfg config.YAMLConfigurationDB, dsn string) (*gorm.DB, error) {
 	case DBTypeMySQL:
 		dbConn, err = gorm.Open(openMySQL(dsn), gormConfig)
 	case DBTypeSQLite:
-		dbConn, err = gorm.Open(sqlite.Open(dsn), gormConfig)
+		dbConn, err = gorm.Open(openSQLite(dsn), gormConfig)
 	default:
 		// Default to postgres if type not specified
 		dbConn, err = gorm.Open(postgres.Open(dsn), gormConfig)

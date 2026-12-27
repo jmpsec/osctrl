@@ -5,12 +5,11 @@ import (
 
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
-	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
 
 func TestRegisterDBPoolMetrics(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory"), &gorm.Config{})
+	db, err := gorm.Open(openSQLite("file:"+t.Name()+"?mode=memory"), &gorm.Config{})
 	require.NoError(t, err)
 	manager := &DBManager{Conn: db}
 
