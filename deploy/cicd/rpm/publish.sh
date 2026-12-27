@@ -64,21 +64,7 @@ gpgcheck=1
 repo_gpgcheck=1
 gpgkey=$url/rpm/osctrl.asc
 EOF
+# The page is edited in jmpsec/packages.osctrl.net; only its key fingerprint is
+# set here, so it stays right after a key rotation.
 fingerprint=$(gpg --batch --with-colons --fingerprint ${key:+"$key"} | awk -F: '/^fpr/ {print $10; exit}')
-cat >"$repo/index.html" <<EOF
-<!DOCTYPE html>
-<html lang="en">
-<head><meta charset="utf-8"><title>osctrl packages for RHEL and Fedora</title></head>
-<body>
-<h1>osctrl dnf repository</h1>
-<p>RHEL, Rocky Linux and AlmaLinux 8 and later, and Fedora, x86_64 and aarch64.</p>
-<pre>
-sudo curl -fsSL -o /etc/yum.repos.d/osctrl.repo $url/rpm/osctrl.repo
-sudo dnf install osctrl-tls osctrl-api osctrl-cli osctrl-frontend
-</pre>
-<p>Signing key fingerprint: <code>$fingerprint</code></p>
-<p>See <a href="https://docs.osctrl.net">docs.osctrl.net</a> and
-<a href="https://github.com/jmpsec/osctrl">github.com/jmpsec/osctrl</a>.</p>
-</body>
-</html>
-EOF
+sed -i -E "s/\b[0-9A-F]{40}\b/$fingerprint/g" "$repo/index.html"

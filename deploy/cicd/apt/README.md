@@ -8,8 +8,9 @@
 1. the release's packages stay where GoReleaser put them, as release assets;
 2. their entries, as `pool/<tag>/<file>`, are appended to the index (`dists/stable/main/binary-*/Packages`),
    which is signed (`InRelease`, `Release.gpg`) and pushed to `web/` of
-   `jmpsec/packages.osctrl.net`, with the public key, a deb822 `osctrl.sources`
-   and a landing page; that repository's Pages workflow deploys `web/`;
+   `jmpsec/packages.osctrl.net`, with the public key and a deb822
+   `osctrl.sources`; that repository's Pages workflow deploys `web/`. The
+   landing page is edited there: the script only sets its key fingerprint;
 3. the job waits for the new `InRelease` to be live, then installs the
    release from `https://packages.osctrl.net` in a clean Debian 12 container.
 

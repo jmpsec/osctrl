@@ -16,7 +16,8 @@ release:
    alone, since a pacman repository offers one version of each package. The
    database and each package's `.sig` are signed with the APT repository's key
    and pushed to `web/arch/` of `jmpsec/packages.osctrl.net`, with the public
-   key and a landing page;
+   key. The landing page is edited there: the script only sets its key
+   fingerprint;
 3. the job waits for the new database to be live, then installs the release
    from `https://packages.osctrl.net/arch` in a clean Arch Linux container.
 
