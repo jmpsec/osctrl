@@ -1,0 +1,410 @@
+import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
+import { buttonClasses } from '$/components/atoms/Button';
+import { Input } from '$/components/atoms/Input';
+import { ModalShell } from '$/components/feedback/ModalShell';
+
+// Forms for the schedule and packs sections of the osquery configuration. They
+// take and return the section as JSON text, like the editor next to them. An
+// edit changes only the fields that were edited: everything else in an entry,
+// including keys these forms do not know, stays as it was.
+
+type Obj = Record<string, unknown>;
+
+/** osquery runs nothing less often than once a week. */
+const MAX_INTERVAL = 604800;
+
+const isObject = (v: unknown): v is Obj => typeof v === 'object' && v !== null && !Array.isArray(v);
+const asObject = (v: unknown): Obj => (isObject(v) ? v : {});
+const text = (v: unknown) => (v === undefined || v === null ? '' : String(v));
+
+function parseSection(value: string): Obj | null {
+  try {
+    const parsed: unknown = JSON.parse(value.trim() || '{}');
+    return isObject(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Replaces entry oldName in its place, or appends when there is none. */
+function putEntry(all: Obj, oldName: string | undefined, name: string, entry: unknown): Obj {
+  if (oldName === undefined) return Object.fromEntries([...Object.entries(all), [name, entry]]);
+  return Object.fromEntries(Object.entries(all).map(([k, v]) => (k === oldName ? [name, entry] : [k, v])));
+}
+
+const dropEntry = (all: Obj, name: string): Obj => Object.fromEntries(Object.entries(all).filter(([k]) => k !== name));
+
+function nameProblem(all: Obj, oldName: string | undefined, name: string): string | null {
+  if (!name) return 'Enter a name.';
+  if (['__proto__', 'constructor', 'prototype'].includes(name)) return `"${name}" cannot be used as a name.`;
+  if (name !== oldName && Object.hasOwn(all, name)) return `"${name}" already exists.`;
+  return null;
+}
+
+/** Sets key when its text was edited, or removes it when that left it empty. */
+function editText(entry: Obj, key: string, value: string, numeric = false) {
+  if (value === text(entry[key])) return;
+  if (value === '') delete entry[key];
+  else entry[key] = numeric ? Number(value) : value;
+}
+
+/** Sets a flag when it was edited, or removes it when it is osquery's default. */
+function editFlag(entry: Obj, key: string, value: boolean, standard: boolean) {
+  if (value === flag(entry, key, standard)) return;
+  if (value === standard) delete entry[key];
+  else entry[key] = value;
+}
+
+const flag = (entry: Obj, key: string, standard: boolean) => (key in entry ? text(entry[key]) === 'true' : standard);
+
+const wholeNumber = (value: string, max: number) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= max;
+
+function every(interval: unknown): string {
+  const n = Number(interval);
+  if (!interval || !Number.isFinite(n)) return '-';
+  for (const [seconds, unit] of [[86400, 'd'], [3600, 'h'], [60, 'min']] as const) {
+    if (n % seconds === 0) return `${n / seconds} ${unit}`;
+  }
+  return `${n} s`;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+  return (
+    <div className="space-y-1">
+      <label className="block space-y-1">
+        <span className="block font-medium text-[color:var(--text-2)]">{label}</span>
+        {children}
+      </label>
+      {hint && <p className="text-[color:var(--text-3)]">{hint}</p>}
+    </div>
+  );
+}
+
+const fieldClass =
+  'w-full rounded-md border border-[color:var(--border-strong)] bg-[color:var(--bg-1)] px-2.5 py-1.5 text-sm ' +
+  'text-[color:var(--text-1)] outline-none focus:border-[color:var(--accent)] focus:shadow-[0_0_0_2px_var(--accent-soft)]';
+
+/** What both a query and a pack can be limited to. */
+function Limits({ values, set }: { values: Limit; set: (patch: Partial<Limit>) => void }) {
+  return (
+    <div className="grid gap-3 sm:grid-cols-3">
+      <Field label="Platforms" hint="Empty for all. Separate several with commas.">
+        <Input value={values.platform} onChange={(e) => set({ platform: e.target.value })} placeholder="linux,darwin" />
+      </Field>
+      <Field label="Minimum osquery version">
+        <Input value={values.version} onChange={(e) => set({ version: e.target.value })} placeholder="5.0.0" />
+      </Field>
+      <Field label="Percentage of hosts" hint="Empty for all.">
+        <Input value={values.shard} onChange={(e) => set({ shard: e.target.value })} inputMode="numeric" />
+      </Field>
+    </div>
+  );
+}
+
+interface Limit { platform: string; version: string; shard: string }
+const readLimit = (entry: Obj): Limit => ({ platform: text(entry.platform), version: text(entry.version), shard: text(entry.shard) });
+
+function editLimit(entry: Obj, limit: Limit) {
+  editText(entry, 'platform', limit.platform.trim());
+  editText(entry, 'version', limit.version.trim());
+  editText(entry, 'shard', limit.shard.trim(), true);
+}
+
+function limitProblem({ shard }: Limit, entry: Obj): string | null {
+  const value = shard.trim();
+  if (value === '' || value === text(entry.shard) || wholeNumber(value, 100)) return null;
+  return 'The percentage of hosts must be a whole number from 1 to 100.';
+}
+
+function FormButtons({ error, onClose }: { error: string | null; onClose: () => void }) {
+  return (
+    <>
+      {error && <p role="alert" className="text-[color:var(--danger)]">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <button type="button" onClick={onClose} className={buttonClasses({ variant: 'ghost' })}>Cancel</button>
+        <button type="submit" className={buttonClasses({ variant: 'primary' })}>Apply</button>
+      </div>
+    </>
+  );
+}
+
+function QueryModal({ queries, name: oldName, onApply, onClose }: {
+  queries: Obj;
+  /** The query to edit, or undefined to add one. */
+  name?: string;
+  onApply: (queries: Obj) => void;
+  onClose: () => void;
+}) {
+  const old = oldName === undefined ? {} : asObject(queries[oldName]);
+  const [name, setName] = useState(oldName ?? '');
+  const [sql, setSQL] = useState(text(old.query));
+  const [interval, setInterval] = useState(oldName === undefined ? '3600' : text(old.interval));
+  const [snapshot, setSnapshot] = useState(flag(old, 'snapshot', false));
+  const [removed, setRemoved] = useState(flag(old, 'removed', true));
+  const [denylist, setDenylist] = useState(flag(old, 'denylist', true));
+  const [limit, setLimit] = useState(readLimit(old));
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const problem = nameProblem(queries, oldName, name.trim())
+      ?? (sql.trim() ? null : 'Enter the SQL.')
+      ?? (wholeNumber(interval.trim(), MAX_INTERVAL) ? null : `The interval must be a whole number from 1 to ${MAX_INTERVAL} seconds (one week).`)
+      ?? limitProblem(limit, old);
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    const entry = { ...old };
+    if (sql !== text(old.query)) entry.query = sql.trim();
+    editText(entry, 'interval', interval.trim(), true);
+    editFlag(entry, 'snapshot', snapshot, false);
+    editFlag(entry, 'removed', removed, true);
+    editFlag(entry, 'denylist', denylist, true);
+    editLimit(entry, limit);
+    onApply(putEntry(queries, oldName, name.trim(), entry));
+    onClose();
+  }
+
+  return (
+    <ModalShell title={oldName === undefined ? 'Add query' : 'Edit query'} titleId="query-modal-title" onClose={onClose} bodyClassName="max-h-[80vh] overflow-y-auto">
+      <form onSubmit={submit} className="space-y-4 text-xs">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="SQL">
+          <textarea value={sql} onChange={(e) => setSQL(e.target.value)} rows={6} spellCheck={false} className={`${fieldClass} font-mono-tabular`} />
+        </Field>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field label="Interval (seconds)">
+            <Input value={interval} onChange={(e) => setInterval(e.target.value)} inputMode="numeric" />
+          </Field>
+          <Field label="Results">
+            <select value={snapshot ? 'snapshot' : 'changes'} onChange={(e) => setSnapshot(e.target.value === 'snapshot')} className={fieldClass}>
+              <option value="changes">Only what changed since the last run</option>
+              <option value="snapshot">All rows on every run (snapshot)</option>
+            </select>
+          </Field>
+        </div>
+        <Limits values={limit} set={(patch) => setLimit((l) => ({ ...l, ...patch }))} />
+        <div className="space-y-2 text-[color:var(--text-2)]">
+          {!snapshot && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={removed} onChange={(e) => setRemoved(e.target.checked)} />
+              Log removed rows
+            </label>
+          )}
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={denylist} onChange={(e) => setDenylist(e.target.checked)} />
+            Stop running it if it uses too many resources
+          </label>
+        </div>
+        <FormButtons error={error} onClose={onClose} />
+      </form>
+    </ModalShell>
+  );
+}
+
+function PackModal({ packs, name: oldName, onApply, onClose }: {
+  packs: Obj;
+  name?: string;
+  onApply: (packs: Obj) => void;
+  onClose: () => void;
+}) {
+  const adding = oldName === undefined;
+  const stored = adding ? undefined : packs[oldName];
+  const old = asObject(stored);
+  const [name, setName] = useState(oldName ?? '');
+  const [isFile, setIsFile] = useState(typeof stored === 'string');
+  const [path, setPath] = useState(typeof stored === 'string' ? stored : '');
+  const [limit, setLimit] = useState(readLimit(old));
+  const [error, setError] = useState<string | null>(null);
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const problem = nameProblem(packs, oldName, name.trim())
+      ?? (isFile ? (path.trim() ? null : 'Enter the path.') : limitProblem(limit, old));
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    let pack: unknown = path.trim();
+    if (!isFile) {
+      const entry: Obj = adding ? { queries: {} } : { ...old };
+      editLimit(entry, limit);
+      pack = entry;
+    }
+    onApply(putEntry(packs, oldName, name.trim(), pack));
+    onClose();
+  }
+
+  return (
+    <ModalShell title={adding ? 'Add pack' : 'Edit pack'} titleId="pack-modal-title" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4 text-xs">
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {adding && (
+          <Field label="Queries">
+            <select value={isFile ? 'file' : 'here'} onChange={(e) => setIsFile(e.target.value === 'file')} className={fieldClass}>
+              <option value="here">Edited here</option>
+              <option value="file">In a pack file that is already on the hosts</option>
+            </select>
+          </Field>
+        )}
+        {isFile ? (
+          <Field label="Path on the hosts">
+            <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/etc/osquery/packs/it.conf" />
+          </Field>
+        ) : (
+          <Limits values={limit} set={(patch) => setLimit((l) => ({ ...l, ...patch }))} />
+        )}
+        <FormButtons error={error} onClose={onClose} />
+      </form>
+    </ModalShell>
+  );
+}
+
+const rowButton = 'px-1.5 py-0.5 rounded text-xs hover:bg-[color:var(--bg-3)]';
+
+function QueryTable({ queries, empty, onEdit, onRemove }: {
+  queries: Obj;
+  empty: string;
+  onEdit: (name: string) => void;
+  onRemove: (name: string) => void;
+}) {
+  const names = Object.keys(queries);
+  if (names.length === 0) return <p className="px-3 py-3 text-[color:var(--text-3)]">{empty}</p>;
+  return (
+    <div className="overflow-x-auto">
+      <table className="w-full min-w-[720px] table-fixed text-left">
+        <thead className="text-[color:var(--text-3)]">
+          <tr>
+            <th scope="col" className="w-[24%] px-3 py-2 font-semibold">Name</th>
+            <th scope="col" className="px-3 py-2 font-semibold">SQL</th>
+            <th scope="col" className="w-[70px] px-3 py-2 font-semibold">Every</th>
+            <th scope="col" className="w-[90px] px-3 py-2 font-semibold">Results</th>
+            <th scope="col" className="w-[110px] px-3 py-2 font-semibold">Platforms</th>
+            <th scope="col" className="w-[130px] px-3 py-2"><span className="sr-only">Actions</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {names.map((name) => {
+            const query = asObject(queries[name]);
+            return (
+              <tr key={name} className="border-t border-[color:var(--border)] text-[color:var(--text-2)]">
+                <th scope="row" className="px-3 py-2 font-medium break-words text-[color:var(--text-1)]">{name}</th>
+                <td className="px-3 py-2"><div className="truncate font-mono-tabular" title={text(query.query)}>{text(query.query)}</div></td>
+                <td className="px-3 py-2 whitespace-nowrap">{every(query.interval)}</td>
+                <td className="px-3 py-2">{flag(query, 'snapshot', false) ? 'Snapshot' : 'Changes'}</td>
+                <td className="px-3 py-2 break-words">{text(query.platform) || 'All'}</td>
+                <td className="px-3 py-2 text-right whitespace-nowrap">
+                  <button type="button" aria-label={`Edit ${name}`} onClick={() => onEdit(name)} className={rowButton}>Edit</button>
+                  <button type="button" aria-label={`Remove ${name}`} onClick={() => onRemove(name)} className={`${rowButton} text-[color:var(--danger)]`}>Remove</button>
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function NotAnObject() {
+  return <p role="alert" className="p-3 text-xs text-[color:var(--danger)]">This section is not a valid JSON object. Fix it in the JSON view.</p>;
+}
+
+const serialize = (section: Obj) => JSON.stringify(section, null, 2);
+
+interface SectionFormProps {
+  /** The section as JSON text. */
+  value: string;
+  onChange: (value: string) => void;
+}
+
+export function ScheduleForm({ value, onChange }: SectionFormProps) {
+  // The query in the dialog; name is undefined for a new one.
+  const [open, setOpen] = useState<{ name?: string } | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  const schedule = parseSection(value);
+  if (!schedule) return <NotAnObject />;
+  return (
+    <div className="text-xs">
+      <div className="flex justify-end px-3 py-2">
+        <button type="button" onClick={() => setOpen({})} className={buttonClasses({ size: 'sm' })}>Add query</button>
+      </div>
+      <QueryTable
+        queries={schedule}
+        empty="No scheduled queries."
+        onEdit={(name) => setOpen({ name })}
+        onRemove={(name) => onChange(serialize(dropEntry(schedule, name)))}
+      />
+      {open && <QueryModal queries={schedule} name={open.name} onApply={(next) => onChange(serialize(next))} onClose={close} />}
+    </div>
+  );
+}
+
+export function PacksForm({ value, onChange }: SectionFormProps) {
+  const [open, setOpen] = useState<{ pack?: string } | null>(null);
+  const [openQuery, setOpenQuery] = useState<{ pack: string; name?: string } | null>(null);
+  const close = useCallback(() => setOpen(null), []);
+  const closeQuery = useCallback(() => setOpenQuery(null), []);
+  const packs = parseSection(value);
+  if (!packs) return <NotAnObject />;
+  const queriesOf = (pack: string) => asObject(asObject(packs[pack]).queries);
+  const setQueries = (pack: string, queries: Obj) =>
+    onChange(serialize(putEntry(packs, pack, pack, { ...asObject(packs[pack]), queries })));
+
+  return (
+    <div className="text-xs">
+      <div className="flex justify-end px-3 py-2">
+        <button type="button" onClick={() => setOpen({})} className={buttonClasses({ size: 'sm' })}>Add pack</button>
+      </div>
+      {Object.keys(packs).length === 0 && <p className="px-3 py-3 text-[color:var(--text-3)]">No packs.</p>}
+      {Object.entries(packs).map(([name, stored]) => {
+        const isFile = typeof stored === 'string';
+        const pack = asObject(stored);
+        const discovery = Array.isArray(pack.discovery) ? pack.discovery.length : 0;
+        const details = isFile ? [`Pack file on the hosts: ${stored}`] : [
+          text(pack.platform) || 'All platforms',
+          pack.version ? `osquery ${text(pack.version)} or later` : '',
+          pack.shard ? `${text(pack.shard)}% of hosts` : '',
+          discovery ? `${discovery} discovery ${discovery === 1 ? 'query' : 'queries'}, edited in the JSON view` : '',
+        ];
+        return (
+          <div key={name} role="group" aria-label={`Pack ${name}`} className="border-t border-[color:var(--border)]">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1 bg-[color:var(--bg-1)] px-3 py-2">
+              <h3 className="text-sm font-semibold break-all text-[color:var(--text-1)]">{name}</h3>
+              <p className="min-w-60 flex-1 break-words text-[color:var(--text-3)]">{details.filter(Boolean).join(' · ')}</p>
+              {isObject(stored) && (
+                <button type="button" onClick={() => setOpenQuery({ pack: name })} className={rowButton}>Add query</button>
+              )}
+              {(isFile || isObject(stored)) && (
+                <button type="button" aria-label={`Edit pack ${name}`} onClick={() => setOpen({ pack: name })} className={rowButton}>Edit pack</button>
+              )}
+              <button type="button" aria-label={`Remove pack ${name}`} onClick={() => onChange(serialize(dropEntry(packs, name)))} className={`${rowButton} text-[color:var(--danger)]`}>Remove pack</button>
+            </div>
+            {isObject(stored) && (
+              <QueryTable
+                queries={queriesOf(name)}
+                empty="No queries in this pack."
+                onEdit={(query) => setOpenQuery({ pack: name, name: query })}
+                onRemove={(query) => setQueries(name, dropEntry(queriesOf(name), query))}
+              />
+            )}
+          </div>
+        );
+      })}
+      {open && <PackModal packs={packs} name={open.pack} onApply={(next) => onChange(serialize(next))} onClose={close} />}
+      {openQuery && (
+        <QueryModal
+          queries={queriesOf(openQuery.pack)}
+          name={openQuery.name}
+          onApply={(next) => setQueries(openQuery.pack, next)}
+          onClose={closeQuery}
+        />
+      )}
+    </div>
+  );
+}

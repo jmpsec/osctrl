@@ -122,7 +122,7 @@ func TestCollection(t *testing.T) {
 	sched := environments.ScheduleConf{
 		QueryPrefix + "gpu":     {Query: "SELECT 1", Snapshot: true},
 		QueryPrefix + "diff":    {Query: "SELECT 1"},
-		QueryPrefix + "removed": {Query: "SELECT 1", Snapshot: true, Removed: true},
+		QueryPrefix + "removed": {Query: "SELECT 1", Snapshot: true, Removed: new(true)},
 	}
 	require.Equal(t, CollectionOK, Collection(sched, "gpu"))
 	require.Equal(t, CollectionNotSnapshot, Collection(sched, "diff"))

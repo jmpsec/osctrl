@@ -200,7 +200,7 @@ func (m *Manager) List(envID uint) ([]Baseline, error) {
 func Collection(schedule environments.ScheduleConf, category string) string {
 	q, ok := schedule[QueryPrefix+category]
 	switch {
-	case !ok || q.Removed:
+	case !ok || (q.Removed != nil && *q.Removed):
 		return CollectionMissing
 	case !q.Snapshot:
 		return CollectionNotSnapshot

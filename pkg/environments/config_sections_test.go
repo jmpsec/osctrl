@@ -1,10 +1,13 @@
 package environments
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
 )
 
 func TestConfigSections(t *testing.T) {
@@ -77,4 +80,28 @@ func TestSetSections(t *testing.T) {
 	assert.ErrorContains(t, envs.SetSections(env.Name, "ana", map[string]string{"bogus": `{}`}), "unknown configuration section")
 	assert.ErrorContains(t, envs.SetSections(env.Name, "ana", map[string]string{SectionSchedule: `{bad`}), "not valid JSON")
 	assert.ErrorContains(t, envs.SetSections("missing", "ana", map[string]string{SectionSchedule: `{}`}), "error getting environment")
+}
+
+// osquery takes a missing "removed" or "denylist" as true, so false must reach
+// the nodes.
+func TestScheduleKeepsFalse(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})
+	require.NoError(t, err)
+	envs := CreateEnvironment(db)
+	env := envs.Empty("dev", "localhost")
+	require.NoError(t, envs.Create(&env))
+	require.NoError(t, envs.SetSections("dev", "admin", map[string]string{
+		SectionSchedule: `{"off":{"query":"select 1","interval":60,"removed":false,"denylist":false},"unset":{"query":"select 1","interval":60}}`,
+	}))
+	env, err = envs.Get("dev")
+	require.NoError(t, err)
+	var served struct {
+		Schedule map[string]map[string]any `json:"schedule"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(env.Configuration), &served))
+	off, unset := served.Schedule["off"], served.Schedule["unset"]
+	require.Equal(t, false, off["removed"])
+	require.Equal(t, false, off["denylist"])
+	require.NotContains(t, unset, "removed")
+	require.NotContains(t, unset, "denylist")
 }
