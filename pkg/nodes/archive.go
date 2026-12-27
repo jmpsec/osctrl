@@ -56,6 +56,23 @@ func (n *NodeManager) archiveDelete(node OsqueryNode, trigger string, conditions
 	return true, nil
 }
 
+// ArchivedID returns the ID a host had in the environment before it was
+// archived, or 0. Tags, queries, and sessions refer to that ID, so a host that
+// enrolls again with it is the same node. An ID that is in use, or that the
+// database gave to another host too, is not returned.
+func (n *NodeManager) ArchivedID(uuid string, envID uint) (uint, error) {
+	var ids []uint
+	err := n.DB.Model(&ArchiveOsqueryNode{}).
+		Where("uuid = ? AND environment_id = ? AND node_id > 0", strings.ToUpper(uuid), envID).
+		Where("NOT EXISTS (SELECT 1 FROM osquery_nodes n WHERE n.id = archive_osquery_nodes.node_id)").
+		Where("NOT EXISTS (SELECT 1 FROM archive_osquery_nodes o WHERE o.node_id = archive_osquery_nodes.node_id AND o.uuid <> archive_osquery_nodes.uuid)").
+		Order("id DESC").Limit(1).Pluck("node_id", &ids).Error
+	if err != nil || len(ids) == 0 {
+		return 0, err
+	}
+	return ids[0], nil
+}
+
 // ArchiveNodes archives and deletes nodes of an environment by UUID, and
 // returns what became of each. One that fails does not stop the others. A
 // preview changes nothing. It calls archived, if set, for each archived node.

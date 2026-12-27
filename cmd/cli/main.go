@@ -1106,7 +1106,7 @@ func init() {
 				{
 					Name:  "auto-archive",
 					Usage: "Show or set after how many days without a check-in the nodes of an environment are archived",
-					Description: "osctrl-api archives stale nodes every hour. An archived node is deleted, and enrolls as a new one if it comes back. " +
+					Description: "osctrl-api archives stale nodes every hour. An archived node is deleted. If it comes back, it enrolls again and gets its tags and history back. " +
 						"Nothing is archived while no node of the environment checked in during the last day.",
 					Flags: []cli.Flag{
 						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
@@ -1464,7 +1464,7 @@ func init() {
 				{
 					Name:        "archive",
 					Usage:       "Delete and archive many nodes of an environment",
-					Description: "Prints what became of each node. One that fails does not stop the others. A node that still runs osquery enrolls again as a new one.",
+					Description: "Prints what became of each node. One that fails does not stop the others. A node that still runs osquery enrolls again and gets its tags and history back.",
 					Flags: []cli.Flag{
 						&cli.StringSliceFlag{Name: "uuid", Aliases: []string{"u"}, Usage: "Node UUID, can be repeated"},
 						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "File with one node UUID per line; lines that start with # are skipped"},

@@ -61,7 +61,7 @@ func (h *HandlersApi) EnvironmentAutoArchiveHandler(w http.ResponseWriter, r *ht
 
 // EnvironmentAutoArchiveSetHandler saves the auto-archive policy of an environment.
 // @Summary Set environment auto-archive policy
-// @Description Archives the nodes of an environment that did not check in for this many days, starting within the hour. An archived node is deleted, and enrolls as a new one if it comes back.
+// @Description Archives the nodes of an environment that did not check in for this many days, starting within the hour. An archived node is deleted. If it comes back, it enrolls again and gets its tags and history back.
 // @Tags environments
 // @Accept json
 // @Produce json

@@ -50,7 +50,7 @@ export function ArchiveNodesModal({ env, uuids, onClose }: {
             <p>Archived nodes are removed from osctrl. A copy of each is kept in the archive.</p>
             {active > 0 && (
               <p className="font-semibold text-[color:var(--warning)]">
-                {active} of them {active === 1 ? 'is still active and will enroll again as a new node' : 'are still active and will enroll again as new nodes'}.
+                {active} of them {active === 1 ? 'is' : 'are'} still active and will enroll again.
               </p>
             )}
           </div>
@@ -79,7 +79,7 @@ export function ArchiveNodesModal({ env, uuids, onClose }: {
                       <span className="font-mono text-[color:var(--text-3)]">{node.uuid}</span>
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">
-                      {node.last_seen.startsWith('0001') ? 'Never' : formatRelative(node.last_seen)}
+                      {/^000[01]/.test(node.last_seen) ? 'Never' : formatRelative(node.last_seen)}
                     </td>
                     <td className="px-3 py-2 whitespace-nowrap">{STATUS[node.status]}</td>
                   </tr>

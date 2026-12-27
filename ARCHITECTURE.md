@@ -370,7 +370,7 @@ policy and how many nodes it applies to now; `?days=` previews another value. Ev
 hour `osctrl-api` archives the nodes past the limit the way a manual delete does:
 a copy goes to `archive_osquery_nodes` with trigger `inactive`, the node is deleted,
 its key revoked, its per-node overrides removed, and an audit entry written. A host
-that comes back enrolls as a new node. Safeguards (`pkg/nodes/autoarchive.go`):
+that comes back enrolls again (see below). Safeguards (`pkg/nodes/autoarchive.go`):
 
 - a node that enrolled within the limit, or that still counts as active under
   `inactive_hours`, is kept;
@@ -385,7 +385,16 @@ and a copy is written to `archive_osquery_nodes` with a trigger: `delete` when a
 asked for it, `inactive` for the auto-archive policy. (`exists` marks the copy kept
 when a host enrolls again over its old row, which removes nothing.) The node's key is
 then revoked. Nothing is uninstalled from the host, so one that still runs osquery
-enrolls again as a new node.
+enrolls again.
+
+A host that enrolls again with the same UUID in the same environment is the same
+node. If its row was archived, the new row gets the node ID of the newest archived
+copy (`NodeManager.ArchivedID`). Tags, queries, carves, and console and file explorer
+sessions refer to that ID, so the node has them again: it keeps its sensitive tag and
+stays in the scope of the same users, and queries that are still active for it run.
+Its per-node overrides, osquery pin, and extension assignments were deleted with it
+and do not come back. An ID that is in use, or that was recorded for two UUIDs, is not
+restored. A host that returns with another UUID is a new node.
 
 `POST /api/v1/nodes/{env}/archive`, the nodes page, and `osctrl-cli node archive`
 archive many nodes at once, for environment admins. A request takes up to 500 UUIDs

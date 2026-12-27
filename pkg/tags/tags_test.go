@@ -65,3 +65,35 @@ func TestChangeSensitive(t *testing.T) {
 		}
 	}
 }
+
+// Deleting a tag leaves its rows behind. They must not keep a node from
+// getting a new tag with the same name.
+func TestTagNodeAfterTagWasRecreated(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:tag_recreated?mode=memory&cache=shared"), &gorm.Config{})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	m := CreateTagManager(db)
+	node := nodes.OsqueryNode{ID: 10, EnvironmentID: 7}
+	tag := func() {
+		if err := m.TagNode("prod", node, "alice", false, TagTypeTag, ""); err != nil {
+			t.Fatalf("tag node: %v", err)
+		}
+	}
+	tag()
+	if err := m.DeleteGet("prod", 7); err != nil {
+		t.Fatalf("delete tag: %v", err)
+	}
+	tag()
+	tag()
+	got, err := m.GetTagsByNodeIDs([]uint{node.ID})
+	if err != nil || len(got[node.ID]) != 1 {
+		t.Fatalf("expected the new tag, got %+v, %v", got[node.ID], err)
+	}
+	if err := m.UntagNode("prod", node); err != nil {
+		t.Fatalf("untag node: %v", err)
+	}
+	if m.IsTagged("prod", node) {
+		t.Fatal("untagging left a row of the deleted tag")
+	}
+}
