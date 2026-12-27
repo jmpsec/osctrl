@@ -135,6 +135,27 @@ func TestRegisterRoutesKeepsExistingRoutes(t *testing.T) {
 	require.Equal(t, http.StatusUnauthorized, serveRoute(mux, http.MethodGet, _apiPath(apiNodesPath)+"/dev/all").Code)
 }
 
+// Stats responses are cacheable and depend on the caller's permissions, so
+// every stats route must vary by credentials.
+func TestStatsRoutesVaryByCredentials(t *testing.T) {
+	mux := newRouteTestMux(t, nil, nil)
+	for _, path := range []string{
+		"",
+		"/osquery-versions",
+		"/activity/dev",
+		"/activity/node/dev/uuid",
+		"/activity/node-batch/dev",
+		"/activity/node-tiles/dev/uuid",
+		"/activity/node-tiles-batch/dev",
+		"/activity/env-tiles/dev",
+		"/activity/error-nodes/dev",
+	} {
+		rr := serveRoute(mux, http.MethodGet, _apiPath(apiStatsPath)+path)
+		require.Equal(t, http.StatusUnauthorized, rr.Code, path)
+		require.Equal(t, "Cookie, Authorization", rr.Header().Get("Vary"), path)
+	}
+}
+
 // An authenticated client completes the MCP handshake through the real mux,
 // and a tool call loops back into that same mux as the caller.
 func TestRegisterRoutesMCPRoundTrip(t *testing.T) {

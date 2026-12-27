@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useRouter } from '@tanstack/react-router';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { cn } from '$/lib/cn';
 import { CircleAlert, Eye, EyeOff, KeyRound, LockKeyhole, ShieldCheck } from 'lucide-react';
 import { Button } from '$/components/atoms/Button';
@@ -112,6 +112,7 @@ export function LoginPage() {
   // Shown once, after a forced enrollment: the only time these exist.
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
   const router = useRouter();
+  const queryClient = useQueryClient();
 
   const { data: authMethods } = useQuery({
     queryKey: ['auth-methods'],
@@ -130,6 +131,13 @@ export function LoginPage() {
   } = useForm<LoginFormValues>({
     resolver: zodResolver(loginSchema),
   });
+
+  function enterApp() {
+    // An expired session gets here without a reload, so drop whatever the
+    // previous user had loaded.
+    queryClient.clear();
+    void router.navigate({ to: '/_app' });
+  }
 
   async function onSubmit(values: LoginFormValues) {
     setServerError(null);
@@ -152,7 +160,7 @@ export function LoginPage() {
         setMfa(state);
         return;
       }
-      void router.navigate({ to: '/_app' });
+      enterApp();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : t('login.loginFailed'));
     }
@@ -172,7 +180,7 @@ export function LoginPage() {
         return;
       }
       await submitMFACode(mfa.challenge, useRecoveryCode ? 'recovery' : 'totp', mfaCode);
-      void router.navigate({ to: '/_app' });
+      enterApp();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : t('login.verificationFailed'));
       setMfaCode('');
@@ -187,7 +195,7 @@ export function LoginPage() {
     setMfaBusy(true);
     try {
       await loginWithSecurityKey(mfa.challenge);
-      void router.navigate({ to: '/_app' });
+      enterApp();
     } catch (err) {
       setServerError(err instanceof Error ? err.message : t('login.securityKeyFailed'));
     } finally {
@@ -257,7 +265,7 @@ export function LoginPage() {
                     variant="primary"
                     size="lg"
                     className="h-11 w-full sm:h-10"
-                    onClick={() => void router.navigate({ to: '/_app' })}
+                    onClick={enterApp}
                   >
                     {t('login.savedContinue')}
                   </Button>

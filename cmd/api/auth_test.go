@@ -72,6 +72,22 @@ func TestHandlerAuthCheckCapsBodies(t *testing.T) {
 	}
 }
 
+// Browsers may keep a cacheable response, so it must not answer another
+// account that signs in to the same browser.
+func TestHandlerAuthCheckVariesByCredentials(t *testing.T) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Cache-Control", "private, max-age=30")
+	})
+	rr := httptest.NewRecorder()
+	handlerAuthCheck(inner, config.AuthNone, "").ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/api/v1/anything", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status: got %d, want 200", rr.Code)
+	}
+	if got := rr.Header().Get("Vary"); got != "Cookie, Authorization" {
+		t.Fatalf("Vary: got %q, want %q", got, "Cookie, Authorization")
+	}
+}
+
 type zeroReader struct{}
 
 func (zeroReader) Read(p []byte) (int, error) {
