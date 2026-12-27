@@ -379,6 +379,20 @@ that comes back enrolls as a new node. Safeguards (`pkg/nodes/autoarchive.go`):
 - nothing is archived while no node of the environment checked in during the last
   day, since an outage makes every node look stale.
 
+Removing a node always archives it: deleting, archiving, and decommissioning are the
+same operation in osctrl. In one transaction the row in `osquery_nodes` is deleted
+and a copy is written to `archive_osquery_nodes` with a trigger: `delete` when a user
+asked for it, `inactive` for the auto-archive policy. (`exists` marks the copy kept
+when a host enrolls again over its old row, which removes nothing.) The node's key is
+then revoked. Nothing is uninstalled from the host, so one that still runs osquery
+enrolls again as a new node.
+
+`POST /api/v1/nodes/{env}/archive`, the nodes page, and `osctrl-cli node archive`
+archive many nodes at once, for environment admins. A request takes up to 500 UUIDs
+and returns what became of each; one that fails does not stop the others, and each
+archived node gets its own audit entry. With `preview` nothing changes, and the
+answer says which nodes were found and which still count as active.
+
 A saved node view (`node_views`, migration 2800) is a named set of the node list's
 filters, sort order, and page size in one environment. It holds no nodes: opening it
 runs the normal list with the caller's own access. A view is private to its owner, or

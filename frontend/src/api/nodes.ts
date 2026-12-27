@@ -110,6 +110,25 @@ export function deleteNode(env: string, uuid: string): Promise<{ message: string
   );
 }
 
+/** What became of one of the nodes to archive. `ready` is a preview only. */
+export interface ArchiveResult {
+  uuid: string;
+  hostname: string;
+  last_seen: string;
+  /** It still checks in, so it will enroll again. */
+  active: boolean;
+  status: 'ready' | 'archived' | 'not_found' | 'failed';
+}
+
+/** POST /api/v1/nodes/{env}/archive — up to 500 nodes; a preview changes nothing. */
+export function archiveNodes(env: string, uuids: string[], preview: boolean): Promise<ArchiveResult[]> {
+  return apiFetch<ArchiveResult[]>(`/api/v1/nodes/${encodeURIComponent(env)}/archive`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ uuids, preview }),
+  });
+}
+
 export function listNodeLogs(
   env: string,
   uuid: string,

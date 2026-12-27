@@ -78,21 +78,15 @@ func (n *NodeManager) ArchiveStaleNodes(envID uint, days, inactiveHours int64, a
 			lastID = node.ID
 			// The delete repeats the condition, so a node that checked in
 			// meanwhile, or that another osctrl-api archived, is left alone.
-			var deleted int64
-			if err := n.DB.Transaction(func(tx *gorm.DB) error {
-				res := staleNodes(tx.Unscoped(), envID, days, inactiveHours).Where("id = ?", node.ID).Delete(&OsqueryNode{})
-				if deleted = res.RowsAffected; res.Error != nil || deleted == 0 {
-					return res.Error
-				}
-				copied := nodeArchiveFromNode(node, "inactive")
-				return tx.Create(&copied).Error
-			}); err != nil {
+			deleted, err := n.archiveDelete(node, "inactive", func(tx *gorm.DB) *gorm.DB {
+				return staleNodes(tx, envID, days, inactiveHours)
+			})
+			if err != nil {
 				return count, fmt.Errorf("error archiving node %s %w", node.UUID, err)
 			}
-			if deleted == 0 {
+			if !deleted {
 				continue
 			}
-			n.revokeKey(node.NodeKey)
 			count++
 			if archived != nil {
 				archived(node)

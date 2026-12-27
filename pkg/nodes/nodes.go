@@ -487,15 +487,15 @@ func (n *NodeManager) Update(node OsqueryNode, data OsqueryNode) error {
 }
 
 // ArchiveDelete archives and hard-deletes the exact node row and revokes its
-// node_key.
+// node_key. It returns gorm.ErrRecordNotFound when the row is already gone.
 func (n *NodeManager) ArchiveDelete(node OsqueryNode) error {
-	if err := n.Archive(node, "delete"); err != nil {
-		return err
-	}
-	if err := n.DB.Unscoped().Delete(&node).Error; err != nil {
+	deleted, err := n.archiveDelete(node, "delete")
+	if err != nil {
 		return fmt.Errorf("delete %w", err)
 	}
-	n.revokeKey(node.NodeKey)
+	if !deleted {
+		return gorm.ErrRecordNotFound
+	}
 	return nil
 }
 

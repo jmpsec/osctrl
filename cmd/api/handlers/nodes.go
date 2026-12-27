@@ -353,7 +353,10 @@ func (h *HandlersApi) DeleteNodeHandler(w http.ResponseWriter, r *http.Request) 
 		apiErrorResponse(w, "node not found", http.StatusNotFound, err)
 		return
 	}
-	if err := h.Nodes.ArchiveDelete(node); err != nil {
+	if err := h.Nodes.ArchiveDelete(node); errors.Is(err, gorm.ErrRecordNotFound) {
+		apiErrorResponse(w, "node not found", http.StatusNotFound, err)
+		return
+	} else if err != nil {
 		apiErrorResponse(w, "error deleting node", http.StatusInternalServerError, err)
 		return
 	}
