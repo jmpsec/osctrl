@@ -80,7 +80,7 @@ func addEnvironment(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		if err := envs.UpdateConfigurationParts(envName, cnf); err != nil {
+		if err := envs.UpdateConfigurationParts(envName, getShellUsername(), cnf); err != nil {
 			return err
 		}
 		// Create a tag for this new environment
@@ -1199,7 +1199,7 @@ func importConfig(ctx context.Context, cmd *cli.Command) error {
 		if err != nil {
 			return err
 		}
-		if err := envs.SetSections(e.UUID, sections); err != nil {
+		if err := envs.SetSections(e.UUID, getShellUsername(), sections); err != nil {
 			return err
 		}
 		auditlogsmgr.ConfAction(getShellUsername(), "config patch on env "+e.Name, "CLI", e.ID)

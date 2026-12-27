@@ -125,8 +125,9 @@ func (environment *EnvManager) UpdateConfiguration(idEnv string, cnf OsqueryConf
 	return nil
 }
 
-// UpdateConfigurationParts to update all the configuration parts for an environment
-func (environment *EnvManager) UpdateConfigurationParts(idEnv string, cnf OsqueryConf) error {
+// UpdateConfigurationParts replaces all the configuration parts of an
+// environment, on behalf of username.
+func (environment *EnvManager) UpdateConfigurationParts(idEnv, username string, cnf OsqueryConf) error {
 	indentedOptions, err := environment.GenSerializedConf(cnf.Options, true)
 	if err != nil {
 		return fmt.Errorf("error serializing options %w", err)
@@ -147,15 +148,13 @@ func (environment *EnvManager) UpdateConfigurationParts(idEnv string, cnf Osquer
 	if err != nil {
 		return fmt.Errorf("error serializing ATC %w", err)
 	}
-	if err := environment.DB.Model(&TLSEnvironment{}).Where("name = ? OR uuid = ?", idEnv, idEnv).Updates(TLSEnvironment{
-		Options:    indentedOptions,
-		Schedule:   indentedSchedule,
-		Packs:      indentedPacks,
-		Decorators: indentedDecorators,
-		ATC:        indentedATC}).Error; err != nil {
-		return fmt.Errorf("Update parts %w", err)
-	}
-	return nil
+	return environment.SetSections(idEnv, username, map[string]string{
+		SectionOptions:    indentedOptions,
+		SectionSchedule:   indentedSchedule,
+		SectionPacks:      indentedPacks,
+		SectionDecorators: indentedDecorators,
+		SectionATC:        indentedATC,
+	})
 }
 
 // GenSerializedConf to generate a serialized osquery configuration from the structured data
@@ -322,30 +321,17 @@ var sectionFields = map[string]func(*TLSEnvironment) string{
 }
 
 // EditSection reads one stored configuration section of environment name,
-// applies edit to it, stores the result and refreshes the assembled
-// configuration. Errors from edit are returned as they are.
-func (environment *EnvManager) EditSection(name, section string, edit func(current string) (string, error)) error {
-	env, err := environment.Get(name)
-	if err != nil {
-		return fmt.Errorf("error getting environment %w", err)
-	}
+// applies edit to it, stores the result on behalf of username and refreshes the
+// assembled configuration. Errors from edit are returned as they are.
+func (environment *EnvManager) EditSection(name, username, section string, edit func(current string) (string, error)) error {
 	get, ok := sectionFields[section]
 	if !ok {
 		return fmt.Errorf("unknown configuration section %q", section)
 	}
-	updated, err := edit(get(&env))
-	if err != nil {
-		return err
-	}
-	if err := environment.DB.Model(&env).Update(section, updated).Error; err != nil {
-		return fmt.Errorf("error updating %s %w", section, err)
-	}
-	// The section is stored; a failure here means another stored section is
-	// malformed and the assembled configuration was not rebuilt.
-	if err := environment.RefreshConfiguration(env.UUID); err != nil {
-		return fmt.Errorf("%s saved, but refreshing the assembled configuration failed: %w", section, err)
-	}
-	return nil
+	return environment.changeSections(name, username, 0, func(env TLSEnvironment) (map[string]string, error) {
+		updated, err := edit(get(&env))
+		return map[string]string{section: updated}, err
+	})
 }
 
 // parseSection decodes a stored section. Empty and "null" are an empty
@@ -421,32 +407,20 @@ func ConfigSections(conf []byte) (map[string]string, error) {
 }
 
 // SetSections updates the named configuration sections of environment name in
-// one write and refreshes the assembled configuration.
-func (environment *EnvManager) SetSections(name string, sections map[string]string) error {
+// one write, on behalf of username, and refreshes the assembled configuration.
+// SectionFlags, which is not JSON, may be one of them.
+func (environment *EnvManager) SetSections(name, username string, sections map[string]string) error {
 	if len(sections) == 0 {
 		return nil
 	}
-	cols := make(map[string]any, len(sections))
 	for section, value := range sections {
-		if _, ok := sectionFields[section]; !ok {
-			return fmt.Errorf("unknown configuration section %q", section)
-		}
-		if !json.Valid([]byte(value)) {
+		if section != SectionFlags && !json.Valid([]byte(value)) {
 			return fmt.Errorf("section %q is not valid JSON", section)
 		}
-		cols[section] = value
 	}
-	env, err := environment.Get(name)
-	if err != nil {
-		return fmt.Errorf("error getting environment %w", err)
-	}
-	if err := environment.DB.Model(&env).Updates(cols).Error; err != nil {
-		return fmt.Errorf("error updating sections %w", err)
-	}
-	if err := environment.RefreshConfiguration(env.UUID); err != nil {
-		return fmt.Errorf("sections saved, but refreshing the assembled configuration failed: %w", err)
-	}
-	return nil
+	return environment.changeSections(name, username, 0, func(TLSEnvironment) (map[string]string, error) {
+		return sections, nil
+	})
 }
 
 // SetOption returns options section current with option set to value.
@@ -614,12 +588,12 @@ func RemoveQueryFromPack(current, pName, qName string) (string, error) {
 
 // AddOptionsConf to add an osquery option to the configuration
 func (environment *EnvManager) AddOptionsConf(name, option string, value interface{}) error {
-	return environment.EditSection(name, SectionOptions, func(c string) (string, error) { return SetOption(c, option, value) })
+	return environment.EditSection(name, "", SectionOptions, func(c string) (string, error) { return SetOption(c, option, value) })
 }
 
 // RemoveOptionsConf to remove an osquery option from the configuration
 func (environment *EnvManager) RemoveOptionsConf(name, option string) error {
-	return environment.EditSection(name, SectionOptions, func(c string) (string, error) { return RemoveOption(c, option) })
+	return environment.EditSection(name, "", SectionOptions, func(c string) (string, error) { return RemoveOption(c, option) })
 }
 
 // AddScheduleConfQuery to add a new query to the osquery schedule
@@ -629,22 +603,22 @@ func (environment *EnvManager) AddScheduleConfQuery(name, qName string, query Sc
 
 // AddScheduleConfQueries merges multiple queries into the osquery schedule.
 func (environment *EnvManager) AddScheduleConfQueries(name string, queries ScheduleConf) error {
-	return environment.EditSection(name, SectionSchedule, func(c string) (string, error) { return AddScheduleQueries(c, queries) })
+	return environment.EditSection(name, "", SectionSchedule, func(c string) (string, error) { return AddScheduleQueries(c, queries) })
 }
 
 // RemoveScheduleConfQuery to remove a query from the osquery schedule
 func (environment *EnvManager) RemoveScheduleConfQuery(name, qName string) error {
-	return environment.EditSection(name, SectionSchedule, func(c string) (string, error) { return RemoveScheduleQuery(c, qName) })
+	return environment.EditSection(name, "", SectionSchedule, func(c string) (string, error) { return RemoveScheduleQuery(c, qName) })
 }
 
 // AddQueryPackConf to add a new query pack to the osquery configuration
 func (environment *EnvManager) AddQueryPackConf(name, pName string, pack interface{}) error {
-	return environment.EditSection(name, SectionPacks, func(c string) (string, error) { return SetPack(c, pName, pack) })
+	return environment.EditSection(name, "", SectionPacks, func(c string) (string, error) { return SetPack(c, pName, pack) })
 }
 
 // RemoveQueryPackConf to remove a query pack from the osquery configuration
 func (environment *EnvManager) RemoveQueryPackConf(name, pName string) error {
-	return environment.EditSection(name, SectionPacks, func(c string) (string, error) { return RemovePack(c, pName) })
+	return environment.EditSection(name, "", SectionPacks, func(c string) (string, error) { return RemovePack(c, pName) })
 }
 
 // packQueries returns pack pName and its queries as generic maps, so editing
@@ -676,10 +650,10 @@ func packQueries(packs PacksConf, pName string) (map[string]interface{}, map[str
 
 // AddQueryToPackConf to add a new query to an existing pack in the osquery configuration
 func (environment *EnvManager) AddQueryToPackConf(name, pName, qName string, query ScheduleQuery) error {
-	return environment.EditSection(name, SectionPacks, func(c string) (string, error) { return AddQueryToPack(c, pName, qName, query) })
+	return environment.EditSection(name, "", SectionPacks, func(c string) (string, error) { return AddQueryToPack(c, pName, qName, query) })
 }
 
 // RemoveQueryFromPackConf to remove a query from an existing query pack in the osquery configuration
 func (environment *EnvManager) RemoveQueryFromPackConf(name, pName, qName string) error {
-	return environment.EditSection(name, SectionPacks, func(c string) (string, error) { return RemoveQueryFromPack(c, pName, qName) })
+	return environment.EditSection(name, "", SectionPacks, func(c string) (string, error) { return RemoveQueryFromPack(c, pName, qName) })
 }

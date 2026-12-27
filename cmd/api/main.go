@@ -1718,6 +1718,17 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	muxAPI.Handle(
 		"PATCH "+_apiPath(apiEnvironmentsPath)+"/config/{env}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentConfigPatchHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	// Configuration history. /config/{env}/versions would conflict with
+	// /{env}/enroll/{target}, hence a literal segment of its own.
+	muxAPI.Handle(
+		"GET "+_apiPath(apiEnvironmentsPath)+"/config-versions/{env}",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvConfigVersionsHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
+		"GET "+_apiPath(apiEnvironmentsPath)+"/config-versions/{env}/version/{id}",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvConfigVersionHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
+		"POST "+_apiPath(apiEnvironmentsPath)+"/config-versions/{env}/version/{id}/restore",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvConfigVersionRestoreHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	muxAPI.Handle(
 		"PATCH "+_apiPath(apiEnvironmentsPath)+"/intervals/{env}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentIntervalsPatchHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))

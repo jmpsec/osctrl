@@ -5,7 +5,7 @@
  * CRUD + per-section config + intervals + expiration are additions.
  */
 import { apiFetch } from './client';
-import type { SensitivePath, SensitivePathRequest } from './types';
+import type { ConfigVersion, SensitivePath, SensitivePathRequest } from './types';
 
 /**
  * TLSEnvironment — full storage shape returned by the API. Mirrors
@@ -198,6 +198,23 @@ export function patchEnvironmentConfig(
       body: JSON.stringify(body),
     },
   );
+}
+
+const configVersionsURL = (env: string) => `/api/v1/environments/config-versions/${encodeURIComponent(env)}`;
+
+/** GET /api/v1/environments/config-versions/{env} — configuration history, newest first, without content. */
+export function listConfigVersions(env: string): Promise<ConfigVersion[]> {
+  return apiFetch<ConfigVersion[]>(configVersionsURL(env));
+}
+
+/** GET /api/v1/environments/config-versions/{env}/version/{id} — one version with its content. */
+export function getConfigVersion(env: string, id: number): Promise<ConfigVersion> {
+  return apiFetch<ConfigVersion>(`${configVersionsURL(env)}/version/${id}`);
+}
+
+/** POST /api/v1/environments/config-versions/{env}/version/{id}/restore — make a version current again. */
+export function restoreConfigVersion(env: string, id: number): Promise<EnvConfigResponse> {
+  return apiFetch<EnvConfigResponse>(`${configVersionsURL(env)}/version/${id}/restore`, { method: 'POST' });
 }
 
 /** PATCH /api/v1/environments/intervals/{env} — config/log/query pull intervals. */

@@ -55,7 +55,7 @@ func editEnvConfigSection(env, section string, edit func(current string) (string
 		if err != nil {
 			return err
 		}
-		if err := envs.EditSection(e.UUID, section, checked); err != nil {
+		if err := envs.EditSection(e.UUID, getShellUsername(), section, checked); err != nil {
 			return err
 		}
 		// Same audit line the API handler writes for a config PATCH.

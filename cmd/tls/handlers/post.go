@@ -1560,7 +1560,7 @@ func (h *HandlersTLS) OsqueryConfigEndpointHandler(w http.ResponseWriter, r *htt
 		return
 	}
 	// Update all configuration parts
-	if err := h.Envs.UpdateConfigurationParts(env.UUID, cnf); err != nil {
+	if err := h.Envs.UpdateConfigurationParts(env.UUID, "config endpoint", cnf); err != nil {
 		log.Err(err).Msg("error saving configuration parts")
 		utils.HTTPResponse(w, "", http.StatusInternalServerError, []byte(""))
 		return

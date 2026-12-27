@@ -3756,6 +3756,175 @@ paths:
       summary: Execute environment action
       tags:
         - environments
+  "/api/v1/environments/config-versions/{env}":
+    get:
+      description: Returns the recorded versions of an environment's osquery
+        configuration, newest first, without their content. The newest 50 are
+        kept.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/environments.ConfigVersion"
+                type: array
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List environment config versions
+      tags:
+        - environments
+  "/api/v1/environments/config-versions/{env}/version/{id}":
+    get:
+      description: Returns one recorded version of an environment's osquery
+        configuration with its content.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Version ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/environments.ConfigVersion"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Get environment config version
+      tags:
+        - environments
+  "/api/v1/environments/config-versions/{env}/version/{id}/restore":
+    post:
+      description: Makes a recorded version the environment's osquery configuration
+        again. Flags are not part of a version and stay as they are. The restore
+        is recorded as a new version.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Version ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.EnvConfigResponse"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Restore environment config version
+      tags:
+        - environments
   "/api/v1/environments/config/{env}":
     get:
       description: Returns raw osquery config sections for an environment.
@@ -15798,6 +15967,38 @@ components:
         requested_by:
           type: string
         status:
+          type: string
+      type: object
+    environments.ConfigVersion:
+      properties:
+        atc:
+          type: string
+        changed:
+          description: Changed lists the sections that differ from the version before it.
+          type: string
+        created_at:
+          type: string
+        decorators:
+          type: string
+        environment_id:
+          type: integer
+        id:
+          type: integer
+        options:
+          type: string
+        packs:
+          type: string
+        restored_from:
+          description: RestoredFrom is the version this one brought back, 0 for an edit.
+          type: integer
+        schedule:
+          type: string
+        username:
+          description: >-
+            Username is empty for a state found already in place, not recorded
+            when
+
+            it was written.
           type: string
       type: object
     environments.EnvironmentPackage:
