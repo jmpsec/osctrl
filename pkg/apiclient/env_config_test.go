@@ -64,18 +64,21 @@ func TestPatchEnvConfigSections(t *testing.T) {
 		calls++
 		got = nil
 		require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
-		_, _ = w.Write([]byte(`{}`))
+		_, _ = w.Write([]byte(`{"warnings":[{"section":"schedule","query":"q","problem":"p"}]}`))
 	})
 	api := newRealURLServer(t, mux)
-	require.NoError(t, api.PatchEnvConfigSections("dev", map[string]string{
+	warnings, err := api.PatchEnvConfigSections("dev", map[string]string{
 		"schedule":   `{"q":{"query":"SELECT 1;"}}`,
 		"decorators": `{"load":["SELECT 2;"]}`,
-	}))
+	})
+	require.NoError(t, err)
+	require.Equal(t, []types.QueryWarning{{Section: "schedule", Query: "q", Problem: "p"}}, warnings)
 	require.Equal(t, 1, calls)
 	require.Len(t, got, 2)
 	require.Equal(t, `{"q":{"query":"SELECT 1;"}}`, *got["schedule"])
 	require.Equal(t, `{"load":["SELECT 2;"]}`, *got["decorators"])
 
-	require.ErrorContains(t, api.PatchEnvConfigSections("dev", map[string]string{"bogus": "{}"}), "unknown configuration section")
+	_, err = api.PatchEnvConfigSections("dev", map[string]string{"bogus": "{}"})
+	require.ErrorContains(t, err, "unknown configuration section")
 	require.Equal(t, 1, calls, "unknown section fails before sending a request")
 }

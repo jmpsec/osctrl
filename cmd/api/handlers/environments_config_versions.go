@@ -8,8 +8,10 @@ import (
 	"strings"
 
 	"github.com/jmpsec/osctrl/pkg/environments"
+	"github.com/jmpsec/osctrl/pkg/osquery"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/jmpsec/osctrl/pkg/utils"
+	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 )
 
@@ -144,10 +146,14 @@ func (h *HandlersApi) EnvConfigVersionRestoreHandler(w http.ResponseWriter, r *h
 		apiErrorResponse(w, "error getting environment", http.StatusInternalServerError, fmt.Errorf("configuration restored: %w", err))
 		return
 	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, envConfigResponse(updated))
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, h.envConfigResponse(updated))
 }
 
-func envConfigResponse(env environments.TLSEnvironment) types.EnvConfigResponse {
+func (h *HandlersApi) envConfigResponse(env environments.TLSEnvironment) types.EnvConfigResponse {
+	warnings, err := osquery.CheckQueries(h.OsqueryTables, env.Schedule, env.Packs, env.ATC)
+	if err != nil {
+		log.Warn().Err(err).Msgf("could not check the queries of environment %s", env.UUID)
+	}
 	return types.EnvConfigResponse{
 		Options:    env.Options,
 		Schedule:   env.Schedule,
@@ -155,5 +161,6 @@ func envConfigResponse(env environments.TLSEnvironment) types.EnvConfigResponse 
 		Decorators: env.Decorators,
 		ATC:        env.ATC,
 		Flags:      env.Flags,
+		Warnings:   warnings,
 	}
 }

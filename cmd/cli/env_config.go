@@ -3,8 +3,11 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"os"
+	"slices"
 
 	"github.com/jmpsec/osctrl/pkg/environments"
+	"github.com/jmpsec/osctrl/pkg/osquery"
 	"github.com/jmpsec/osctrl/pkg/types"
 )
 
@@ -18,12 +21,16 @@ const envCacheNote = "With --db the edit cannot invalidate the shared Redis envi
 // environment configuration section.
 const envConfigEditNote = "In API mode the edit is read-modify-write: the CLI reads the whole section, " +
 	"changes it and writes the whole section back. It is not atomic: a change saved by someone else " +
-	"in between (for example in the UI) is overwritten. " + envCacheNote
+	"in between (for example in the UI) is overwritten. " + envQueryNote + envCacheNote
+
+// envQueryNote says what warnQueries reports.
+const envQueryNote = "Scheduled and pack queries osquery may not be able to run are saved, with a warning on stderr; " +
+	"with --db only their SQL syntax is checked, not their tables and columns. "
 
 // envImportConfigNote is the help Description of environment import-config.
 const envImportConfigNote = "The file requires strict JSON without comments. Accepted sections are options, " +
 	"schedule, packs, decorators, and auto_table_construction; other osquery keys (file_paths, yara, events, views) " +
-	"fail validation. " + envCacheNote
+	"fail validation. " + envQueryNote + envCacheNote
 
 // envConfigSections maps a section to its field in the API config response.
 var envConfigSections = map[string]func(types.EnvConfigResponse) string{
@@ -60,6 +67,7 @@ func editEnvConfigSection(env, section string, edit func(current string) (string
 		}
 		// Same audit line the API handler writes for a config PATCH.
 		auditlogsmgr.ConfAction(getShellUsername(), "config patch on env "+e.Name, "CLI", e.ID)
+		warnQueriesDB(e.UUID, section)
 		return nil
 	} else if apiFlag {
 		cnf, err := osctrlAPI.GetEnvConfig(env)
@@ -70,7 +78,43 @@ func editEnvConfigSection(env, section string, edit func(current string) (string
 		if err != nil {
 			return err
 		}
-		return osctrlAPI.PatchEnvConfig(env, section, updated)
+		warnings, err := osctrlAPI.PatchEnvConfigSections(env, map[string]string{section: updated})
+		if err != nil {
+			return err
+		}
+		warnQueries(warnings, section)
 	}
 	return nil
+}
+
+// warnQueriesDB is warnQueries for the stored configuration of environment
+// uuid. The CLI has no osquery table list, so only the SQL is checked. The
+// configuration is already saved, so a failed check is not an error.
+func warnQueriesDB(uuid string, sections ...string) {
+	e, err := envs.Get(uuid)
+	if err == nil {
+		var warnings []types.QueryWarning
+		if warnings, err = osquery.CheckQueries(nil, e.Schedule, e.Packs, e.ATC); err == nil {
+			warnQueries(warnings, sections...)
+			return
+		}
+	}
+	fmt.Fprintf(os.Stderr, "⚠️  could not check the queries: %v\n", err)
+}
+
+// warnQueries prints the warnings of the given configuration sections.
+func warnQueries(warnings []types.QueryWarning, sections ...string) {
+	for _, w := range warnings {
+		if !slices.Contains(sections, w.Section) {
+			continue
+		}
+		where := "scheduled query " + w.Query
+		if w.Pack != "" {
+			where = "pack " + w.Pack
+			if w.Query != "" {
+				where += ", " + w.Query
+			}
+		}
+		fmt.Fprintf(os.Stderr, "⚠️  %s: %s\n", where, w.Problem)
+	}
 }

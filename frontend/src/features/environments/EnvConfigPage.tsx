@@ -13,6 +13,7 @@ import {
   type EnvConfigResponse,
   type EnvConfigPatchRequest,
   type EnvExpirationAction,
+  type QueryWarning,
 } from '$/api/environments';
 import { AuthError, ApiError } from '$/api/client';
 import { getPostureProfiles } from '$/api/nodes';
@@ -117,6 +118,32 @@ const SECTIONS: {
 // path that reads off `parsed` later. Rejected up front by both inline
 // forms below.
 const RESERVED_OPTION_NAMES = new Set(['__proto__', 'constructor', 'prototype']);
+
+/** The saved queries osquery may not be able to run, on every tab since any save can add one. */
+function QueryWarnings({ warnings }: { warnings: QueryWarning[] }) {
+  if (warnings.length === 0) return null;
+  return (
+    <details className="px-4 py-2 border-b border-[color:var(--border)] text-xs">
+      <summary className="cursor-pointer select-none text-[color:var(--warning)]">
+        {warnings.length === 1 ? '1 saved query' : `${warnings.length} saved queries`} may not run in osquery
+      </summary>
+      <ul className="mt-2 max-h-48 overflow-auto space-y-1 text-[color:var(--text-2)] break-words">
+        {warnings.map((w, i) => (
+          <li key={i}>
+            {w.pack ? `Pack ${w.pack}` : 'Schedule'}
+            {w.query && (
+              <>
+                : <span className="font-mono-tabular text-[color:var(--text-1)]">{w.query}</span>
+              </>
+            )}
+            {' — '}
+            {w.problem}
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
 
 export function EnvConfigPage() {
   const { t } = useTranslation();
@@ -453,6 +480,8 @@ export function EnvConfigPage() {
           </p>
         </div>
       )}
+
+      <QueryWarnings warnings={cfgQuery.data?.warnings ?? []} />
 
       <div className="flex-1 overflow-auto min-h-0 p-4 space-y-4">
         {activeTab === 'settings' && (

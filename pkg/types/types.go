@@ -787,6 +787,17 @@ type EnvConfigResponse struct {
 	Decorators string `json:"decorators"`
 	ATC        string `json:"atc"`
 	Flags      string `json:"flags"`
+	// Warnings are the scheduled and pack queries osquery may not be able to
+	// run. They never stop a configuration from being saved.
+	Warnings []QueryWarning `json:"warnings,omitempty"`
+}
+
+// QueryWarning is a problem found in one query of an environment configuration.
+type QueryWarning struct {
+	Section string `json:"section"`
+	Pack    string `json:"pack,omitempty"`
+	Query   string `json:"query,omitempty"`
+	Problem string `json:"problem"`
 }
 
 // EnvConfigPatchRequest is the body for PATCH /api/v1/environments/config/{env}.
