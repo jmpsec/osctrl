@@ -54,6 +54,8 @@ vi.mock('$/api/environments', () => ({
   setEnvironmentInactiveHours: mockSetInactiveHours,
   resetEnvironmentInactiveHours: mockResetInactiveHours,
   listSensitivePaths: (...args: unknown[]) => mockListSensitivePaths(...args),
+  getAutoArchive: () => Promise.resolve({ days: 0, stale_nodes: 0, paused: false }),
+  setAutoArchive: vi.fn(),
   addSensitivePath: vi.fn(),
   deleteSensitivePath: vi.fn(),
   getEnvironmentConfig: mockGetConfig,

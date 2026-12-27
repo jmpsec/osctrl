@@ -385,6 +385,8 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"DELETE /api/v1/environments/{env}", "EnvironmentDeleteHandler"},
 	{"GET /api/v1/environments/config/{env}", "EnvironmentConfigHandler"},
 	{"PATCH /api/v1/environments/config/{env}", "EnvironmentConfigPatchHandler"},
+	{"GET /api/v1/environments/auto-archive/{env}", "EnvironmentAutoArchiveHandler"},
+	{"PUT /api/v1/environments/auto-archive/{env}", "EnvironmentAutoArchiveSetHandler"},
 	{"GET /api/v1/environments/config-versions/{env}", "EnvConfigVersionsHandler"},
 	{"GET /api/v1/environments/config-versions/{env}/version/{id}", "EnvConfigVersionHandler"},
 	{"POST /api/v1/environments/config-versions/{env}/version/{id}/restore", "EnvConfigVersionRestoreHandler"},

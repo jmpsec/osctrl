@@ -363,6 +363,22 @@ or `DELETE` to restore inheritance. Global settings remain global-admin-only.
 Override writes serialize on the environment row; deleting an environment also
 removes its inactivity override.
 
+Auto-archiving is off until an environment admin sets `api/auto_archive_days` (7 to
+3650) for the environment, with `PUT /api/v1/environments/auto-archive/{env}`, the
+UI, or `osctrl-cli env auto-archive`. A global row is ignored. `GET` returns the
+policy and how many nodes it applies to now; `?days=` previews another value. Every
+hour `osctrl-api` archives the nodes past the limit the way a manual delete does:
+a copy goes to `archive_osquery_nodes` with trigger `inactive`, the node is deleted,
+its key revoked, its per-node overrides removed, and an audit entry written. A host
+that comes back enrolls as a new node. Safeguards (`pkg/nodes/autoarchive.go`):
+
+- a node that enrolled within the limit, or that still counts as active under
+  `inactive_hours`, is kept;
+- the delete repeats the check, so a node that just checked in is kept and several
+  API replicas can run the sweep;
+- nothing is archived while no node of the environment checked in during the last
+  day, since an outage makes every node look stale.
+
 Node filters, health, dashboard counts, CLI, active query/carve selectors, and TLS
 inactivity alerts use the node's environment threshold. Per-environment stats
 include their effective `inactive_hours`; the top-level field is retained as the

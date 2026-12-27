@@ -1104,6 +1104,18 @@ func init() {
 					Action: cliWrapper(importConfig),
 				},
 				{
+					Name:  "auto-archive",
+					Usage: "Show or set after how many days without a check-in the nodes of an environment are archived",
+					Description: "osctrl-api archives stale nodes every hour. An archived node is deleted, and enrolls as a new one if it comes back. " +
+						"Nothing is archived while no node of the environment checked in during the last day.",
+					Flags: []cli.Flag{
+						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
+						&cli.Int64Flag{Name: "days", Usage: "Days without a check-in (7 to 3650), or 0 to turn it off"},
+						&cli.BoolFlag{Name: "preview", Usage: "Only count the nodes --days would archive, without saving"},
+					},
+					Action: cliWrapper(autoArchive),
+				},
+				{
 					Name:  "config-history",
 					Usage: "List, show and restore earlier osquery configurations of an environment",
 					Commands: []*cli.Command{

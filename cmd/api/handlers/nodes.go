@@ -357,12 +357,7 @@ func (h *HandlersApi) DeleteNodeHandler(w http.ResponseWriter, r *http.Request) 
 		apiErrorResponse(w, "error deleting node", http.StatusInternalServerError, err)
 		return
 	}
-	// Overrides, extensions and pins are keyed by UUID alone. If the same UUID
-	// is still enrolled in another environment they may be that node's, so
-	// leave them; the ones that belonged to this node are inert without it.
-	if !h.Nodes.CheckByUUID(node.UUID) {
-		h.deleteNodeRows(context.WithoutCancel(r.Context()), node.UUID)
-	}
+	h.deleteNodeRows(context.WithoutCancel(r.Context()), node.UUID)
 	log.Debug().Msgf("Deleted node %s", n.UUID)
 	h.AuditLog.NodeAction(ctx[ctxUser], "deleted node "+n.UUID, strings.Split(r.RemoteAddr, ":")[0], env.ID)
 	// Serialize and serve JSON
@@ -372,6 +367,12 @@ func (h *HandlersApi) DeleteNodeHandler(w http.ResponseWriter, r *http.Request) 
 // deleteNodeRows removes the per-UUID rows of a deleted node. The node is gone
 // either way; a leftover row is logged, not fatal.
 func (h *HandlersApi) deleteNodeRows(ctx context.Context, uuid string) {
+	// Overrides, extensions and pins are keyed by UUID alone. If the same UUID
+	// is still enrolled in another environment they may be that node's, so
+	// leave them; the ones that belonged to this node are inert without it.
+	if h.Nodes.CheckByUUID(uuid) {
+		return
+	}
 	if err := h.NodeConfig.Delete(ctx, uuid); err != nil {
 		log.Err(err).Msgf("error removing config override of deleted node %s", uuid)
 	}

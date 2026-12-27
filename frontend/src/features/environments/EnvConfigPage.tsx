@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useCallback } from 'react';
 import { InactiveHoursSetting } from './InactiveHoursSetting';
+import { AutoArchiveSetting } from './AutoArchiveSetting';
 import { useTranslation } from 'react-i18next';
 import { usePageTitle } from '$/lib/usePageTitle';
 import { useParams, useNavigate, Link } from '@tanstack/react-router';
@@ -487,6 +488,7 @@ export function EnvConfigPage() {
         {activeTab === 'settings' && (
           <>
             {envInfo && <InactiveHoursSetting key={env} env={env} envUuid={envInfo.uuid} />}
+            {canManage && <AutoArchiveSetting key={`archive-${env}`} env={env} />}
             {envInfo && (
               <IntervalsCard env={env} envInfo={envInfo} qc={qc} />
             )}

@@ -400,7 +400,7 @@ func (environment *EnvManager) Delete(identifier string) error {
 				return fmt.Errorf("delete configuration versions %w", err)
 			}
 		}
-		return tx.Unscoped().Where("service = ? AND name = ? AND environment_id = ?", config.ServiceAPI, settings.InactiveHours, env.ID).
+		return tx.Unscoped().Where("service = ? AND name IN ? AND environment_id = ?", config.ServiceAPI, []string{settings.InactiveHours, settings.AutoArchiveDays}, env.ID).
 			Delete(&settings.SettingValue{}).Error
 	})
 }
