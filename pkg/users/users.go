@@ -566,11 +566,22 @@ func (m *UserManager) AllNonService() ([]AdminUser, error) {
 	return m.GenericAllService(false)
 }
 
+// nodeViewsTable is the table of nodes.NodeView.
+const nodeViewsTable = "node_views"
+
 // Delete user by username
 func (m *UserManager) Delete(username string) error {
 	user, err := m.Get(username)
 	if err != nil {
 		return fmt.Errorf("error getting user %w", err)
+	}
+	// The user's private node views go too, so whoever gets the username next
+	// does not see them. Raw table, as pkg/nodes owns it; absent only in
+	// package tests.
+	if m.DB.Migrator().HasTable(nodeViewsTable) {
+		if err := m.DB.Exec("DELETE FROM "+nodeViewsTable+" WHERE owner = ?", user.Username).Error; err != nil {
+			return fmt.Errorf("delete node views %w", err)
+		}
 	}
 	if err := m.DB.Unscoped().Delete(&user).Error; err != nil {
 		return fmt.Errorf("Delete %w", err)

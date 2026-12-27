@@ -8838,6 +8838,175 @@ paths:
       summary: Tag node
       tags:
         - nodes
+  "/api/v1/nodes/{env}/views":
+    get:
+      description: Returns the shared node views of an environment and the caller's
+        own. A view is a named set of filters for the node list; it holds no
+        nodes.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                items:
+                  $ref: "#/components/schemas/nodes.NodeView"
+                type: array
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List node views
+      tags:
+        - nodes
+    put:
+      description: Creates a node view, or replaces the one with the same name among
+        the shared views or the caller's own. Shared views need environment
+        admin access.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/handlers.NodeViewRequest"
+        description: The view
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/nodes.NodeView"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Save node view
+      tags:
+        - nodes
+  "/api/v1/nodes/{env}/views/{id}":
+    delete:
+      description: Deletes one of the caller's own node views, or a shared one with
+        environment admin access.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: View ID
+          in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiGenericResponse"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Delete node view
+      tags:
+        - nodes
   /api/v1/nodes/lookup:
     post:
       description: Looks up a node by UUID, hostname, or local name.
@@ -16587,6 +16756,21 @@ components:
         uuid:
           type: string
       type: object
+    handlers.NodeViewRequest:
+      properties:
+        filters:
+          $ref: "#/components/schemas/nodes.ViewFilters"
+        name:
+          maxLength: 100
+          type: string
+        shared:
+          description: |-
+            Shared shows the view to everyone who can list the nodes of the
+            environment. It takes environment admin access.
+          type: boolean
+      required:
+        - name
+      type: object
     handlers.PendingChangeResponse:
       properties:
         message:
@@ -17443,6 +17627,21 @@ components:
           description: StaleNodes is how many nodes are past that now.
           type: integer
       type: object
+    nodes.NodeView:
+      properties:
+        creator:
+          type: string
+        filters:
+          $ref: "#/components/schemas/nodes.ViewFilters"
+        id:
+          type: integer
+        name:
+          type: string
+        shared:
+          type: boolean
+        updated_at:
+          type: string
+      type: object
     nodes.OsqueryNode:
       properties:
         bytes_received:
@@ -17509,6 +17708,48 @@ components:
           type: integer
         windows:
           type: integer
+      type: object
+    nodes.ViewFilters:
+      properties:
+        dir:
+          enum:
+            - asc
+            - desc
+          type: string
+        drifted:
+          type: boolean
+        page_size:
+          maximum: 500
+          minimum: 0
+          type: integer
+        platform:
+          enum:
+            - linux
+            - darwin
+            - windows
+            - other
+          type: string
+        q:
+          maxLength: 255
+          type: string
+        sort:
+          enum:
+            - uuid
+            - hostname
+            - localname
+            - ip
+            - platform
+            - version
+            - osquery
+            - lastseen
+            - firstseen
+          type: string
+        status:
+          enum:
+            - all
+            - active
+            - inactive
+          type: string
       type: object
     posture.ControlResult:
       properties:

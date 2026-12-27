@@ -43,6 +43,48 @@ export function listNodes(p: ListNodesParams): Promise<NodesPagedResponse> {
   );
 }
 
+/** What a saved view keeps: the node list's URL parameters without the page. */
+export interface NodeViewFilters {
+  status?: NodeStatus;
+  q?: string;
+  sort?: NodeSort;
+  dir?: SortDir;
+  platform?: NodePlatform;
+  drifted?: boolean;
+  page_size?: number;
+}
+
+export interface NodeView {
+  id: number;
+  name: string;
+  /** Shown to everyone who can list the environment's nodes. */
+  shared: boolean;
+  creator: string;
+  filters: NodeViewFilters;
+  updated_at: string;
+}
+
+const nodeViewsURL = (env: string) => `/api/v1/nodes/${encodeURIComponent(env)}/views`;
+
+/** GET /api/v1/nodes/{env}/views — the shared views and the user's own. */
+export function listNodeViews(env: string): Promise<NodeView[]> {
+  return apiFetch<NodeView[]>(nodeViewsURL(env));
+}
+
+/** PUT /api/v1/nodes/{env}/views — creates a view or replaces the one with that name. */
+export function saveNodeView(env: string, view: Pick<NodeView, 'name' | 'shared' | 'filters'>): Promise<NodeView> {
+  return apiFetch<NodeView>(nodeViewsURL(env), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(view),
+  });
+}
+
+/** DELETE /api/v1/nodes/{env}/views/{id} */
+export function deleteNodeView(env: string, id: number): Promise<{ message: string }> {
+  return apiFetch<{ message: string }>(`${nodeViewsURL(env)}/${id}`, { method: 'DELETE' });
+}
+
 export function getNode(env: string, uuid: string): Promise<OsqueryNode> {
   return apiFetch<OsqueryNode>(
     `/api/v1/nodes/${encodeURIComponent(env)}/node/${encodeURIComponent(uuid)}`,

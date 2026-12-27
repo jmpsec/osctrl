@@ -13,6 +13,7 @@ import (
 const (
 	nodesTable   = "osquery_nodes"
 	postureTable = "node_posture"
+	viewsTable   = "node_views"
 	// Query/carve targets of type "environment" store the env as submitted
 	// (name or UUID); result reads resolve them, so names must follow renames.
 	queryTargetsTable = "distributed_query_targets"

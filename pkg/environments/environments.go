@@ -390,6 +390,11 @@ func (environment *EnvManager) Delete(identifier string) error {
 				return fmt.Errorf("delete permissions %w", err)
 			}
 		}
+		if tx.Migrator().HasTable(viewsTable) {
+			if err := tx.Exec("DELETE FROM "+viewsTable+" WHERE environment_id = ?", env.ID).Error; err != nil {
+				return fmt.Errorf("delete node views %w", err)
+			}
+		}
 		if tx.Migrator().HasTable(&SensitivePath{}) {
 			if err := tx.Unscoped().Where("environment_id = ?", env.ID).Delete(&SensitivePath{}).Error; err != nil {
 				return fmt.Errorf("delete sensitive paths %w", err)
