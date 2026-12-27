@@ -47,7 +47,7 @@ export function AutoArchiveSetting({ env }: { env: string }) {
         Auto-archive
       </h2>
       <p className="text-[color:var(--text-3)]">
-        An archived node is removed from osctrl. If it comes back, it enrolls again as a new node.
+        An archived node is removed from osctrl. If it comes back, it enrolls again and gets its tags and history back.
       </p>
       {query.isPending && <p role="status" className="text-[color:var(--text-3)]">Loading auto-archive...</p>}
       {saved && (

@@ -442,10 +442,19 @@ func (m *TagManager) TagNode(name string, node nodes.OsqueryNode, user string, a
 		tag = newTag
 	}
 	if m.IsTagged(tag.Name, node) {
+		// The row may belong to a deleted tag that had this name.
+		stale := m.DB.Unscoped().
+			Where("tag = ? AND node_id = ? AND admin_tag_id NOT IN (?)", tag.Name, node.ID, m.DB.Model(&AdminTag{}).Select("id")).
+			Delete(&TaggedNode{})
+		if stale.Error != nil {
+			return fmt.Errorf("error removing rows of a deleted tag %w", stale.Error)
+		}
 		// Idempotent: tagging an already-tagged node is not an error.
 		// This makes batch-tagging safe — the frontend can tag all selected
 		// nodes without checking which are already tagged.
-		return nil
+		if stale.RowsAffected == 0 || m.IsTagged(tag.Name, node) {
+			return nil
+		}
 	}
 	tagged := TaggedNode{
 		Tag:        tag.Name,

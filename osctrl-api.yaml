@@ -3817,8 +3817,8 @@ paths:
         - environments
     put:
       description: Archives the nodes of an environment that did not check in for this
-        many days, starting within the hour. An archived node is deleted, and
-        enrolls as a new one if it comes back.
+        many days, starting within the hour. An archived node is deleted. If it
+        comes back, it enrolls again and gets its tags and history back.
       parameters:
         - description: Environment name or UUID
           in: path

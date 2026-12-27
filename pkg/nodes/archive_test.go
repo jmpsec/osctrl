@@ -75,3 +75,40 @@ func TestArchiveDeleteTwice(t *testing.T) {
 	require.NoError(t, db.Model(&ArchiveOsqueryNode{}).Count(&copies).Error)
 	require.EqualValues(t, 1, copies)
 }
+
+func TestArchivedID(t *testing.T) {
+	db, mgr := setupArchive(t)
+	archived := func(uuid string, envID, nodeID uint) {
+		require.NoError(t, db.Create(&ArchiveOsqueryNode{UUID: uuid, EnvironmentID: envID, NodeID: nodeID}).Error)
+	}
+	live := OsqueryNode{ID: 40, UUID: "LIVE", NodeKey: "live", EnvironmentID: 1}
+	require.NoError(t, db.Create(&live).Error)
+	archived("A", 1, 0) // from before the ID was recorded
+	archived("A", 1, 10)
+	archived("A", 1, 11)
+	archived("A", 2, 12)
+	archived("OLD", 1, 0)
+	archived("TAKEN", 1, 40)
+	archived("SHARED", 1, 50) // the database handed out the ID twice
+	archived("SHARED-2", 1, 50)
+
+	for _, tt := range []struct {
+		name, uuid string
+		envID      uint
+		want       uint
+	}{
+		{"latest of the environment", "a", 1, 11},
+		{"another environment", "A", 2, 12},
+		{"environment without a copy", "A", 3, 0},
+		{"never archived", "NEW", 1, 0},
+		{"ID not recorded", "OLD", 1, 0},
+		{"ID in use", "TAKEN", 1, 0},
+		{"ID of two hosts", "SHARED", 1, 0},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := mgr.ArchivedID(tt.uuid, tt.envID)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

@@ -30,13 +30,22 @@ describe('ArchiveNodesModal', () => {
       .mockResolvedValueOnce([result('A', 'archived', true), result('B', 'archived')]);
     show(['A', 'B', 'C']);
     expect(await screen.findByText('host-A')).toBeInTheDocument();
-    expect(screen.getByText('1 of them is still active and will enroll again as a new node.')).toBeInTheDocument();
+    expect(screen.getByText('1 of them is still active and will enroll again.')).toBeInTheDocument();
     expect(screen.getByText('Not found')).toBeInTheDocument();
     expect(archive).toHaveBeenCalledTimes(1);
     expect(archive).toHaveBeenCalledWith('dev', ['A', 'B', 'C'], true);
     await user.click(screen.getByRole('button', { name: 'Archive 2 nodes' }));
     await waitFor(() => expect(onClose).toHaveBeenCalledWith(true));
     expect(archive).toHaveBeenLastCalledWith('dev', ['A', 'B'], false);
+  });
+
+  it('says that a node never checked in, whatever the time zone of the server', async () => {
+    archive.mockResolvedValueOnce([
+      { ...result('A', 'ready'), last_seen: '0001-01-01T00:00:00Z' },
+      { ...result('B', 'ready'), last_seen: '0000-12-31T23:45:16-00:14' },
+    ]);
+    show(['A', 'B']);
+    expect(await screen.findAllByText('Never')).toHaveLength(2);
   });
 
   it('stays open to show which nodes failed', async () => {

@@ -197,6 +197,11 @@ func (h *HandlersTLS) EnrollHandler(w http.ResponseWriter, r *http.Request) {
 				nodeInvalid = false
 			}
 		} else { // New node, persist it
+			// A host that was archived gets its node ID back, and with it its
+			// tags and history.
+			if newNode.ID, err = h.Nodes.ArchivedID(newNode.UUID, env.ID); err != nil {
+				log.Err(err).Msg("error looking up archived node")
+			}
 			if err := h.Nodes.Create(&newNode); err != nil {
 				log.Err(err).Msg("error creating node")
 			} else {
