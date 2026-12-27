@@ -917,6 +917,18 @@ func osctrlAPIService() {
 		}()
 	}
 
+	// Archive nodes that stopped checking in, where an environment asks for it.
+	go func() {
+		for {
+			handlersApi.AutoArchiveNodes(dataRetentionCtx)
+			select {
+			case <-dataRetentionCtx.Done():
+				return
+			case <-time.After(time.Hour):
+			}
+		}
+	}()
+
 	// ///////////////////////// API
 	log.Info().Msg("Initializing router")
 	// Create router for API endpoint
@@ -1745,6 +1757,12 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 	muxAPI.Handle(
 		"DELETE "+_apiPath(apiEnvironmentsPath)+"/inactive-hours/{env}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentInactiveHoursResetHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
+		"GET "+_apiPath(apiEnvironmentsPath)+"/auto-archive/{env}",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentAutoArchiveHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
+		"PUT "+_apiPath(apiEnvironmentsPath)+"/auto-archive/{env}",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentAutoArchiveSetHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	// Uses /packages/{env} shape (literal in segment 1) to avoid conflicts
 	// with /map/{target} — same pattern as /config/{env} and /intervals/{env}.
 	muxAPI.Handle(

@@ -145,6 +145,29 @@ export function resetEnvironmentInactiveHours(env: string): Promise<EnvironmentI
   });
 }
 
+/** The auto-archive policy of an environment and its effect now. 0 days is off. */
+export interface AutoArchive {
+  days: number;
+  stale_nodes: number;
+  paused: boolean;
+}
+
+const autoArchiveURL = (env: string) => `/api/v1/environments/auto-archive/${encodeURIComponent(env)}`;
+
+/** GET /api/v1/environments/auto-archive/{env} — the saved policy, or a preview of another number of days. */
+export function getAutoArchive(env: string, previewDays?: number): Promise<AutoArchive> {
+  return apiFetch<AutoArchive>(autoArchiveURL(env) + (previewDays ? `?days=${previewDays}` : ''));
+}
+
+/** PUT /api/v1/environments/auto-archive/{env} — 7 to 3650 days, or 0 for off. */
+export function setAutoArchive(env: string, days: number): Promise<AutoArchive> {
+  return apiFetch<AutoArchive>(autoArchiveURL(env), {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ days }),
+  });
+}
+
 /** POST /api/v1/environments — create. */
 export function createEnvironment(body: EnvCreateRequest): Promise<TLSEnvironment> {
   return apiFetch<TLSEnvironment>('/api/v1/environments', {

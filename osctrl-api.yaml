@@ -3756,6 +3756,125 @@ paths:
       summary: Execute environment action
       tags:
         - environments
+  "/api/v1/environments/auto-archive/{env}":
+    get:
+      description: Returns after how many days without a check-in nodes are archived
+        (0 is off), how many nodes are past that now, and whether archiving is
+        paused because no node checked in during the last day.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Preview this many days (7 to 3650) instead of the saved policy
+          in: query
+          name: days
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/nodes.AutoArchive"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Get environment auto-archive policy
+      tags:
+        - environments
+    put:
+      description: Archives the nodes of an environment that did not check in for this
+        many days, starting within the hour. An archived node is deleted, and
+        enrolls as a new one if it comes back.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/handlers.AutoArchiveRequest"
+        description: "Days without a check-in: 7 to 3650, or 0 for off"
+        required: true
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/nodes.AutoArchive"
+        "400":
+          description: Bad Request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not Found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal Server Error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: Set environment auto-archive policy
+      tags:
+        - environments
   "/api/v1/environments/config-versions/{env}":
     get:
       description: Returns the recorded versions of an environment's osquery
@@ -16156,6 +16275,17 @@ components:
         query:
           type: integer
       type: object
+    handlers.AutoArchiveRequest:
+      properties:
+        days:
+          description: "Days without a check-in after which nodes are archived: 7 to 3650,
+            or 0 for off"
+          maximum: 3650
+          minimum: 0
+          type: integer
+      required:
+        - days
+      type: object
     handlers.ChangeDecision:
       properties:
         decision:
@@ -17296,6 +17426,22 @@ components:
           type: string
         up_to_date:
           type: boolean
+      type: object
+    nodes.AutoArchive:
+      properties:
+        days:
+          description: Days without a check-in after which a node is archived; 0 is off.
+          type: integer
+        paused:
+          description: >-
+            Paused is set when there are stale nodes but no node of the
+            environment
+
+            checked in during the last day, so none are archived.
+          type: boolean
+        stale_nodes:
+          description: StaleNodes is how many nodes are past that now.
+          type: integer
       type: object
     nodes.OsqueryNode:
       properties:

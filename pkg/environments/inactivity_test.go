@@ -69,3 +69,40 @@ func TestInactiveHoursConcurrentWritesAndReset(t *testing.T) {
 	require.Zero(t, count)
 	require.Equal(t, int64(168), conf.InactiveHours(0))
 }
+
+func TestSetAutoArchiveDays(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "settings.db")), &gorm.Config{})
+	require.NoError(t, err)
+	require.NoError(t, db.AutoMigrate(&TLSEnvironment{}, &settings.SettingValue{}))
+	env, other := TLSEnvironment{Name: "prod", UUID: "p"}, TLSEnvironment{Name: "dev", UUID: "d"}
+	require.NoError(t, db.Create(&env).Error)
+	require.NoError(t, db.Create(&other).Error)
+	mgr, conf := &EnvManager{DB: db}, &settings.Settings{DB: db}
+	days := func(id uint) int64 {
+		t.Helper()
+		d, err := conf.AutoArchiveDays(id)
+		require.NoError(t, err)
+		return d
+	}
+	require.Zero(t, days(env.ID), "off unless an environment turns it on")
+	require.NoError(t, conf.NewIntegerValue(config.ServiceAPI, settings.AutoArchiveDays, 30, settings.NoEnvironmentID))
+	require.Zero(t, days(env.ID), "a global value turns nothing on")
+
+	for _, step := range []struct{ set, before int64 }{{90, 0}, {30, 90}, {0, 30}, {7, 0}} {
+		before, err := mgr.SetAutoArchiveDays(env.ID, step.set)
+		require.NoError(t, err)
+		require.Equal(t, step.before, before)
+		require.Equal(t, step.set, days(env.ID))
+	}
+	require.Zero(t, days(other.ID))
+	for _, bad := range []int64{-1, 1, 6, 3651} {
+		_, err := mgr.SetAutoArchiveDays(env.ID, bad)
+		require.ErrorContains(t, err, "between 7 and 3650")
+	}
+	_, err = mgr.SetAutoArchiveDays(0, 30)
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	require.EqualValues(t, 7, days(env.ID))
+
+	require.NoError(t, mgr.Delete(env.Name))
+	require.Zero(t, days(env.ID), "deleted with its environment")
+}
