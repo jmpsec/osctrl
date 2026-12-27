@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/handlers"
 	"github.com/jmpsec/osctrl/pkg/logging"
 	"github.com/jmpsec/osctrl/pkg/queries"
@@ -143,7 +144,7 @@ func (h *HandlersApi) QueryShowHandler(w http.ResponseWriter, r *http.Request) {
 
 // QueriesRunHandler - POST Handler to run a query
 // @Summary Run query
-// @Description Starts a new distributed query.
+// @Description Starts a new distributed query. SQL that selects from the carves table with carve = 1 is recorded as a file carve and needs full carve access.
 // @Tags queries
 // @Accept json
 // @Produce json
@@ -266,15 +267,16 @@ func (h *HandlersApi) QueriesRunHandler(w http.ResponseWriter, r *http.Request) 
 
 	// Prepare and create new query. Target rows and node-query rows are
 	// committed atomically so TLS never sees a half-built query with Expected=0.
+	queryName, queryType := carves.NameAndType(q.Query)
 	newQuery := queries.DistributedQuery{
 		Query:         q.Query,
-		Name:          queries.GenQueryName(),
+		Name:          queryName,
 		Creator:       ctx[ctxUser],
 		Expected:      len(targetNodesID),
 		Active:        true,
 		Expiration:    expTime,
 		Hidden:        q.Hidden,
-		Type:          queries.StandardQueryType,
+		Type:          queryType,
 		EnvironmentID: env.ID,
 	}
 	if err := h.DB.Transaction(func(tx *gorm.DB) error {
@@ -302,7 +304,11 @@ func (h *HandlersApi) QueriesRunHandler(w http.ResponseWriter, r *http.Request) 
 	h.Queries.Cache.InvalidateMany(context.Background(), targetNodesID)
 	// Return query name as serialized response
 	log.Debug().Msgf("Created query %s with id %d", newQuery.Name, newQuery.ID)
-	h.AuditLog.NewQuery(ctx[ctxUser], newQuery.Query, strings.Split(r.RemoteAddr, ":")[0], env.ID)
+	if queryType == queries.CarveQueryType {
+		h.AuditLog.NewCarve(ctx[ctxUser], newQuery.Query, strings.Split(r.RemoteAddr, ":")[0], env.ID)
+	} else {
+		h.AuditLog.NewQuery(ctx[ctxUser], newQuery.Query, strings.Split(r.RemoteAddr, ":")[0], env.ID)
+	}
 	h.Queries.NotifyChange(newQuery.Name, env.ID)
 	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, types.ApiQueriesResponse{Name: newQuery.Name})
 }

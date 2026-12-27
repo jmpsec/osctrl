@@ -34,19 +34,11 @@ func deriveCarveStatus(query queries.DistributedQuery, files []carves.CarvedFile
 	if query.Completed {
 		return "COMPLETED"
 	}
+	if carves.AllCompleted(query, files) {
+		return "COMPLETED"
+	}
 	if len(files) == 0 {
 		return "ACTIVE"
-	}
-
-	allCompleted := query.Expected > 0 && len(files) >= query.Expected
-	for _, file := range files {
-		if file.Status != carves.StatusCompleted {
-			allCompleted = false
-			break
-		}
-	}
-	if allCompleted {
-		return "COMPLETED"
 	}
 	return "PENDING"
 }

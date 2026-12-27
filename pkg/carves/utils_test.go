@@ -3,6 +3,8 @@ package carves
 import (
 	"strings"
 	"testing"
+
+	"github.com/jmpsec/osctrl/pkg/queries"
 )
 
 // TestGenCarveQueryEscapes confirms that single quotes in the input
@@ -108,5 +110,27 @@ func TestGenCarveQueryShape(t *testing.T) {
 	q2 := GenCarveQuery("/var/log/*.log", true)
 	if !strings.Contains(q2, "path LIKE '/var/log/%.log' ESCAPE '\\'") {
 		t.Errorf("glob: got %q", q2)
+	}
+}
+
+func TestNameAndType(t *testing.T) {
+	for _, tc := range []struct{ sql, wantType, wantPrefix string }{
+		{"SELECT * FROM carves WHERE carve=1 AND path = '/etc/hosts'", queries.CarveQueryType, "carve_"},
+		{"select * from CARVES\nwhere CARVE  =  1 and path in (select path from hash where path like '/tmp/%' and sha256 = 'x')", queries.CarveQueryType, "carve_"},
+		{"SELECT * FROM carves WHERE carve = '1' AND path = '/etc/hosts'", queries.CarveQueryType, "carve_"},
+		{GenCarveQuery("/etc/hosts", false), queries.CarveQueryType, "carve_"},
+		// These only list earlier carves; no file is collected.
+		{"SELECT * FROM carves", queries.StandardQueryType, "query_"},
+		{"SELECT * FROM carves WHERE carve = 0", queries.StandardQueryType, "query_"},
+		{"SELECT * FROM carves WHERE carve = 10", queries.StandardQueryType, "query_"},
+		// The API checks carve access by the table name, so SQL without it
+		// must never become a carve.
+		{"SELECT 1 WHERE carve = 1", queries.StandardQueryType, "query_"},
+		{"SELECT * FROM users", queries.StandardQueryType, "query_"},
+	} {
+		name, queryType := NameAndType(tc.sql)
+		if queryType != tc.wantType || !strings.HasPrefix(name, tc.wantPrefix) {
+			t.Errorf("NameAndType(%q) = %q, %q; want %s*, %q", tc.sql, name, queryType, tc.wantPrefix, tc.wantType)
+		}
 	}
 }

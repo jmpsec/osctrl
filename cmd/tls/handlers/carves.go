@@ -3,43 +3,60 @@ package handlers
 import (
 	"encoding/json"
 	"fmt"
+	"strings"
 
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/logsinks"
 	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/rs/zerolog/log"
 )
 
-func (h *HandlersTLS) syncCompletedCarveQuery(sessionID string) error {
-	carve, err := h.Carves.GetBySession(sessionID)
+// syncCompletedCarveQuery completes the named carve once every node answered
+// and every file it asked for arrived. Other queries are left alone.
+func (h *HandlersTLS) syncCompletedCarveQuery(name string, envID uint) error {
+	query, err := h.Queries.Get(name, envID)
 	if err != nil {
 		return err
 	}
-
-	query, err := h.Queries.Get(carve.QueryName, carve.EnvironmentID)
-	if err != nil {
-		return err
-	}
-	if query.Completed || query.Deleted || query.Expired {
+	if query.Type != queries.CarveQueryType || query.Completed || query.Deleted || query.Expired {
 		return nil
 	}
-
-	files, err := h.Carves.GetByQuery(carve.QueryName, carve.EnvironmentID)
+	files, err := h.Carves.GetByQuery(name, envID)
 	if err != nil {
 		return err
 	}
-	if query.Expected <= 0 || len(files) < query.Expected {
+	if !carves.AllCompleted(query, files) {
 		return nil
 	}
-	for _, file := range files {
-		if file.Status != carves.StatusCompleted {
-			return nil
+	if err := h.Queries.Complete(name, envID); err != nil {
+		return err
+	}
+	h.Queries.NotifyChange(name, envID)
+	return nil
+}
+
+// syncAnsweredCarves completes the answered carves that have no file left to
+// arrive. The upload of the last file completes the others.
+func (h *HandlersTLS) syncAnsweredCarves(t types.QueryWriteRequest, envID uint) {
+	names := make(map[string]struct{})
+	for name := range t.Queries {
+		names[name] = struct{}{}
+	}
+	for name := range t.Statuses {
+		names[name] = struct{}{}
+	}
+	for name := range names {
+		// Skip the lookup for the other queries, which are most answers.
+		if !strings.HasPrefix(name, carves.NamePrefix) {
+			continue
+		}
+		if err := h.syncCompletedCarveQuery(name, envID); err != nil {
+			log.Err(err).Msg("error syncing answered carve query")
 		}
 	}
-
-	return h.Queries.Complete(carve.QueryName, carve.EnvironmentID)
 }
 
 // ProcessCarveWrite - Function to process the scheduling of file carves from a node
@@ -169,7 +186,7 @@ func (h *HandlersTLS) finishCarveBlock(req types.CarveBlockRequest, carve carves
 			log.Err(err).Msg("error archiving carve")
 		}
 	}
-	if err := h.syncCompletedCarveQuery(req.SessionID); err != nil {
+	if err := h.syncCompletedCarveQuery(carve.QueryName, carve.EnvironmentID); err != nil {
 		log.Err(err).Msg("error syncing completed carve query")
 	}
 	h.emitCarveMetaEvent(carve.EnvironmentID, environment, carve.UUID, map[string]any{

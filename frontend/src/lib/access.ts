@@ -76,6 +76,13 @@ export function canLogContentRule(me: Me, envUuid: string | null | undefined): b
   return !!a && (a.admin || a.query_tier === 'full');
 }
 
+// Mirrors the server's gate for SQL that carves: query access and the full
+// carve tier in that environment.
+export function canCarveByQuery(me: Me, envUuid: string): boolean {
+  const caps = envCaps(me, envUuid);
+  return caps.query && (caps.manage || me?.permissions?.[envUuid]?.carve_tier === 'full');
+}
+
 // Mirrors the server's dataScope above none: a query or carve tier in the
 // environment, or the read-only admin role with view. Node data such as
 // baseline status needs it; plain view access does not grant it.

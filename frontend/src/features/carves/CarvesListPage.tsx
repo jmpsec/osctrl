@@ -407,7 +407,7 @@ export function CarvesListPage() {
                           'text-sm font-medium tabular-nums text-[color:var(--text-link)]',
                           'hover:underline',
                         )}
-                        title={item.path || item.name}
+                        title={item.path || item.query}
                       >
                         {item.path || item.name}
                       </Link>
