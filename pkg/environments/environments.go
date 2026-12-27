@@ -395,6 +395,11 @@ func (environment *EnvManager) Delete(identifier string) error {
 				return fmt.Errorf("delete sensitive paths %w", err)
 			}
 		}
+		if tx.Migrator().HasTable(&ConfigVersion{}) {
+			if err := tx.Where("environment_id = ?", env.ID).Delete(&ConfigVersion{}).Error; err != nil {
+				return fmt.Errorf("delete configuration versions %w", err)
+			}
+		}
 		return tx.Unscoped().Where("service = ? AND name = ? AND environment_id = ?", config.ServiceAPI, settings.InactiveHours, env.ID).
 			Delete(&settings.SettingValue{}).Error
 	})

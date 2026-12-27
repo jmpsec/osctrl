@@ -210,7 +210,7 @@ func (r *parityRig) SeedEnv(name string) environments.TLSEnvironment {
 	require.NoError(r.t, r.Envs.Create(&env))
 	cnf, err := r.Envs.GenStructConf([]byte(env.Configuration))
 	require.NoError(r.t, err)
-	require.NoError(r.t, r.Envs.UpdateConfigurationParts(name, cnf))
+	require.NoError(r.t, r.Envs.UpdateConfigurationParts(name, "seed", cnf))
 	flags, err := r.Envs.GenerateFlags(env, "", "", config.YAMLConfigurationOsquery{Config: true, Logger: true, Query: true, Carve: true})
 	require.NoError(r.t, err)
 	require.NoError(r.t, r.Envs.UpdateFlags(name, flags))
@@ -385,6 +385,9 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"DELETE /api/v1/environments/{env}", "EnvironmentDeleteHandler"},
 	{"GET /api/v1/environments/config/{env}", "EnvironmentConfigHandler"},
 	{"PATCH /api/v1/environments/config/{env}", "EnvironmentConfigPatchHandler"},
+	{"GET /api/v1/environments/config-versions/{env}", "EnvConfigVersionsHandler"},
+	{"GET /api/v1/environments/config-versions/{env}/version/{id}", "EnvConfigVersionHandler"},
+	{"POST /api/v1/environments/config-versions/{env}/version/{id}/restore", "EnvConfigVersionRestoreHandler"},
 	{"PATCH /api/v1/environments/intervals/{env}", "EnvironmentIntervalsPatchHandler"},
 	{"PATCH /api/v1/environments/expiration/{env}", "EnvironmentExpirationPatchHandler"},
 	// users

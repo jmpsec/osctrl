@@ -1104,6 +1104,39 @@ func init() {
 					Action: cliWrapper(importConfig),
 				},
 				{
+					Name:  "config-history",
+					Usage: "List, show and restore earlier osquery configurations of an environment",
+					Commands: []*cli.Command{
+						{
+							Name:    "list",
+							Aliases: []string{"l"},
+							Usage:   "List the recorded configuration versions, newest first",
+							Flags:   []cli.Flag{&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"}},
+							Action:  cliWrapper(listConfigVersions),
+						},
+						{
+							Name:    "show",
+							Aliases: []string{"s"},
+							Usage:   "Print a version as an osquery configuration file",
+							Flags: []cli.Flag{
+								&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
+								&cli.UintFlag{Name: "id", Usage: "Version ID"},
+							},
+							Action: cliWrapper(showConfigVersion),
+						},
+						{
+							Name:        "restore",
+							Usage:       "Make a version the configuration of the environment again",
+							Description: "Flags are not part of a version and stay as they are. " + envCacheNote,
+							Flags: []cli.Flag{
+								&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
+								&cli.UintFlag{Name: "id", Usage: "Version ID"},
+							},
+							Action: cliWrapper(restoreConfigVersion),
+						},
+					},
+				},
+				{
 					Name: "node-actions",
 					Commands: []*cli.Command{
 						{

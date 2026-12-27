@@ -375,15 +375,7 @@ func (h *HandlersApi) EnvironmentConfigHandler(w http.ResponseWriter, r *http.Re
 		h.denyEnv(w, r, ctx, env.ID, "permission check failed")
 		return
 	}
-	resp := types.EnvConfigResponse{
-		Options:    env.Options,
-		Schedule:   env.Schedule,
-		Packs:      env.Packs,
-		Decorators: env.Decorators,
-		ATC:        env.ATC,
-		Flags:      env.Flags,
-	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, resp)
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, envConfigResponse(env))
 }
 
 // EnvironmentConfigPatchHandler - PATCH /api/v1/environments/config/{env}
@@ -476,45 +468,16 @@ func (h *HandlersApi) EnvironmentConfigPatchHandler(w http.ResponseWriter, r *ht
 			apiErrorResponse(w, "flags are not valid: "+err.Error(), http.StatusBadRequest, err)
 			return
 		}
-		normalized["flags"] = flags
+		normalized[environments.SectionFlags] = flags
 	}
-	if len(normalized) > 0 {
-		cols := make(map[string]any, len(normalized))
-		for k, v := range normalized {
-			cols[k] = v
-		}
-		if err := h.Envs.DB.Model(&env).Updates(cols).Error; err != nil {
-			apiErrorResponse(w, "error updating configuration", http.StatusInternalServerError, err)
-			return
-		}
-	}
-	// Recompose the assembled configuration blob when any JSON section changed.
-	// Flags stay outside the composed osquery config, so a flags-only patch skips it.
-	composedChanged := false
-	for k := range normalized {
-		if k != "flags" {
-			composedChanged = true
-			break
-		}
-	}
-	if composedChanged {
-		if err := h.Envs.RefreshConfiguration(env.UUID); err != nil {
-			apiErrorResponse(w, "error refreshing configuration", http.StatusInternalServerError, err)
-			return
-		}
+	if err := h.Envs.SetSections(env.UUID, ctx[ctxUser], normalized); err != nil {
+		apiErrorResponse(w, "error updating configuration", http.StatusInternalServerError, err)
+		return
 	}
 	h.invalidateEnvCache(r.Context(), env.UUID)
 	h.AuditLog.ConfAction(ctx[ctxUser], "config patch on env "+env.Name, strings.Split(r.RemoteAddr, ":")[0], env.ID)
 	updated, _ := h.Envs.Get(envVar)
-	resp := types.EnvConfigResponse{
-		Options:    updated.Options,
-		Schedule:   updated.Schedule,
-		Packs:      updated.Packs,
-		Decorators: updated.Decorators,
-		ATC:        updated.ATC,
-		Flags:      updated.Flags,
-	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, resp)
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, envConfigResponse(updated))
 }
 
 // EnvironmentIntervalsPatchHandler - PATCH /api/v1/environments/intervals/{env}

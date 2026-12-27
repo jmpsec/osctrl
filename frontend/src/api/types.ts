@@ -493,6 +493,24 @@ export interface SensitivePath {
   created_by: string;
 }
 
+/** One recorded osquery configuration of an environment. Lists leave the sections out. */
+export interface ConfigVersion {
+  id: number;
+  created_at: string;
+  environment_id: number;
+  /** Empty when the state was found already in place. */
+  username: string;
+  /** Comma-separated sections that differ from the version before. */
+  changed: string;
+  /** Version this one brought back, 0 for an edit. */
+  restored_from: number;
+  options?: string;
+  schedule?: string;
+  packs?: string;
+  decorators?: string;
+  atc?: string;
+}
+
 export interface SensitivePathRequest {
   path: string;
 }

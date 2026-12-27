@@ -21,6 +21,7 @@ import { useOsctrldEnabled } from '$/lib/useOsctrldEnabled';
 import type { PostureProfile } from '$/api/types';
 import { EnvExtensionsTab } from './EnvExtensionsTab';
 import { EnvSensitivePathsTab } from './EnvSensitivePathsTab';
+import { EnvConfigHistoryTab } from './EnvConfigHistoryTab';
 import { useMe } from '$/lib/useMe';
 import { envCaps } from '$/lib/access';
 import { EnvOsqueryTab } from './EnvOsqueryTab';
@@ -145,7 +146,7 @@ export function EnvConfigPage() {
   const [postureAggressiveness, setPostureAggressiveness] = useState(1);
   const [showVulnPicker, setShowVulnPicker] = useState(false);
   const closeVulnPicker = useCallback(() => setShowVulnPicker(false), []);
-  type TabKey = 'settings' | SectionKey | 'posture' | 'extensions' | 'osquery' | 'sensitive' | 'assembled';
+  type TabKey = 'settings' | SectionKey | 'posture' | 'extensions' | 'osquery' | 'sensitive' | 'assembled' | 'history';
   const [activeTab, setActiveTab] = useState<TabKey>('settings');
   const featuresQuery = useQuery({
     queryKey: ['features'],
@@ -432,6 +433,14 @@ export function EnvConfigPage() {
             setActiveTab('assembled');
           }}
         />
+        {canManage && (
+          <TabButton
+            id="history"
+            label="History"
+            active={activeTab === 'history'}
+            onClick={() => setActiveTab('history')}
+          />
+        )}
       </div>
 
       {saveErr && (
@@ -466,6 +475,17 @@ export function EnvConfigPage() {
         {osctrldEnabled && activeTab === 'osquery' && <EnvOsqueryTab env={env} />}
         {canManage && envInfo && activeTab === 'sensitive' && (
           <EnvSensitivePathsTab env={env} envUuid={envInfo.uuid} />
+        )}
+        {canManage && activeTab === 'history' && (
+          <EnvConfigHistoryTab
+            env={env}
+            hasUnsaved={dirty.size > 0}
+            onRestored={(conf) => {
+              qc.setQueryData(['environment-config', env], conf);
+              setDraft(conf);
+              setSaveErr(null);
+            }}
+          />
         )}
 
         {activeTab === 'posture' && postureEnabled && (

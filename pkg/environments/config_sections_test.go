@@ -62,7 +62,7 @@ func TestSetSections(t *testing.T) {
 	// Seed a corrupt decorators section to verify one batch overwrites it before refresh.
 	require.NoError(t, envs.UpdateDecorators(env.Name, `[]`))
 
-	err := envs.SetSections(env.Name, map[string]string{
+	err := envs.SetSections(env.Name, "ana", map[string]string{
 		SectionSchedule:   `{"q":{"query":"SELECT 1;","interval":60}}`,
 		SectionDecorators: `{"load":["SELECT 2;"]}`,
 	})
@@ -74,7 +74,7 @@ func TestSetSections(t *testing.T) {
 	assert.Contains(t, got.Configuration, "SELECT 1;")
 	assert.Contains(t, got.Configuration, "SELECT 2;")
 
-	assert.ErrorContains(t, envs.SetSections(env.Name, map[string]string{"bogus": `{}`}), "unknown configuration section")
-	assert.ErrorContains(t, envs.SetSections(env.Name, map[string]string{SectionSchedule: `{bad`}), "not valid JSON")
-	assert.ErrorContains(t, envs.SetSections("missing", map[string]string{SectionSchedule: `{}`}), "error getting environment")
+	assert.ErrorContains(t, envs.SetSections(env.Name, "ana", map[string]string{"bogus": `{}`}), "unknown configuration section")
+	assert.ErrorContains(t, envs.SetSections(env.Name, "ana", map[string]string{SectionSchedule: `{bad`}), "not valid JSON")
+	assert.ErrorContains(t, envs.SetSections("missing", "ana", map[string]string{SectionSchedule: `{}`}), "error getting environment")
 }

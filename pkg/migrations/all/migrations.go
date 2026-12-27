@@ -84,6 +84,7 @@ func register(cfg *config.ServiceParameters) {
 		&osqueryversions.DigestEntry{}, &osqueryversions.EnvTarget{}, &osqueryversions.NodePin{}, &osqueryversions.Rollout{})
 	addRaw(2100, "scim", "scim-v1", scim.Migrate)
 	addModels(2200, "servicecommands", &servicecommands.ServiceCommand{})
+	addModels(2790, "env_config_versions", &environments.ConfigVersion{})
 
 	// A nil config is the CLI "migrate everything" mode.
 	allFeatures := cfg == nil
