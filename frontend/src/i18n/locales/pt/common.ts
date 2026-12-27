@@ -216,6 +216,8 @@ export const pt: Messages = {
     windows: 'Windows',
     drifted: 'Divergentes',
     nodeActivity24h: 'Atividade do nó · últimas 24h',
+    resizeColumn: 'Redimensionar {column}',
+    resizeHint: 'Arraste ou use as setas do teclado para redimensionar. Clique duas vezes ou pressione Enter para redefinir todas as colunas.',
   },
   nodeDetail: {
     backToNodes: 'Voltar aos nós',

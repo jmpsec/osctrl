@@ -216,6 +216,8 @@ export const de: Messages = {
     windows: 'Windows',
     drifted: 'Abweichend',
     nodeActivity24h: 'Knotenaktivität · letzte 24h',
+    resizeColumn: 'Breite von {column} ändern',
+    resizeHint: 'Zum Ändern der Breite ziehen oder die Pfeiltasten verwenden. Doppelklick oder Eingabetaste setzt alle Spalten zurück.',
   },
   nodeDetail: {
     backToNodes: 'Zurück zu Knoten',

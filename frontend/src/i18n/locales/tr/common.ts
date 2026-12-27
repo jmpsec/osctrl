@@ -216,6 +216,8 @@ export const tr: Messages = {
     windows: 'Windows',
     drifted: 'Sapmış',
     nodeActivity24h: 'Düğüm etkinliği · son 24 saat',
+    resizeColumn: '{column} genişliğini değiştir',
+    resizeHint: 'Genişliği değiştirmek için sürükleyin veya ok tuşlarını kullanın. Tüm sütunları sıfırlamak için çift tıklayın veya Enter tuşuna basın.',
   },
   nodeDetail: {
     backToNodes: 'Düğümlere dön',

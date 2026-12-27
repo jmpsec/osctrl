@@ -216,6 +216,8 @@ export const ca: Messages = {
     windows: 'Windows',
     drifted: 'Desviats',
     nodeActivity24h: 'Activitat del node · últimes 24h',
+    resizeColumn: 'Canvia l’amplada de {column}',
+    resizeHint: 'Arrossega o fes servir les tecles de fletxa per canviar l’amplada. Fes doble clic o prem Retorn per restablir totes les columnes.',
   },
   nodeDetail: {
     backToNodes: 'Tornar als nodes',

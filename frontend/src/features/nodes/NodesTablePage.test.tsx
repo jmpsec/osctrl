@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
-import { render, screen, waitFor, act, within } from '@testing-library/react';
+import { render, screen, waitFor, act, within, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import {
@@ -11,6 +11,7 @@ import {
   Outlet,
 } from '@tanstack/react-router';
 import { NodesTablePage } from './NodesTablePage';
+import { useLocalStorageStub } from '$/lib/test-storage';
 import { nodesSearchSchema } from '$/routes/_app/env/$env/nodes';
 import type { NodesPagedResponse, UserMeResponse } from '$/api/types';
 import type { Features } from '$/api/features';
@@ -433,7 +434,7 @@ describe('NodesTablePage', () => {
       expect(screen.getByText('web-server-01')).toBeInTheDocument();
     });
 
-    const hostnameButton = screen.getByRole('button', { name: /hostname/i });
+    const hostnameButton = screen.getByRole('button', { name: 'Sort by Hostname' });
     await user.click(hostnameButton);
 
     await waitFor(() => {
@@ -668,4 +669,109 @@ describe('NodesTablePage', () => {
     expect(screen.queryByText('Uptime 7d 3h')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Posture risk high')).not.toBeInTheDocument();
   });
+});
+
+describe('NodesTablePage column widths', () => {
+  const STORAGE_KEY = 'osctrl.nodes.column-widths';
+  useLocalStorageStub();
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockGetInactiveHours.mockResolvedValue({ override_hours: null, inactive_hours: 72, source: 'default' });
+    mockGetFeatures.mockResolvedValue({ posture: false, service_config: false, accelerated: false, file_explorer: false });
+    mockGetStats.mockResolvedValue(makeStatsResponse());
+    mockGetNodeActivityTilesBatch.mockResolvedValue({});
+    mockListNodes.mockResolvedValue(makeResponse());
+    // jsdom has no layout: every header measures 200px.
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({ width: 200 } as DOMRect);
+    HTMLElement.prototype.setPointerCapture = vi.fn();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function setup() {
+    const { container } = renderWithProviders(makeTestRouter());
+    await screen.findByText('web-server-01');
+    const width = (column: string) =>
+      container.querySelector<HTMLElement>(`col[data-column="${column}"]`)!.style.width;
+    return { width, handle: (name: string) => screen.getByRole('button', { name: `Resize ${name}` }) };
+  }
+  const stored = () => JSON.parse(window.localStorage.getItem(STORAGE_KEY) ?? 'null') as unknown;
+
+  it('follows a dragged column border and keeps the width for the next visit', async () => {
+    const { width, handle } = await setup();
+    expect(width('tags')).toBe('160px');
+
+    fireEvent.pointerDown(handle('Tags'), { button: 0, clientX: 500 });
+    fireEvent.pointerMove(handle('Tags'), { clientX: 530 });
+    fireEvent.pointerMove(handle('Tags'), { clientX: 575 });
+    expect(width('tags')).toBe('275px');
+    expect(stored()).toBeNull();
+    fireEvent.lostPointerCapture(handle('Tags'));
+
+    // Hostname filled the leftover space; it is pinned so the border stays
+    // under the pointer.
+    expect(stored()).toEqual({ hostname: 200, tags: 275 });
+    expect(width('hostname')).toBe('200px');
+
+    // The drag is over: moving the pointer changes nothing.
+    fireEvent.pointerMove(handle('Tags'), { clientX: 900 });
+    expect(width('tags')).toBe('275px');
+  });
+
+  it('changes nothing when a border is only clicked', async () => {
+    const { width, handle } = await setup();
+    fireEvent.pointerDown(handle('Tags'), { button: 0, clientX: 500 });
+    fireEvent.lostPointerCapture(handle('Tags'));
+    expect(width('tags')).toBe('160px');
+    expect(stored()).toBeNull();
+  });
+
+  it('does not sort when a sortable column is resized', async () => {
+    const { handle } = await setup();
+    const calls = mockListNodes.mock.calls.length;
+    await userEvent.click(handle('Hostname'));
+    expect(mockListNodes.mock.calls.length).toBe(calls);
+  });
+
+  it('resizes with the arrow keys and stops at the minimum width', async () => {
+    const { width, handle } = await setup();
+    fireEvent.keyDown(handle('Tags'), { key: 'ArrowRight' });
+    expect(width('tags')).toBe('216px');
+    fireEvent.pointerDown(handle('Tags'), { button: 0, clientX: 500 });
+    fireEvent.pointerMove(handle('Tags'), { clientX: 0 });
+    fireEvent.lostPointerCapture(handle('Tags'));
+    expect(width('tags')).toBe('64px');
+  });
+
+  it('mirrors the direction in right-to-left languages', async () => {
+    const { width, handle } = await setup();
+    handle('Tags').style.direction = 'rtl';
+    fireEvent.keyDown(handle('Tags'), { key: 'ArrowLeft' });
+    expect(width('tags')).toBe('216px');
+  });
+
+  it.each([
+    ['double-click', (el: HTMLElement) => fireEvent.doubleClick(el)],
+    ['Enter', (el: HTMLElement) => fireEvent.keyDown(el, { key: 'Enter' })],
+  ])('resets every column on %s', async (_name, reset) => {
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify({ hostname: 300, tags: 400 }));
+    const { width, handle } = await setup();
+    expect(width('tags')).toBe('400px');
+    reset(handle('Status'));
+    expect(width('tags')).toBe('160px');
+    expect(width('hostname')).toBe('');
+    expect(stored()).toBeNull();
+  });
+
+  it.each(['not json', 'null', '[]', '{"tags":"9999px","health":1e9,"nope":5}'])(
+    'ignores unusable stored widths: %s',
+    async (value) => {
+      window.localStorage.setItem(STORAGE_KEY, value);
+      const { width } = await setup();
+      expect(width('tags')).toBe('160px');
+      expect(width('health')).toBe('120px');
+    },
+  );
 });

@@ -225,6 +225,8 @@ export const en = {
     windows: 'Windows',
     drifted: 'Drifted',
     nodeActivity24h: 'Node activity · last 24h',
+    resizeColumn: 'Resize {column}',
+    resizeHint: 'Drag or use the arrow keys to resize. Double-click or press Enter to reset all columns.',
   },
   nodeDetail: {
     backToNodes: 'Back to nodes',

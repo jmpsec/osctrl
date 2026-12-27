@@ -216,6 +216,8 @@ export const ar: Messages = {
     windows: 'ويندوز',
     drifted: 'منحرفة',
     nodeActivity24h: 'نشاط العقدة · آخر ٢٤ ساعة',
+    resizeColumn: 'تغيير عرض {column}',
+    resizeHint: 'اسحب أو استخدم مفاتيح الأسهم لتغيير العرض. انقر نقرًا مزدوجًا أو اضغط Enter لإعادة ضبط جميع الأعمدة.',
   },
   nodeDetail: {
     backToNodes: 'العودة إلى العقد',

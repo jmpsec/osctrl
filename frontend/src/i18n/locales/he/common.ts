@@ -216,6 +216,8 @@ export const he: Messages = {
     windows: 'Windows',
     drifted: 'חורגים',
     nodeActivity24h: 'פעילות צומת · 24 השעות האחרונות',
+    resizeColumn: 'שינוי הרוחב של {column}',
+    resizeHint: 'יש לגרור או להשתמש במקשי החצים כדי לשנות את הרוחב. לחיצה כפולה או Enter מאפסת את כל העמודות.',
   },
   nodeDetail: {
     backToNodes: 'חזרה לצמתים',

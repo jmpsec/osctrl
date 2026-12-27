@@ -216,6 +216,8 @@ export const ja: Messages = {
     windows: 'Windows',
     drifted: '逸脱',
     nodeActivity24h: 'ノードアクティビティ · 過去 24 時間',
+    resizeColumn: '{column} の幅を変更',
+    resizeHint: 'ドラッグまたは矢印キーで幅を変更します。ダブルクリックまたは Enter キーですべての列をリセットします。',
   },
   nodeDetail: {
     backToNodes: 'ノードに戻る',
