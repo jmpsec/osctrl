@@ -621,6 +621,9 @@ export function resolveMockApiRequest(path: string, init: RequestInit = {}): Moc
   if (method === "GET" && pathname.startsWith("/api/v1/environments/inactive-hours/")) {
     return hit({ override_hours: null, inactive_hours: 72, source: "default" });
   }
+  if (method === "GET" && /^\/api\/v1\/nodes\/[^/]+\/views$/.test(pathname)) {
+    return hit([{ id: 1, name: "Inactive servers", shared: true, creator: "admin", filters: { status: "inactive", platform: "linux" }, updated_at: new Date().toISOString() }]);
+  }
   if (method === "GET" && pathname.startsWith("/api/v1/environments/auto-archive/")) {
     return hit({ days: 0, stale_nodes: 0, paused: false });
   }

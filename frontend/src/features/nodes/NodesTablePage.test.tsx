@@ -14,6 +14,7 @@ import { NodesTablePage } from './NodesTablePage';
 import { useLocalStorageStub } from '$/lib/test-storage';
 import { nodesSearchSchema } from '$/routes/_app/env/$env/nodes';
 import type { NodesPagedResponse, UserMeResponse } from '$/api/types';
+import type { NodeView } from '$/api/nodes';
 import type { Features } from '$/api/features';
 import type { NodeTileSeries, StatsResponse } from '$/api/stats';
 
@@ -21,6 +22,7 @@ import type { NodeTileSeries, StatsResponse } from '$/api/stats';
 // Mock the nodes API module
 // ---------------------------------------------------------------------------
 const mockListNodes = vi.fn<() => Promise<NodesPagedResponse>>();
+const mockListNodeViews = vi.fn<() => Promise<NodeView[]>>(() => Promise.resolve([]));
 const mockGetInactiveHours = vi.fn();
 const mockGetFeatures = vi.fn<() => Promise<Features>>();
 const mockGetStats = vi.fn<() => Promise<StatsResponse>>();
@@ -28,6 +30,9 @@ const mockGetNodeActivityTilesBatch = vi.fn<() => Promise<Record<string, NodeTil
 
 vi.mock('$/api/nodes', () => ({
   listNodes: (...args: unknown[]) => mockListNodes(...(args as [])),
+  listNodeViews: () => mockListNodeViews(),
+  saveNodeView: vi.fn(),
+  deleteNodeView: vi.fn(),
 }));
 
 vi.mock('$/api/environments', () => ({
@@ -278,6 +283,18 @@ describe('NodesTablePage', () => {
     renderWithProviders(makeTestRouter('/_app/env/env-uuid/nodes'));
     await user.click(await screen.findByRole('checkbox', { name: 'Select node web-server-01' }));
     expect(await screen.findByRole('button', { name: 'Tag selected nodes' })).toBeInTheDocument();
+  });
+
+  it('replaces every filter in the URL with those of the chosen view', async () => {
+    mockListNodeViews.mockResolvedValueOnce([
+      { id: 1, name: 'Stale', shared: true, creator: 'alice', filters: { status: 'inactive', sort: 'hostname', dir: 'asc' }, updated_at: '' },
+    ]);
+    const router = makeTestRouter('/_app/env/test-env/nodes?q=web&page=3&platform=linux');
+    renderWithProviders(router);
+    await screen.findByRole('option', { name: 'Stale' });
+    await userEvent.setup().selectOptions(screen.getByRole('combobox', { name: 'Saved view' }), 'Stale');
+    await waitFor(() => expect(router.state.location.search).toEqual({ status: 'inactive', sort: 'hostname', dir: 'asc' }));
+    expect(mockListNodes).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'inactive', q: undefined, page: 1, platform: undefined }));
   });
 
   it('filters drifted nodes when baselines are on', async () => {

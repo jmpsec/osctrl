@@ -379,6 +379,15 @@ that comes back enrolls as a new node. Safeguards (`pkg/nodes/autoarchive.go`):
 - nothing is archived while no node of the environment checked in during the last
   day, since an outage makes every node look stale.
 
+A saved node view (`node_views`, migration 2800) is a named set of the node list's
+filters, sort order, and page size in one environment. It holds no nodes: opening it
+runs the normal list with the caller's own access. A view is private to its owner, or
+shared (empty owner) with everyone who can list the environment's nodes; only
+environment admins save or delete shared views, and that is audited. `GET` and `PUT
+/api/v1/nodes/{env}/views` list and save them (a save replaces the view with the same
+name), and `DELETE .../views/{id}` removes one. Private views are deleted with their
+user, and all views with their environment.
+
 Node filters, health, dashboard counts, CLI, active query/carve selectors, and TLS
 inactivity alerts use the node's environment threshold. Per-environment stats
 include their effective `inactive_hours`; the top-level field is retained as the
@@ -531,6 +540,7 @@ Feature-owned tables are migrated only when their manager is initialized. In par
 - Nodes:
   - `pkg/nodes.OsqueryNode` -> `osquery_nodes`
   - `pkg/nodes.ArchiveOsqueryNode` -> `archive_osquery_nodes`
+  - `pkg/nodes.NodeView` -> `node_views`
   - `pkg/nodeconfig.Override` -> `node_config_overrides`
   - `pkg/nodeconfig.FlagsOverride` -> `node_flags_overrides`
   - `pkg/nodeconfig.OsctrldStatus` -> `node_osctrld_status`

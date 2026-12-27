@@ -85,6 +85,7 @@ func register(cfg *config.ServiceParameters) {
 	addRaw(2100, "scim", "scim-v1", scim.Migrate)
 	addModels(2200, "servicecommands", &servicecommands.ServiceCommand{})
 	addModels(2790, "env_config_versions", &environments.ConfigVersion{})
+	addModels(2800, "node_views", &nodes.NodeView{})
 
 	// A nil config is the CLI "migrate everything" mode.
 	allFeatures := cfg == nil

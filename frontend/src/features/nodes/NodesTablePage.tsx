@@ -33,6 +33,7 @@ import {
   useNodeColumnWidths,
   type NodeColumn,
 } from './nodeColumns';
+import { NodeViews } from './NodeViews';
 import { appPath } from '$/lib/base-path'
 
 const TAG_TYPE_REGULAR = 6; // mirrors pkg/tags.TagTypeTag
@@ -723,7 +724,18 @@ export function NodesTablePage() {
 
         <QuickFiltersGroup filters={quickFilters} />
 
-        <div className="flex-1 max-w-xs">
+        <NodeViews
+          key={env}
+          env={env}
+          filters={{ status: search.status, q: search.q, sort: search.sort, dir: search.dir, platform: search.platform, drifted: search.drifted, page_size: search.page_size }}
+          canShare={canDeleteNodes}
+          onApply={(filters) => {
+            setSelectedUuids(new Set());
+            void navigate({ search: filters });
+          }}
+        />
+
+        <div className="flex-1 min-w-48 max-w-xs">
           <SearchInput
             value={q}
             onChange={(v) => updateSearch({ q: v || undefined, page: 1 })}
