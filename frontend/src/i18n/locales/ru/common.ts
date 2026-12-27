@@ -216,6 +216,8 @@ export const ru: Messages = {
     windows: 'Windows',
     drifted: 'Отклонённые',
     nodeActivity24h: 'Активность узла · последние 24ч',
+    resizeColumn: 'Изменить ширину: {column}',
+    resizeHint: 'Перетащите или используйте клавиши со стрелками, чтобы изменить ширину. Дважды щёлкните или нажмите Enter, чтобы сбросить все столбцы.',
   },
   nodeDetail: {
     backToNodes: 'Вернуться к узлам',

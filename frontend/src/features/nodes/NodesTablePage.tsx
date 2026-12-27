@@ -26,6 +26,13 @@ import { SearchInput } from '$/components/data/SearchInput';
 import { SortableHeader } from '$/components/data/SortableHeader';
 import { ModalShell } from '$/components/feedback/ModalShell';
 import { HealthBadge, TagChips } from './nodeSignals';
+import {
+  ColumnResizeHandle,
+  NodeColGroup,
+  nodeTableMinWidth,
+  useNodeColumnWidths,
+  type NodeColumn,
+} from './nodeColumns';
 import { appPath } from '$/lib/base-path'
 
 const TAG_TYPE_REGULAR = 6; // mirrors pkg/tags.TagTypeTag
@@ -598,7 +605,14 @@ export function NodesTablePage() {
   const nodes = data?.items ?? [];
   const totalItems = data?.total_items ?? 0;
   const totalPages = data?.total_pages ?? 0;
-  const tableColumnCount = postureEnabled ? 9 : 8;
+  const columnWidths = useNodeColumnWidths();
+  const columns: NodeColumn[] = [
+    'status', 'health', 'hostname', 'tags', 'system', 'activity', ...(postureEnabled ? ['posture' as const] : []), 'heatmap',
+  ];
+  const tableColumnCount = columns.length + 1; // plus the checkbox
+  const resizeHandle = (column: NodeColumn, label: string) => (
+    <ColumnResizeHandle column={column} label={label} columnWidths={columnWidths} />
+  );
 
   function handleSortChange(col: NodeSort, newDir: SortDir) {
     updateSearch({ sort: col, dir: newDir, page: 1 });
@@ -752,20 +766,13 @@ export function NodesTablePage() {
           table-fixed + explicit colgroup. The 24h heatmap gets its own
           240px column so it can use comfortable 7px cells. Posture has a
           dedicated column when the feature is enabled. Hostname absorbs
-          leftover width. */}
+          leftover width until a column is resized. */}
       <div className="flex-1 overflow-auto min-h-0">
-        <table className="w-full text-sm border-collapse table-fixed">
-          <colgroup>
-            <col className="w-10" />
-            <col className="w-[110px]" />
-            <col className="w-[120px]" />
-            <col />
-            <col className="w-[160px]" />
-            <col className="w-[170px]" />
-            <col className="w-[120px]" />
-            {postureEnabled && <col className="w-[150px]" />}
-            <col className="w-[240px]" />
-          </colgroup>
+        <table
+          className="w-full text-sm border-collapse table-fixed [&_td]:overflow-hidden [&_th]:overflow-hidden"
+          style={{ minWidth: nodeTableMinWidth(columnWidths.widths, columns) }}
+        >
+          <NodeColGroup widths={columnWidths.widths} columns={columns} />
           <thead>
             <tr className="border-b border-[color:var(--border)] bg-[color:var(--bg-0)] sticky top-0 z-10">
               <th scope="col" className="px-4 py-2.5">
@@ -782,15 +789,19 @@ export function NodesTablePage() {
               </th>
               <th
                 scope="col"
-                className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
+                aria-label={t('commonExt.status')}
+                className="relative px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
               >
                 {t('commonExt.status')}
+                {resizeHandle('status', t('commonExt.status'))}
               </th>
               <th
                 scope="col"
-                className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
+                aria-label={t('nodesTable.health')}
+                className="relative px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
               >
                 {t('nodesTable.health')}
+                {resizeHandle('health', t('nodesTable.health'))}
               </th>
               <SortableHeader
                 column="hostname"
@@ -798,12 +809,17 @@ export function NodesTablePage() {
                 currentSort={sort}
                 currentDir={dir}
                 onSortChange={handleSortChange}
-              />
+                className="relative"
+              >
+                {resizeHandle('hostname', t('commonExt.hostname'))}
+              </SortableHeader>
               <th
                 scope="col"
-                className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
+                aria-label={t('commonExt.tags')}
+                className="relative px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
               >
                 {t('commonExt.tags')}
+                {resizeHandle('tags', t('commonExt.tags'))}
               </th>
               {/*
                 We surface a single "UUID" header — invisible to the eye, but
@@ -817,7 +833,10 @@ export function NodesTablePage() {
                 currentSort={sort}
                 currentDir={dir}
                 onSortChange={handleSortChange}
-              />
+                className="relative"
+              >
+                {resizeHandle('system', t('commonExt.system'))}
+              </SortableHeader>
               <SortableHeader
                 column="lastseen"
                 label={t('nodesTable.activity')}
@@ -825,20 +844,27 @@ export function NodesTablePage() {
                 currentDir={dir}
                 defaultDir="desc"
                 onSortChange={handleSortChange}
-              />
+                className="relative"
+              >
+                {resizeHandle('activity', t('nodesTable.activity'))}
+              </SortableHeader>
               {postureEnabled && (
                 <th
                   scope="col"
-                  className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
+                  aria-label={t('nodesTable.posture')}
+                  className="relative px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
                 >
                   {t('nodesTable.posture')}
+                  {resizeHandle('posture', t('nodesTable.posture'))}
                 </th>
               )}
               <th
                 scope="col"
-                className="px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
+                aria-label="24h"
+                className="relative px-4 py-2.5 text-left text-xs font-semibold uppercase tracking-[0.12em] text-[color:var(--text-3)]"
               >
                 24h
+                {resizeHandle('heatmap', '24h')}
               </th>
             </tr>
           </thead>

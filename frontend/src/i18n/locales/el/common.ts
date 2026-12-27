@@ -216,6 +216,8 @@ export const el: Messages = {
     windows: 'Windows',
     drifted: 'Αποκλίνοντες',
     nodeActivity24h: 'Δραστηριότητα κόμβου · τελευταίες 24 ώρες',
+    resizeColumn: 'Αλλαγή πλάτους: {column}',
+    resizeHint: 'Σύρετε ή χρησιμοποιήστε τα πλήκτρα βέλους για να αλλάξετε το πλάτος. Κάντε διπλό κλικ ή πατήστε Enter για επαναφορά όλων των στηλών.',
   },
   nodeDetail: {
     backToNodes: 'Πίσω στους κόμβους',

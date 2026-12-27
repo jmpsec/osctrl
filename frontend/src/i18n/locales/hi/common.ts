@@ -216,6 +216,8 @@ export const hi: Messages = {
     windows: 'विंडोज़',
     drifted: 'विचलित',
     nodeActivity24h: 'नोड गतिविधि · पिछले 24 घंटे',
+    resizeColumn: '{column} की चौड़ाई बदलें',
+    resizeHint: 'चौड़ाई बदलने के लिए खींचें या तीर कुंजियों का उपयोग करें। सभी कॉलम रीसेट करने के लिए डबल-क्लिक करें या Enter दबाएँ।',
   },
   nodeDetail: {
     backToNodes: 'नोड्स पर वापस जाएँ',

@@ -216,6 +216,8 @@ export const ko: Messages = {
     windows: 'Windows',
     drifted: '이탈',
     nodeActivity24h: '노드 활동 · 최근 24시간',
+    resizeColumn: '{column} 너비 조정',
+    resizeHint: '드래그하거나 화살표 키로 너비를 조정합니다. 두 번 클릭하거나 Enter 키를 누르면 모든 열이 초기화됩니다.',
   },
   nodeDetail: {
     backToNodes: '노드로 돌아가기',

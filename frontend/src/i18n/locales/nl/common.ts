@@ -216,6 +216,8 @@ export const nl: Messages = {
     windows: 'Windows',
     drifted: 'Afwijkend',
     nodeActivity24h: 'Node-activiteit · laatste 24u',
+    resizeColumn: 'Breedte van {column} aanpassen',
+    resizeHint: 'Sleep of gebruik de pijltoetsen om de breedte aan te passen. Dubbelklik of druk op Enter om alle kolommen te herstellen.',
   },
   nodeDetail: {
     backToNodes: 'Terug naar nodes',

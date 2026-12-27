@@ -216,6 +216,8 @@ export const zh: Messages = {
     windows: 'Windows',
     drifted: '已漂移',
     nodeActivity24h: '节点活动 · 最近 24 小时',
+    resizeColumn: '调整“{column}”列宽',
+    resizeHint: '拖动或使用方向键调整列宽。双击或按 Enter 键可重置所有列。',
   },
   nodeDetail: {
     backToNodes: '返回节点列表',

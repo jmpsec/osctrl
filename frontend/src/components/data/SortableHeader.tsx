@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { cn } from '$/lib/cn';
 import type { SortDir } from '$/api/types';
 
@@ -9,6 +10,8 @@ interface SortableHeaderProps<T extends string> {
   defaultDir?: SortDir;
   onSortChange: (column: T, dir: SortDir) => void;
   className?: string;
+  /** Extra header controls, such as a resize handle. */
+  children?: ReactNode;
 }
 
 export function SortableHeader<T extends string>({
@@ -19,6 +22,7 @@ export function SortableHeader<T extends string>({
   defaultDir,
   onSortChange,
   className,
+  children,
 }: SortableHeaderProps<T>) {
   const isActive = currentSort === column;
 
@@ -33,6 +37,8 @@ export function SortableHeader<T extends string>({
   return (
     <th
       scope="col"
+      aria-label={children ? label : undefined}
+      data-column={column}
       aria-sort={!isActive ? undefined : currentDir === 'asc' ? 'ascending' : 'descending'}
       className={cn(
         'px-4 py-2.5 text-left text-xs font-medium text-[color:var(--text-2)]',
@@ -72,6 +78,7 @@ export function SortableHeader<T extends string>({
           )}
         </span>
       </button>
+      {children}
     </th>
   );
 }

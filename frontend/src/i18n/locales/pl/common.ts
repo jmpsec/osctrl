@@ -216,6 +216,8 @@ export const pl: Messages = {
     windows: 'Windows',
     drifted: 'Odbiegające',
     nodeActivity24h: 'Aktywność węzła · ostatnie 24h',
+    resizeColumn: 'Zmień szerokość: {column}',
+    resizeHint: 'Przeciągnij lub użyj klawiszy strzałek, aby zmienić szerokość. Kliknij dwukrotnie lub naciśnij Enter, aby zresetować wszystkie kolumny.',
   },
   nodeDetail: {
     backToNodes: 'Wróć do węzłów',

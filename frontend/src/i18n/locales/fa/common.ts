@@ -216,6 +216,8 @@ export const fa: Messages = {
     windows: 'ویندوز',
     drifted: 'منحرف‌شده',
     nodeActivity24h: 'فعالیت گره · ۲۴ ساعت گذشته',
+    resizeColumn: 'تغییر عرض {column}',
+    resizeHint: 'برای تغییر عرض بکشید یا از کلیدهای جهت‌نما استفاده کنید. برای بازنشانی همه ستون‌ها دوبار کلیک کنید یا Enter را بزنید.',
   },
   nodeDetail: {
     backToNodes: 'بازگشت به گره‌ها',

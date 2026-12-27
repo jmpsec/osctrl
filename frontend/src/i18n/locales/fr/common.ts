@@ -216,6 +216,8 @@ export const fr: Messages = {
     windows: 'Windows',
     drifted: 'Dérivés',
     nodeActivity24h: 'Activité du nœud · dernières 24h',
+    resizeColumn: 'Redimensionner {column}',
+    resizeHint: 'Faites glisser ou utilisez les touches fléchées pour redimensionner. Double-cliquez ou appuyez sur Entrée pour réinitialiser toutes les colonnes.',
   },
   nodeDetail: {
     backToNodes: 'Retour aux nœuds',

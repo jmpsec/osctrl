@@ -216,6 +216,8 @@ export const uk: Messages = {
     windows: 'Windows',
     drifted: 'Відхилені',
     nodeActivity24h: 'Активність вузла · останні 24 год',
+    resizeColumn: 'Змінити ширину: {column}',
+    resizeHint: 'Перетягніть або скористайтеся клавішами зі стрілками, щоб змінити ширину. Двічі клацніть або натисніть Enter, щоб скинути всі стовпці.',
   },
   nodeDetail: {
     backToNodes: 'Повернутися до вузлів',

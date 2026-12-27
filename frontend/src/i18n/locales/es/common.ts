@@ -216,6 +216,8 @@ export const es: Messages = {
     windows: 'Windows',
     drifted: 'Desviados',
     nodeActivity24h: 'Actividad del nodo · últimas 24h',
+    resizeColumn: 'Cambiar el ancho de {column}',
+    resizeHint: 'Arrastra o usa las teclas de flecha para cambiar el ancho. Haz doble clic o pulsa Intro para restablecer todas las columnas.',
   },
   nodeDetail: {
     backToNodes: 'Volver a nodos',
