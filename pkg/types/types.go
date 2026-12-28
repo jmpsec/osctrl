@@ -807,6 +807,37 @@ type QueryWarning struct {
 	Problem string `json:"problem"`
 }
 
+// ScheduleStatus says how the scheduled and pack queries of an environment did
+// on the hosts seen since a point in time, from the logs in the database.
+type ScheduleStatus struct {
+	Since time.Time `json:"since"`
+	// HasLogs is false when the database holds no log of those hosts, as when
+	// logs go to another destination. The queries then say nothing.
+	HasLogs bool                   `json:"has_logs"`
+	Queries []ScheduledQueryStatus `json:"queries"`
+}
+
+// ScheduledQueryStatus is the status of one scheduled or pack query.
+type ScheduledQueryStatus struct {
+	Pack     string `json:"pack,omitempty"`
+	Query    string `json:"query"`
+	Interval int64  `json:"interval"`
+	// Snapshot queries send a result on every run, the others only when
+	// something changed.
+	Snapshot bool `json:"snapshot"`
+	// Shard is the percentage of hosts that run the query, 0 for all.
+	Shard int64 `json:"shard,omitempty"`
+	// Hosts can run the query, going by platform and osquery version.
+	Hosts int64 `json:"hosts"`
+	// Reporting hosts sent a result.
+	Reporting  int64      `json:"reporting"`
+	LastResult *time.Time `json:"last_result,omitempty"`
+	// Failing hosts logged an error running the query.
+	Failing     int64      `json:"failing"`
+	LastError   string     `json:"last_error,omitempty"`
+	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
+}
+
 // EnvConfigPatchRequest is the body for PATCH /api/v1/environments/config/{env}.
 // Pointer fields: nil means "leave this section alone", non-nil writes it.
 // Each non-nil value is JSON-validated before persisting; the handler rejects

@@ -1116,6 +1116,18 @@ func init() {
 					Action: cliWrapper(autoArchive),
 				},
 				{
+					Name:  "schedule-status",
+					Usage: "Show how the scheduled and pack queries of an environment are doing on its hosts",
+					Description: "For each query: how many hosts can run it, how many sent results, and how many logged an error running it. " +
+						"A query that is not a snapshot sends results only when something changed, so hosts without any are not a problem by themselves. " +
+						"This reads the logs in the database, not those sent to another destination.",
+					Flags: []cli.Flag{
+						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
+						&cli.IntFlag{Name: "hours", Value: 24, Usage: "Hours to look back (1 to 168)"},
+					},
+					Action: cliWrapper(scheduleStatus),
+				},
+				{
 					Name:  "config-history",
 					Usage: "List, show and restore earlier osquery configurations of an environment",
 					Commands: []*cli.Command{

@@ -188,3 +188,13 @@ export function formatBucketAgo(iso: string, bucketSeconds = 3600): string {
   const days = Math.floor(hours / 24);
   return t('time.daysAgo', { count: days });
 }
+
+/** The interval of a scheduled query, in the largest unit that fits it exactly. */
+export function formatInterval(interval: unknown): string {
+  const n = Number(interval);
+  if (!interval || !Number.isFinite(n)) return '-';
+  for (const [seconds, unit] of [[86400, 'd'], [3600, 'h'], [60, 'min']] as const) {
+    if (n % seconds === 0) return `${n / seconds} ${unit}`;
+  }
+  return `${n} s`;
+}

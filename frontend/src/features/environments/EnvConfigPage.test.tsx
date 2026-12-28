@@ -56,6 +56,7 @@ vi.mock('$/api/environments', () => ({
   listSensitivePaths: (...args: unknown[]) => mockListSensitivePaths(...args),
   getAutoArchive: () => Promise.resolve({ days: 0, stale_nodes: 0, paused: false }),
   setAutoArchive: vi.fn(),
+  getScheduleStatus: () => Promise.resolve({ since: '', has_logs: true, queries: [] }),
   addSensitivePath: vi.fn(),
   deleteSensitivePath: vi.fn(),
   getEnvironmentConfig: mockGetConfig,
@@ -610,12 +611,15 @@ describe('EnvConfigPage', () => {
     mockGetMe.mockResolvedValue({ admin: false, permissions: { [uuid]: { admin: true, user: true } } });
     const view = renderWithProviders();
     expect(await screen.findByRole('tab', { name: 'Sensitive paths' })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('tab', { name: 'Query status' }));
+    expect(await screen.findByText(/no scheduled queries/i)).toBeInTheDocument();
     view.unmount();
     mockGetMe.mockResolvedValue({ admin: false, permissions: { [uuid]: { admin: false, user: true } } });
     renderWithProviders();
     await screen.findByRole('tab', { name: 'Settings' });
     await waitFor(() => expect(mockGetMe).toHaveBeenCalledTimes(2));
     expect(screen.queryByRole('tab', { name: 'Sensitive paths' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('tab', { name: 'Query status' })).not.toBeInTheDocument();
   });
 
   it('does not load extensions before the tab is opened', async () => {

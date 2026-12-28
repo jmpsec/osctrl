@@ -24,6 +24,7 @@ import type { PostureProfile } from '$/api/types';
 import { EnvExtensionsTab } from './EnvExtensionsTab';
 import { EnvSensitivePathsTab } from './EnvSensitivePathsTab';
 import { EnvConfigHistoryTab } from './EnvConfigHistoryTab';
+import { EnvScheduleStatusTab } from './EnvScheduleStatusTab';
 import { PacksForm, ScheduleForm } from './QueryForms';
 import { useMe } from '$/lib/useMe';
 import { envCaps } from '$/lib/access';
@@ -177,7 +178,7 @@ export function EnvConfigPage() {
   const [postureAggressiveness, setPostureAggressiveness] = useState(1);
   const [showVulnPicker, setShowVulnPicker] = useState(false);
   const closeVulnPicker = useCallback(() => setShowVulnPicker(false), []);
-  type TabKey = 'settings' | SectionKey | 'posture' | 'extensions' | 'osquery' | 'sensitive' | 'assembled' | 'history';
+  type TabKey = 'settings' | SectionKey | 'posture' | 'extensions' | 'osquery' | 'sensitive' | 'assembled' | 'status' | 'history';
   const [activeTab, setActiveTab] = useState<TabKey>('settings');
   const featuresQuery = useQuery({
     queryKey: ['features'],
@@ -465,12 +466,20 @@ export function EnvConfigPage() {
           }}
         />
         {canManage && (
-          <TabButton
-            id="history"
-            label="History"
-            active={activeTab === 'history'}
-            onClick={() => setActiveTab('history')}
-          />
+          <>
+            <TabButton
+              id="status"
+              label="Query status"
+              active={activeTab === 'status'}
+              onClick={() => setActiveTab('status')}
+            />
+            <TabButton
+              id="history"
+              label="History"
+              active={activeTab === 'history'}
+              onClick={() => setActiveTab('history')}
+            />
+          </>
         )}
       </div>
 
@@ -510,6 +519,7 @@ export function EnvConfigPage() {
         {canManage && envInfo && activeTab === 'sensitive' && (
           <EnvSensitivePathsTab env={env} envUuid={envInfo.uuid} />
         )}
+        {canManage && activeTab === 'status' && <EnvScheduleStatusTab env={env} />}
         {canManage && activeTab === 'history' && (
           <EnvConfigHistoryTab
             env={env}
