@@ -15,9 +15,9 @@ import (
 	"gorm.io/gorm"
 )
 
-// configVersionsEnv resolves the {env} path value for an environment admin. It
+// managedEnv resolves the {env} path value for an environment admin. It
 // writes the error response and returns false when refused.
-func (h *HandlersApi) configVersionsEnv(w http.ResponseWriter, r *http.Request) (environments.TLSEnvironment, ContextValue, bool) {
+func (h *HandlersApi) managedEnv(w http.ResponseWriter, r *http.Request) (environments.TLSEnvironment, ContextValue, bool) {
 	if h.DebugHTTPConfig.EnableHTTP {
 		utils.DebugHTTPDump(h.DebugHTTP, r, h.DebugHTTPConfig.ShowBody)
 	}
@@ -32,7 +32,7 @@ func (h *HandlersApi) configVersionsEnv(w http.ResponseWriter, r *http.Request) 
 		return env, ctx, false
 	}
 	if !h.canManageEnv(r, ctx[ctxUser], env.UUID) {
-		h.denyEnv(w, r, ctx, env.ID, "env admin required for configuration versions")
+		h.denyEnv(w, r, ctx, env.ID, "env admin required")
 		return env, ctx, false
 	}
 	return env, ctx, true
@@ -72,7 +72,7 @@ func (h *HandlersApi) configVersion(w http.ResponseWriter, r *http.Request, env 
 // @Security ApiKeyAuth
 // @Router /api/v1/environments/config-versions/{env} [get]
 func (h *HandlersApi) EnvConfigVersionsHandler(w http.ResponseWriter, r *http.Request) {
-	env, _, ok := h.configVersionsEnv(w, r)
+	env, _, ok := h.managedEnv(w, r)
 	if !ok {
 		return
 	}
@@ -100,7 +100,7 @@ func (h *HandlersApi) EnvConfigVersionsHandler(w http.ResponseWriter, r *http.Re
 // @Security ApiKeyAuth
 // @Router /api/v1/environments/config-versions/{env}/version/{id} [get]
 func (h *HandlersApi) EnvConfigVersionHandler(w http.ResponseWriter, r *http.Request) {
-	env, _, ok := h.configVersionsEnv(w, r)
+	env, _, ok := h.managedEnv(w, r)
 	if !ok {
 		return
 	}
@@ -127,7 +127,7 @@ func (h *HandlersApi) EnvConfigVersionHandler(w http.ResponseWriter, r *http.Req
 // @Security ApiKeyAuth
 // @Router /api/v1/environments/config-versions/{env}/version/{id}/restore [post]
 func (h *HandlersApi) EnvConfigVersionRestoreHandler(w http.ResponseWriter, r *http.Request) {
-	env, ctx, ok := h.configVersionsEnv(w, r)
+	env, ctx, ok := h.managedEnv(w, r)
 	if !ok {
 		return
 	}

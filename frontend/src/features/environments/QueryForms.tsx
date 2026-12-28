@@ -2,6 +2,7 @@ import { useCallback, useState, type FormEvent, type ReactNode } from 'react';
 import { buttonClasses } from '$/components/atoms/Button';
 import { Input } from '$/components/atoms/Input';
 import { ModalShell } from '$/components/feedback/ModalShell';
+import { formatInterval } from '$/lib/time';
 
 // Forms for the schedule and packs sections of the osquery configuration. They
 // take and return the section as JSON text, like the editor next to them. An
@@ -58,15 +59,6 @@ function editFlag(entry: Obj, key: string, value: boolean, standard: boolean) {
 const flag = (entry: Obj, key: string, standard: boolean) => (key in entry ? text(entry[key]) === 'true' : standard);
 
 const wholeNumber = (value: string, max: number) => /^\d+$/.test(value) && Number(value) >= 1 && Number(value) <= max;
-
-function every(interval: unknown): string {
-  const n = Number(interval);
-  if (!interval || !Number.isFinite(n)) return '-';
-  for (const [seconds, unit] of [[86400, 'd'], [3600, 'h'], [60, 'min']] as const) {
-    if (n % seconds === 0) return `${n / seconds} ${unit}`;
-  }
-  return `${n} s`;
-}
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return (
@@ -295,7 +287,7 @@ function QueryTable({ queries, empty, onEdit, onRemove }: {
               <tr key={name} className="border-t border-[color:var(--border)] text-[color:var(--text-2)]">
                 <th scope="row" className="px-3 py-2 font-medium break-words text-[color:var(--text-1)]">{name}</th>
                 <td className="px-3 py-2"><div className="truncate font-mono-tabular" title={text(query.query)}>{text(query.query)}</div></td>
-                <td className="px-3 py-2 whitespace-nowrap">{every(query.interval)}</td>
+                <td className="px-3 py-2 whitespace-nowrap">{formatInterval(query.interval)}</td>
                 <td className="px-3 py-2">{flag(query, 'snapshot', false) ? 'Snapshot' : 'Changes'}</td>
                 <td className="px-3 py-2 break-words">{text(query.platform) || 'All'}</td>
                 <td className="px-3 py-2 text-right whitespace-nowrap">

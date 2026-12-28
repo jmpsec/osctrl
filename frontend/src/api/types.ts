@@ -493,6 +493,32 @@ export interface SensitivePath {
   created_by: string;
 }
 
+/** How one scheduled or pack query did on the hosts of its environment. */
+export interface ScheduledQueryStatus {
+  /** Absent for a query of the schedule. */
+  pack?: string;
+  query: string;
+  interval: number;
+  /** Sends a result on every run; the others only when something changed. */
+  snapshot: boolean;
+  /** Percentage of hosts that run it; absent for all. */
+  shard?: number;
+  /** Hosts that can run it, going by platform and osquery version. */
+  hosts: number;
+  reporting: number;
+  last_result?: string;
+  failing: number;
+  last_error?: string;
+  last_error_at?: string;
+}
+
+export interface ScheduleStatus {
+  since: string;
+  /** False when the database holds no logs of these hosts, so the counts say nothing. */
+  has_logs: boolean;
+  queries: ScheduledQueryStatus[];
+}
+
 /** One recorded osquery configuration of an environment. Lists leave the sections out. */
 export interface ConfigVersion {
   id: number;

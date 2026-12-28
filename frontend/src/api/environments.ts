@@ -5,7 +5,7 @@
  * CRUD + per-section config + intervals + expiration are additions.
  */
 import { apiFetch } from './client';
-import type { ConfigVersion, SensitivePath, SensitivePathRequest } from './types';
+import type { ConfigVersion, ScheduleStatus, SensitivePath, SensitivePathRequest } from './types';
 
 /**
  * TLSEnvironment — full storage shape returned by the API. Mirrors
@@ -247,6 +247,11 @@ export function getConfigVersion(env: string, id: number): Promise<ConfigVersion
 /** POST /api/v1/environments/config-versions/{env}/version/{id}/restore — make a version current again. */
 export function restoreConfigVersion(env: string, id: number): Promise<EnvConfigResponse> {
   return apiFetch<EnvConfigResponse>(`${configVersionsURL(env)}/version/${id}/restore`, { method: 'POST' });
+}
+
+/** GET /api/v1/environments/schedule-status/{env} — how each scheduled query did over the last hours. */
+export function getScheduleStatus(env: string, hours: number): Promise<ScheduleStatus> {
+  return apiFetch<ScheduleStatus>(`/api/v1/environments/schedule-status/${encodeURIComponent(env)}?hours=${hours}`);
 }
 
 /** PATCH /api/v1/environments/intervals/{env} — config/log/query pull intervals. */
