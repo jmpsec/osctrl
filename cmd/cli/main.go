@@ -998,6 +998,28 @@ func init() {
 					Action:      cliWrapper(addLocalPack),
 				},
 				{
+					Name:  "import-pack",
+					Usage: "Add a query pack from an osquery pack file",
+					Description: "The file is JSON with a queries object. The comments and continued lines osquery allows in it are accepted, and not kept. " +
+						envConfigEditNote,
+					Flags: []cli.Flag{
+						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name to be updated"},
+						&cli.StringFlag{Name: "file", Aliases: []string{"f"}, Usage: "osquery pack file to be imported"},
+						&cli.StringFlag{Name: "pack", Aliases: []string{"p"}, Usage: "Pack name (default: the file name without its extension)"},
+						&cli.BoolFlag{Name: "replace", Usage: "Replace the pack that already has this name"},
+					},
+					Action: cliWrapper(importPack),
+				},
+				{
+					Name:  "export-pack",
+					Usage: "Print a query pack as an osquery pack file",
+					Flags: []cli.Flag{
+						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name"},
+						&cli.StringFlag{Name: "pack", Aliases: []string{"p"}, Usage: "Pack name"},
+					},
+					Action: cliWrapper(exportPack),
+				},
+				{
 					Name:  "remove-pack",
 					Usage: "Remove query pack from the osquery configuration",
 					Flags: []cli.Flag{

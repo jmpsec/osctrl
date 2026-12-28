@@ -257,6 +257,85 @@ function PackModal({ packs, name: oldName, onApply, onClose }: {
   );
 }
 
+/** Reads an osquery pack file, without the comments and continued lines osquery allows in it. */
+function parsePackFile(content: string): Obj | string {
+  let pack: unknown;
+  try {
+    pack = JSON.parse(content.replace(/\\\r?\n/g, '').replace(/^[ \t]*(#|\/\/).*$/gm, ''));
+  } catch {
+    return 'The file is not valid JSON.';
+  }
+  const queries = Object.entries(asObject(asObject(pack).queries));
+  if (queries.length === 0) return 'The file is not a pack: it has no queries.';
+  const empty = queries.find(([, q]) => !text(asObject(q).query).trim());
+  return empty ? `Query "${empty[0]}" has no SQL.` : asObject(pack);
+}
+
+function ImportPackModal({ packs, onApply, onClose }: {
+  packs: Obj;
+  onApply: (packs: Obj) => void;
+  onClose: () => void;
+}) {
+  const [name, setName] = useState('');
+  const [replace, setReplace] = useState(false);
+  const [pack, setPack] = useState<Obj | string>('Choose a pack file.');
+  const [error, setError] = useState<string | null>(null);
+  const exists = Object.hasOwn(packs, name.trim());
+  const count = typeof pack === 'string' ? 0 : Object.keys(asObject(pack.queries)).length;
+
+  async function choose(file: File | undefined) {
+    if (!file) return;
+    const parsed = parsePackFile(await file.text());
+    setPack(parsed);
+    setError(typeof parsed === 'string' ? parsed : null);
+    setName(file.name.replace(/\.[^.]*$/, ''));
+  }
+
+  function submit(event: FormEvent) {
+    event.preventDefault();
+    const oldName = exists && replace ? name.trim() : undefined;
+    const problem = typeof pack === 'string' ? pack : nameProblem(packs, oldName, name.trim());
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    onApply(putEntry(packs, oldName, name.trim(), pack));
+    onClose();
+  }
+
+  return (
+    <ModalShell title="Import pack" titleId="import-pack-title" onClose={onClose}>
+      <form onSubmit={submit} className="space-y-4 text-xs">
+        <Field label="Pack file" hint={count ? `${count} ${count === 1 ? 'query' : 'queries'} found.` : 'An osquery pack: JSON with a "queries" object.'}>
+          <input type="file" accept=".conf,.json,application/json" onChange={(e) => void choose(e.target.files?.[0])} className={fieldClass} />
+        </Field>
+        <Field label="Name">
+          <Input value={name} onChange={(e) => setName(e.target.value)} />
+        </Field>
+        {exists && (
+          <label className="flex items-center gap-2">
+            <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
+            Replace the pack with this name
+          </label>
+        )}
+        <FormButtons error={error} onClose={onClose} />
+      </form>
+    </ModalShell>
+  );
+}
+
+/** Downloads a pack, as it is shown, as an osquery pack file. */
+function exportPack(name: string, pack: Obj) {
+  const url = URL.createObjectURL(new Blob([`${JSON.stringify(pack, null, 2)}\n`], { type: 'application/json' }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `${name}.conf`;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  URL.revokeObjectURL(url);
+}
+
 const rowButton = 'px-1.5 py-0.5 rounded text-xs hover:bg-[color:var(--bg-3)]';
 
 function QueryTable({ queries, empty, onEdit, onRemove }: {
@@ -342,6 +421,8 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
   const [openQuery, setOpenQuery] = useState<{ pack: string; name?: string } | null>(null);
   const close = useCallback(() => setOpen(null), []);
   const closeQuery = useCallback(() => setOpenQuery(null), []);
+  const [importing, setImporting] = useState(false);
+  const closeImport = useCallback(() => setImporting(false), []);
   const packs = parseSection(value);
   if (!packs) return <NotAnObject />;
   const queriesOf = (pack: string) => asObject(asObject(packs[pack]).queries);
@@ -350,7 +431,8 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
 
   return (
     <div className="text-xs">
-      <div className="flex justify-end px-3 py-2">
+      <div className="flex justify-end gap-2 px-3 py-2">
+        <button type="button" onClick={() => setImporting(true)} className={buttonClasses({ variant: 'ghost', size: 'sm' })}>Import pack</button>
         <button type="button" onClick={() => setOpen({})} className={buttonClasses({ size: 'sm' })}>Add pack</button>
       </div>
       {Object.keys(packs).length === 0 && <p className="px-3 py-3 text-[color:var(--text-3)]">No packs.</p>}
@@ -375,6 +457,9 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
               {(isFile || isObject(stored)) && (
                 <button type="button" aria-label={`Edit pack ${name}`} onClick={() => setOpen({ pack: name })} className={rowButton}>Edit pack</button>
               )}
+              {isObject(stored) && (
+                <button type="button" aria-label={`Export pack ${name}`} onClick={() => exportPack(name, stored)} className={rowButton}>Export</button>
+              )}
               <button type="button" aria-label={`Remove pack ${name}`} onClick={() => onChange(serialize(dropEntry(packs, name)))} className={`${rowButton} text-[color:var(--danger)]`}>Remove pack</button>
             </div>
             {isObject(stored) && (
@@ -389,6 +474,7 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
         );
       })}
       {open && <PackModal packs={packs} name={open.pack} onApply={(next) => onChange(serialize(next))} onClose={close} />}
+      {importing && <ImportPackModal packs={packs} onApply={(next) => onChange(serialize(next))} onClose={closeImport} />}
       {openQuery && (
         <QueryModal
           queries={queriesOf(openQuery.pack)}
