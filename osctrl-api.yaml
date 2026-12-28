@@ -20642,7 +20642,7 @@ components:
           description: Failing hosts logged an error running the query.
           type: integer
         hosts:
-          description: Hosts can run the query, going by platform and osquery version.
+          description: Hosts can run the query, going by tags, platform and osquery version.
           type: integer
         interval:
           type: integer
@@ -20667,6 +20667,11 @@ components:
             Snapshot queries send a result on every run, the others only when
             something changed.
           type: boolean
+        tags:
+          description: Tags are those of the hosts that get the query, none for every host.
+          items:
+            type: string
+          type: array
       type: object
     types.ServiceCommandResponse:
       properties:

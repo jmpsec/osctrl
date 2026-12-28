@@ -904,7 +904,7 @@ func certificateEnvironment(ctx context.Context, cmd *cli.Command) error {
 }
 
 // scheduleQueryFromFlags is the scheduled or pack query given with --query,
-// --interval, --platform and --version.
+// --interval, --platform, --version and, for a scheduled query, --tags.
 func scheduleQueryFromFlags(cmd *cli.Command) (environments.ScheduleQuery, error) {
 	query := cmd.String("query")
 	if query == "" {
@@ -919,7 +919,22 @@ func scheduleQueryFromFlags(cmd *cli.Command) (environments.ScheduleQuery, error
 		Interval: json.Number(strconv.Itoa(interval)),
 		Platform: cmd.String("platform"),
 		Version:  cmd.String("version"),
+		Tags:     targetTagsFromFlags(cmd),
 	}, nil
+}
+
+// targetTagsFromFlags is nil without --tags, and empty when it names no tag.
+func targetTagsFromFlags(cmd *cli.Command) []string {
+	if !cmd.IsSet("tags") {
+		return nil
+	}
+	names := []string{}
+	for _, name := range cmd.StringSlice("tags") {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	return names
 }
 
 func addScheduledQuery(ctx context.Context, cmd *cli.Command) error {
@@ -1080,6 +1095,7 @@ func addNewPack(ctx context.Context, cmd *cli.Command) error {
 		Platform: cmd.String("platform"),
 		Version:  cmd.String("version"),
 		Shard:    json.Number(strconv.Itoa(cmd.Int("shard"))),
+		Tags:     targetTagsFromFlags(cmd),
 	}
 	if err := editEnvConfigSection(envName, environments.SectionPacks, func(c string) (string, error) {
 		return environments.SetPack(c, pName, pack)

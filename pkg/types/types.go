@@ -827,7 +827,9 @@ type ScheduledQueryStatus struct {
 	Snapshot bool `json:"snapshot"`
 	// Shard is the percentage of hosts that run the query, 0 for all.
 	Shard int64 `json:"shard,omitempty"`
-	// Hosts can run the query, going by platform and osquery version.
+	// Tags are those of the hosts that get the query, none for every host.
+	Tags []string `json:"tags,omitempty"`
+	// Hosts can run the query, going by tags, platform and osquery version.
 	Hosts int64 `json:"hosts"`
 	// Reporting hosts sent a result.
 	Reporting  int64      `json:"reporting"`

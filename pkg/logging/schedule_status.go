@@ -11,6 +11,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/osqueryversions"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"gorm.io/gorm"
 )
@@ -63,7 +64,7 @@ func ScheduleStatus(db *gorm.DB, env environments.TLSEnvironment, since time.Tim
 	if len(queries) == 0 {
 		return status, nil
 	}
-	if err := countHosts(hosts, queries); err != nil {
+	if err := countHosts(db, env.ID, hosts, queries); err != nil {
 		return status, err
 	}
 	if err := addResults(db, logs(&OsqueryResultData{}), queries); err != nil {
@@ -111,6 +112,10 @@ func scheduledQueries(env environments.TLSEnvironment) ([]*scheduledQuery, error
 		}
 		s.Pack, s.Query, s.Snapshot = pack, name, q.Snapshot
 		s.Interval, _ = q.Interval.Int64()
+		s.Tags = q.Tags
+		if pack != "" {
+			s.Tags = conf.Tags
+		}
 		// Both percentages compare with the same number of the host, so the
 		// lower one decides.
 		s.Shard, _ = q.Shard.Int64()
@@ -137,17 +142,40 @@ func scheduledQueries(env environments.TLSEnvironment) ([]*scheduledQuery, error
 	return queries, nil
 }
 
-// countHosts counts the hosts that can run each query.
-func countHosts(hosts *gorm.DB, queries []*scheduledQuery) error {
-	var kinds []struct {
+// countHosts counts the hosts that get and can run each query.
+func countHosts(db *gorm.DB, envID uint, hosts *gorm.DB, queries []*scheduledQuery) error {
+	type kind struct {
 		Platform       string
 		OsqueryVersion string
 		Hosts          int64
 	}
-	if err := hosts.Select("platform, osquery_version, COUNT(*) AS hosts").Group("platform, osquery_version").Scan(&kinds).Error; err != nil {
-		return fmt.Errorf("count hosts: %w", err)
+	var envTags []tags.AdminTag
+	if slices.ContainsFunc(queries, func(q *scheduledQuery) bool { return len(q.Tags) > 0 }) {
+		if err := db.Where("environment_id = ?", envID).Find(&envTags).Error; err != nil {
+			return fmt.Errorf("read tags: %w", err)
+		}
 	}
+	kindsOf := map[string][]kind{} // by the tags of the hosts
 	for _, q := range queries {
+		target := strings.Join(q.Tags, "\x00")
+		kinds, counted := kindsOf[target]
+		if !counted {
+			targeted := hosts
+			if len(q.Tags) > 0 {
+				// Compared here because MySQL compares names without case.
+				ids := []uint{}
+				for _, t := range envTags {
+					if slices.Contains(q.Tags, t.Name) {
+						ids = append(ids, t.ID)
+					}
+				}
+				targeted = hosts.Where("id IN (?)", db.Model(&tags.TaggedNode{}).Select("node_id").Where("admin_tag_id IN ?", ids))
+			}
+			if err := targeted.Select("platform, osquery_version, COUNT(*) AS hosts").Group("platform, osquery_version").Scan(&kinds).Error; err != nil {
+				return fmt.Errorf("count hosts: %w", err)
+			}
+			kindsOf[target] = kinds
+		}
 		for _, k := range kinds {
 			if q.runsOn(k.Platform, k.OsqueryVersion) {
 				q.Hosts += k.Hosts

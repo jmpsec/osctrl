@@ -579,6 +579,19 @@ func (m *TagManager) GetTagsByNodeIDs(nodeIDs []uint) (map[uint][]AdminTag, erro
 	return out, nil
 }
 
+// NamesByNodeID returns the names of the node's tags.
+func (m *TagManager) NamesByNodeID(nodeID uint) ([]string, error) {
+	byNode, err := m.GetTagsByNodeIDs([]uint{nodeID})
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, tag := range byNode[nodeID] {
+		names = append(names, tag.Name)
+	}
+	return names, nil
+}
+
 // GetTagsByTypeEnv to retrieve the tags of a given type and environment
 func (m *TagManager) GetTagsByTypeEnv(tagType []uint, envID uint) ([]AdminTag, error) {
 	var tags []AdminTag

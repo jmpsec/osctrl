@@ -112,6 +112,9 @@ func (environment *EnvManager) changeSections(name, username string, restoredFro
 			} else if section != SectionFlags {
 				return fmt.Errorf("unknown configuration section %q", section)
 			}
+			if err := CheckTargets(section, value); err != nil {
+				return err
+			}
 			cols[section] = value
 		}
 		if len(cols) == 0 {

@@ -78,6 +78,7 @@ func (h *HandlersApi) currentOverride(env environments.TLSEnvironment, node node
 
 // nodeConfigState builds the response. Applied mirrors what osctrl-tls serves:
 // the environment configuration unless an unexpired override merges cleanly.
+// writeNodeConfigState then limits it to the node's tags.
 func nodeConfigState(env environments.TLSEnvironment, o *nodeconfig.Override) types.NodeConfigResponse {
 	resp := types.NodeConfigResponse{Environment: env.Configuration, Applied: env.Configuration}
 	if o == nil {
@@ -103,6 +104,19 @@ func nodeConfigState(env environments.TLSEnvironment, o *nodeconfig.Override) ty
 		log.Err(err).Msgf("node %s: stored config override does not apply", o.NodeUUID)
 	}
 	return resp
+}
+
+// writeNodeConfigState answers with nodeConfigState, keeping in Applied only the
+// scheduled queries and packs that are for the node's tags.
+func (h *HandlersApi) writeNodeConfigState(w http.ResponseWriter, env environments.TLSEnvironment, node nodes.OsqueryNode, o *nodeconfig.Override) {
+	resp := nodeConfigState(env, o)
+	applied, err := environments.TargetedConfiguration(resp.Applied, func() ([]string, error) { return h.Tags.NamesByNodeID(node.ID) })
+	if err != nil {
+		apiErrorResponse(w, "error targeting the configuration", http.StatusInternalServerError, err)
+		return
+	}
+	resp.Applied = applied
+	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, resp)
 }
 
 // NodeConfigGetHandler - GET Handler for a node's configuration override
@@ -133,7 +147,7 @@ func (h *HandlersApi) NodeConfigGetHandler(w http.ResponseWriter, r *http.Reques
 		apiErrorResponse(w, "error getting node config override", http.StatusInternalServerError, err)
 		return
 	}
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, nodeConfigState(env, o))
+	h.writeNodeConfigState(w, env, node, o)
 }
 
 // NodeConfigPutHandler - PUT Handler to set a node's configuration override
@@ -205,7 +219,7 @@ func (h *HandlersApi) NodeConfigPutHandler(w http.ResponseWriter, r *http.Reques
 		expires = req.ExpiresAt.UTC().Format(time.RFC3339)
 	}
 	h.AuditLog.NodeAction(user, "set config override on node "+node.UUID+" (expires "+expires+"): before="+overrideConfig(before)+" after="+req.Override, utils.GetIP(r), env.ID)
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, nodeConfigState(env, stored))
+	h.writeNodeConfigState(w, env, node, stored)
 }
 
 // NodeConfigDeleteHandler - DELETE Handler to remove a node's configuration override
@@ -241,7 +255,7 @@ func (h *HandlersApi) NodeConfigDeleteHandler(w http.ResponseWriter, r *http.Req
 		return
 	}
 	h.AuditLog.NodeAction(user, "removed config override on node "+node.UUID+": before="+overrideConfig(before), utils.GetIP(r), env.ID)
-	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, nodeConfigState(env, nil))
+	h.writeNodeConfigState(w, env, node, nil)
 }
 
 func overrideConfig(o *nodeconfig.Override) string {

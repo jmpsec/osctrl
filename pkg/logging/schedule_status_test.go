@@ -12,6 +12,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/backend"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/mysql"
@@ -55,7 +56,7 @@ func externalDB(t *testing.T, engine string) *gorm.DB {
 		TablePrefix: fmt.Sprintf("schedule_%d_", time.Now().UnixNano()),
 	}})
 	require.NoError(t, err)
-	models := []any{&OsqueryStatusData{}, &OsqueryResultData{}, &nodes.OsqueryNode{}}
+	models := []any{&OsqueryStatusData{}, &OsqueryResultData{}, &nodes.OsqueryNode{}, &tags.AdminTag{}, &tags.TaggedNode{}}
 	t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(models...)) })
 	require.NoError(t, db.AutoMigrate(models...))
 	return db
@@ -148,6 +149,25 @@ func testScheduleStatus(t *testing.T, db *gorm.DB) {
 	enrolled = now
 	node("FRESH", "ubuntu", "5.24.1", 1, time.Time{})
 	require.EqualValues(t, 3, status().Queries[1].Hosts)
+
+	require.NoError(t, db.AutoMigrate(&tags.AdminTag{}, &tags.TaggedNode{}))
+	tagsmgr := &tags.TagManager{DB: db}
+	for uuid, names := range map[string][]string{"MAC": {"web", "db"}, "LINUX": {"db"}, "OLD": {"web"}, "FRESH": {"WEB"}, "OTHER": {"web"}} {
+		var n nodes.OsqueryNode
+		require.NoError(t, db.Where("uuid = ?", uuid).First(&n).Error)
+		for _, name := range names {
+			require.NoError(t, tagsmgr.TagNode(name, n, "alice", false, tags.TagTypeTag, ""))
+		}
+	}
+	env.Schedule = `{"a":{"query":"select 1","osctrl_tags":["web"]},"b":{"query":"select 1","osctrl_tags":["web","db"]},"c":{"query":"select 1","osctrl_tags":["none"]},"d":{"query":"select 1","osctrl_tags":[]}}`
+	env.Packs = `{"p":{"osctrl_tags":["db"],"platform":"linux","queries":{"e":{"query":"select 1"}}}}`
+	targeted := map[string]int64{}
+	for _, q := range status().Queries {
+		targeted[q.Query] = q.Hosts
+	}
+	require.Equal(t, map[string]int64{"a": 1, "b": 2, "c": 0, "d": 3, "e": 1}, targeted)
+	require.Equal(t, []string{"web", "db"}, status().Queries[1].Tags)
+	require.Equal(t, []string{"db"}, status().Queries[4].Tags)
 
 	env.Schedule, env.Packs, env.Options = "", "", ""
 	require.Equal(t, []types.ScheduledQueryStatus{}, status().Queries)

@@ -7,10 +7,10 @@ import { PacksForm, ScheduleForm } from './QueryForms';
 const saved = vi.fn();
 const last = () => JSON.parse(saved.mock.lastCall![0] as string) as Record<string, unknown>;
 
-function show(Form: typeof ScheduleForm, initial: unknown) {
+function show(Form: typeof ScheduleForm, initial: unknown, tags: string[] | undefined = ['db', 'web']) {
   function Host() {
     const [value, setValue] = useState(typeof initial === 'string' ? initial : JSON.stringify(initial));
-    return <Form value={value} onChange={(next) => { saved(next); setValue(next); }} />;
+    return <Form tags={tags} value={value} onChange={(next) => { saved(next); setValue(next); }} />;
   }
   render(<Host />);
   return userEvent.setup();
@@ -49,6 +49,39 @@ describe('ScheduleForm', () => {
       b: { query: 'select 2', interval: 60 },
     });
     expect(Object.keys(last())).toEqual(['c', 'b']);
+  });
+
+  it('sends a query only to hosts with a tag, and back to every host', async () => {
+    const user = show(ScheduleForm, { a: { query: 'select 1', interval: 60 } });
+    await user.click(screen.getByRole('button', { name: 'Edit a' }));
+    const tags = screen.getByRole('group', { name: 'Only hosts tagged' });
+    await user.click(within(tags).getByLabelText('web'));
+    await user.click(within(tags).getByLabelText('db'));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({ a: { query: 'select 1', interval: 60, osctrl_tags: ['web', 'db'] } });
+    expect(screen.getByRole('row', { name: /select 1/ })).toHaveTextContent('Only hosts tagged web or db');
+
+    await user.click(screen.getByRole('button', { name: 'Edit a' }));
+    await user.click(screen.getByLabelText('web'));
+    await user.click(screen.getByLabelText('db'));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({ a: { query: 'select 1', interval: 60 } });
+  });
+
+  it('keeps a tag that no longer exists until it is unticked', async () => {
+    const user = show(ScheduleForm, { a: { query: 'select 1', interval: 60, osctrl_tags: ['gone'] } });
+    await user.click(screen.getByRole('button', { name: 'Edit a' }));
+    expect(screen.getByLabelText('gone (no such tag)')).toBeChecked();
+    await user.clear(screen.getByLabelText('SQL'));
+    await user.type(screen.getByLabelText('SQL'), 'select 2');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({ a: { query: 'select 2', interval: 60, osctrl_tags: ['gone'] } });
+  });
+
+  it('says so when there are no tags', async () => {
+    const user = show(ScheduleForm, {}, []);
+    await user.click(screen.getByRole('button', { name: 'Add query' }));
+    expect(screen.getByText('This environment has no tags.')).toBeInTheDocument();
   });
 
   it.each([
@@ -109,6 +142,21 @@ describe('PacksForm', () => {
     await user.clear(screen.getByLabelText('Minimum osquery version'));
     await user.click(screen.getByRole('button', { name: 'Apply' }));
     expect(last()).toEqual({ p: { queries: pack.queries, discovery: pack.discovery, custom: 1 }, z: '/etc/z.conf' });
+  });
+
+  it('sends a whole pack only to hosts with a tag', async () => {
+    const user = show(PacksForm, { ir: { queries: { a: { query: 'select 1', interval: 60 } } }, file: '/f.conf' });
+    await user.click(screen.getByRole('button', { name: 'Edit a' }));
+    expect(screen.queryByRole('group', { name: 'Only hosts tagged' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Edit pack file' }));
+    expect(screen.queryByRole('group', { name: 'Only hosts tagged' })).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Edit pack ir' }));
+    await user.click(screen.getByLabelText('web'));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({ ir: { queries: { a: { query: 'select 1', interval: 60 } }, osctrl_tags: ['web'] }, file: '/f.conf' });
+    expect(screen.getByRole('group', { name: 'Pack ir' })).toHaveTextContent('only hosts tagged web');
   });
 
   it('handles a pack that is a file on the hosts', async () => {

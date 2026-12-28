@@ -70,6 +70,9 @@ func TestEnvConfigCommandsParity(t *testing.T) {
 		{args: []string{"remove-osquery-option", "-o", "o_str"}},
 		{args: []string{"remove-osquery-option", "-o", "missing"}},
 		{args: []string{"add-new-pack", "-p", "pk", "-P", "linux", "-v", "1.0", "-s", "10"}},
+		{args: []string{"add-scheduled-query", "-Q", "keep", "-q", "select 00", "-i", "20", "--tags", "web, db"}},
+		{args: []string{"add-scheduled-query", "-Q", "keep", "-q", "select 00", "-i", "30"}},
+		{args: []string{"add-new-pack", "-p", "tagged", "--tags", "web"}},
 		{args: []string{"add-local-pack", "-p", "lp", "-P", "/etc/osquery/x.conf"}},
 		{args: []string{"add-query-to-pack", "-p", "pk", "-Q", "pq", "-q", "select 2", "-i", "30"}},
 		{args: []string{"add-query-to-pack", "-p", "kept", "-Q", "k", "-q", "select 99", "-i", "7"}},
@@ -109,6 +112,17 @@ func TestEnvConfigCommandsParity(t *testing.T) {
 	require.Contains(t, conf["options"], "o_int")
 	require.Contains(t, conf["packs"], `"custom": true`)
 	require.Contains(t, conf["packs"], "select 99")
+	require.Regexp(t, `"osctrl_tags": \[\s*"web",\s*"db"\s*\]`, conf["schedule"], "kept when the query is added again without --tags")
+	require.Regexp(t, `"tagged": \{[^}]*"osctrl_tags"`, conf["packs"])
+	_, err := rig.RunDB("env", "add-scheduled-query", "-n", "pdb", "-Q", "keep", "-q", "select 00", "-i", "30", "--tags", "")
+	require.NoError(t, err)
+	require.NotContains(t, storedConf(t, rig, "pdb")["schedule"], "osctrl_tags", "an empty --tags is every host")
+	file := filepath.Join(t.TempDir(), "p.conf")
+	require.NoError(t, os.WriteFile(file, []byte(`{"queries":{"q":{"query":"select 1","osctrl_tags":["web"]}}}`), 0o600))
+	for name, run := range map[string]func(...string) (string, error){"pdb": rig.RunDB, "papi": rig.RunAPI} {
+		_, err := run("env", "import-pack", "-n", name, "-f", file)
+		require.ErrorContains(t, err, "set osctrl_tags on the pack", name)
+	}
 	require.Contains(t, conf["configuration"], "select 99")
 }
 

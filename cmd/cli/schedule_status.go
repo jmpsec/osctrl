@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/logging"
@@ -39,7 +40,7 @@ func scheduleStatus(ctx context.Context, cmd *cli.Command) error {
 			return err
 		}
 	}
-	header := []string{"Pack", "Query", "Interval", "Hosts", "Share", "Reporting", "Last result", "Failing", "Last error"}
+	header := []string{"Pack", "Query", "Interval", "Tags", "Hosts", "Share", "Reporting", "Last result", "Failing", "Last error"}
 	data := make([][]string, 0, len(status.Queries))
 	when := func(t *time.Time) string {
 		if t == nil {
@@ -52,7 +53,7 @@ func scheduleStatus(ctx context.Context, cmd *cli.Command) error {
 		if q.Shard > 0 {
 			share = fmt.Sprintf("%d%%", q.Shard)
 		}
-		data = append(data, []string{q.Pack, q.Query, strconv.FormatInt(q.Interval, 10), strconv.FormatInt(q.Hosts, 10), share,
+		data = append(data, []string{q.Pack, q.Query, strconv.FormatInt(q.Interval, 10), strings.Join(q.Tags, ", "), strconv.FormatInt(q.Hosts, 10), share,
 			strconv.FormatInt(q.Reporting, 10), when(q.LastResult), strconv.FormatInt(q.Failing, 10), q.LastError})
 	}
 	switch formatFlag {

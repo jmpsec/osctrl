@@ -70,6 +70,8 @@ vi.mock('$/api/extensions', () => ({
   getEnvExtensions: (...args: unknown[]) => mockGetEnvExtensions(...args),
 }));
 
+vi.mock('$/api/tags', () => ({ listEnvTags: () => Promise.resolve([{ name: 'web' }, { name: 'db' }]) }));
+
 vi.mock('$/api/users', () => ({ getMe: mockGetMe }));
 
 vi.mock('$/api/client', () => ({
@@ -667,6 +669,7 @@ describe('EnvConfigPage', () => {
           interval: 86400,
           snapshot: true,
           profile_id: 'linux-server',
+          osctrl_tags: ['web'],
         },
       }),
       packs: '{}',
@@ -700,6 +703,7 @@ describe('EnvConfigPage', () => {
             interval: 3600,
             snapshot: true,
             profile_id: 'linux-server',
+            osctrl_tags: ['web'],
           },
         }, null, 2),
       });
