@@ -125,6 +125,79 @@ describe('PacksForm', () => {
     expect(last()).toEqual({ z: '/etc/y.conf' });
   });
 
+  const packFile = (content: string, name = 'incident-response.conf') => new File([content], name);
+
+  it('imports a pack file, with the comments osquery allows', async () => {
+    const user = show(PacksForm, { other: { queries: {} } });
+    await user.click(screen.getByRole('button', { name: 'Import pack' }));
+    await user.upload(screen.getByLabelText('Pack file'), packFile('# note\n{\n  // linux\n  "platform": "linux",\n"queries": {"cron": {"query": "SELECT * \\\nFROM crontab;", "interval": "60", "description": "kept"}}}'));
+    expect(await screen.findByText('1 query found.')).toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('incident-response');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({
+      other: { queries: {} },
+      'incident-response': { platform: 'linux', queries: { cron: { query: 'SELECT * FROM crontab;', interval: '60', description: 'kept' } } },
+    });
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  });
+
+  it('names the pack after the file chosen last', async () => {
+    const user = show(PacksForm, {});
+    await user.click(screen.getByRole('button', { name: 'Import pack' }));
+    await user.upload(screen.getByLabelText('Pack file'), packFile('{}', 'wrong.conf'));
+    expect(await screen.findByRole('alert')).toHaveTextContent('it has no queries');
+    await user.upload(screen.getByLabelText('Pack file'), packFile('{"queries":{"a":{"query":"select 1"}}}', 'right.conf'));
+    await screen.findByText('1 query found.');
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Name')).toHaveValue('right');
+  });
+
+  it('replaces a pack only when asked to', async () => {
+    const user = show(PacksForm, { ir: { queries: { old: { query: 'select 1' } } }, z: '/z.conf' });
+    await user.click(screen.getByRole('button', { name: 'Import pack' }));
+    expect(screen.queryByLabelText(/^Replace/)).not.toBeInTheDocument();
+    await user.upload(screen.getByLabelText('Pack file'), packFile('{"queries":{"new":{"query":"select 2"}}}', 'ir.json'));
+    await screen.findByText('1 query found.');
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('"ir" already exists.');
+    expect(saved).not.toHaveBeenCalled();
+    await user.click(screen.getByLabelText('Replace the pack with this name'));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(last()).toEqual({ ir: { queries: { new: { query: 'select 2' } } }, z: '/z.conf' });
+    expect(Object.keys(last())).toEqual(['ir', 'z']);
+  });
+
+  it.each([
+    ['broken JSON', '{"queries":', /not valid JSON/],
+    ['no queries', '{"queries":{}}', /has no queries/],
+    ['a full configuration', '{"schedule":{"a":{"query":"select 1"}}}', /has no queries/],
+    ['a query without SQL', '{"queries":{"a":{"interval":60}}}', /"a" has no SQL/],
+  ])('refuses a file with %s', async (_, content, message) => {
+    const user = show(PacksForm, {});
+    await user.click(screen.getByRole('button', { name: 'Import pack' }));
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Choose a pack file.');
+    await user.upload(screen.getByLabelText('Pack file'), packFile(content));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Apply' }));
+    expect(saved).not.toHaveBeenCalled();
+  });
+
+  it('exports a pack as a file osquery reads', async () => {
+    const pack = { platform: 'linux', queries: { a: { query: 'select 1 < 2', custom: 1 } } };
+    const user = show(PacksForm, { ir: pack, file: '/f.conf' });
+    const create = vi.fn((_: Blob) => 'blob:x');
+    Object.assign(URL, { createObjectURL: create, revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      expect(this.download).toBe('ir.conf');
+    });
+    await user.click(screen.getByRole('button', { name: 'Export pack ir' }));
+    expect(click).toHaveBeenCalledOnce();
+    click.mockRestore();
+    expect(JSON.parse(await create.mock.calls[0][0].text())).toEqual(pack);
+    expect(screen.queryByRole('button', { name: 'Export pack file' })).not.toBeInTheDocument();
+  });
+
   it('removes a query from a pack, and a pack', async () => {
     const user = show(PacksForm, { p: { queries: { q: { query: 'select 1', interval: 60 } } }, z: '/etc/z.conf' });
     await user.click(screen.getByRole('button', { name: 'Remove q' }));
