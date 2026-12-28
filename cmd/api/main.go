@@ -1757,6 +1757,9 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 		"GET "+_apiPath(apiEnvironmentsPath)+"/schedule-status/{env}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvScheduleStatusHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	muxAPI.Handle(
+		"GET "+_apiPath(apiEnvironmentsPath)+"/schedule-results/{env}",
+		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvScheduleResultsHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
+	muxAPI.Handle(
 		"PATCH "+_apiPath(apiEnvironmentsPath)+"/intervals/{env}",
 		handlerAuthCheck(http.HandlerFunc(handlersApi.EnvironmentIntervalsPatchHandler), flagParams.Service.Auth, flagParams.JWT.JWTSecret))
 	muxAPI.Handle(

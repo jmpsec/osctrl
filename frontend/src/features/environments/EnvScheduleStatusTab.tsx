@@ -1,12 +1,15 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { getScheduleStatus } from '$/api/environments';
 import type { ScheduledQueryStatus, ScheduleStatus } from '$/api/types';
+import { ScheduleResultsModal } from './ScheduleResultsModal';
 import { formatAbsolute, formatInterval, formatRelative } from '$/lib/time';
 
 /** How the saved scheduled and pack queries are doing on the hosts of an environment. */
 export function EnvScheduleStatusTab({ env }: { env: string }) {
   const [hours, setHours] = useState(24);
+  const [viewing, setViewing] = useState<ScheduledQueryStatus | null>(null);
+  const close = useCallback(() => setViewing(null), []);
   const { data, isLoading, error } = useQuery({
     queryKey: ['schedule-status', env, hours],
     queryFn: () => getScheduleStatus(env, hours),
@@ -39,13 +42,14 @@ export function EnvScheduleStatusTab({ env }: { env: string }) {
           {error instanceof Error ? error.message : 'Failed to load the status'}
         </p>
       ) : (
-        <StatusTable status={data} />
+        <StatusTable status={data} onView={setViewing} />
       )}
+      {viewing && <ScheduleResultsModal env={env} query={viewing} hours={hours} onClose={close} />}
     </section>
   );
 }
 
-function StatusTable({ status }: { status: ScheduleStatus }) {
+function StatusTable({ status, onView }: { status: ScheduleStatus; onView: (q: ScheduledQueryStatus) => void }) {
   if (status.queries.length === 0) {
     return <p className="text-sm text-[color:var(--text-2)]">This environment has no scheduled queries.</p>;
   }
@@ -66,13 +70,13 @@ function StatusTable({ status }: { status: ScheduleStatus }) {
             <th scope="col" className="w-[70px] px-3 py-2 font-semibold">Every</th>
             <th scope="col" className="w-[90px] px-3 py-2 font-semibold">Results</th>
             <th scope="col" className="w-[160px] px-3 py-2 font-semibold">Hosts reporting</th>
-            <th scope="col" className="w-[110px] px-3 py-2 font-semibold">Last result</th>
+            <th scope="col" className="w-[130px] px-3 py-2 font-semibold">Last result</th>
             <th scope="col" className="px-3 py-2 font-semibold">Errors</th>
           </tr>
         </thead>
         <tbody>
           {status.queries.map((q) => (
-            <StatusRow key={JSON.stringify([q.pack, q.query])} query={q} />
+            <StatusRow key={JSON.stringify([q.pack, q.query])} query={q} onView={() => onView(q)} />
           ))}
         </tbody>
       </table>
@@ -80,7 +84,7 @@ function StatusTable({ status }: { status: ScheduleStatus }) {
   );
 }
 
-function StatusRow({ query: q }: { query: ScheduledQueryStatus }) {
+function StatusRow({ query: q, onView }: { query: ScheduledQueryStatus; onView: () => void }) {
   return (
     <tr className="border-t border-[color:var(--border)] align-top text-[color:var(--text-2)]">
       <th scope="row" className="px-3 py-2 font-medium break-words text-[color:var(--text-1)]">
@@ -93,8 +97,22 @@ function StatusRow({ query: q }: { query: ScheduledQueryStatus }) {
         {q.hosts === 0 && q.reporting === 0 ? 'No matching hosts' : `${q.reporting} of ${q.hosts}`}
         {q.shard ? <span className="block text-[color:var(--text-3)]">set to run on {q.shard}%</span> : null}
       </td>
-      <td className="px-3 py-2 whitespace-nowrap" title={q.last_result && formatAbsolute(q.last_result)}>
-        {q.last_result ? formatRelative(q.last_result) : '-'}
+      <td className="px-3 py-2 whitespace-nowrap">
+        {q.last_result ? (
+          <>
+            <span title={formatAbsolute(q.last_result)}>{formatRelative(q.last_result)}</span>
+            <button
+              type="button"
+              aria-label={`View results of ${q.query}${q.pack ? ` in pack ${q.pack}` : ''}`}
+              onClick={onView}
+              className="ml-2 rounded text-[color:var(--text-link)] hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-[color:var(--signal)]"
+            >
+              View
+            </button>
+          </>
+        ) : (
+          '-'
+        )}
       </td>
       <td className="px-3 py-2">
         {q.failing === 0 ? (

@@ -45,4 +45,25 @@ func TestScheduleStatusBothModes(t *testing.T) {
 			require.Contains(t, out, want, mode)
 		}
 	}
+
+	require.NoError(t, r.DB.Create(&logging.OsqueryResultData{UUID: "STATUS-1", Environment: "dev", Name: "up", Action: "snapshot", Columns: `[{"days":"3"},{"days":"4"}]`}).Error)
+	for mode, run := range r.modes() {
+		out, err := run("-o", "json", "env", "schedule-results", "-n", "dev", "--query", "up")
+		require.NoError(t, err, mode)
+		var page types.ScheduleResults
+		require.NoError(t, json.Unmarshal([]byte(out), &page), out)
+		require.Len(t, page.Items, 2, mode)
+		require.Equal(t, "snapshot", page.Items[0].Action, mode)
+		out, err = run("env", "schedule-results", "-n", "dev", "--query", "up", "--limit", "1")
+		require.NoError(t, err, mode)
+		for _, want := range []string{"STATUS-1", `{"days":"3"}`, `{"days":"4"}`} {
+			require.Contains(t, out, want, mode)
+		}
+		_, err = run("env", "schedule-results", "-n", "dev", "--query", "up", "--pack", "nope")
+		require.Error(t, err, mode)
+		_, err = run("env", "schedule-results", "-n", "dev")
+		require.ErrorContains(t, err, "query is required", mode)
+		_, err = run("env", "schedule-results", "-n", "dev", "--query", "up", "--limit", "101")
+		require.ErrorContains(t, err, "between 1 and 100", mode)
+	}
 }

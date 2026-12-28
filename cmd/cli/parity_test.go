@@ -396,6 +396,7 @@ var parityRoutes = []struct{ pattern, handler string }{
 	{"GET /api/v1/environments/config-versions/{env}/version/{id}", "EnvConfigVersionHandler"},
 	{"POST /api/v1/environments/config-versions/{env}/version/{id}/restore", "EnvConfigVersionRestoreHandler"},
 	{"GET /api/v1/environments/schedule-status/{env}", "EnvScheduleStatusHandler"},
+	{"GET /api/v1/environments/schedule-results/{env}", "EnvScheduleResultsHandler"},
 	{"PATCH /api/v1/environments/intervals/{env}", "EnvironmentIntervalsPatchHandler"},
 	{"PATCH /api/v1/environments/expiration/{env}", "EnvironmentExpirationPatchHandler"},
 	// users

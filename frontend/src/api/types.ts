@@ -519,6 +519,25 @@ export interface ScheduleStatus {
   queries: ScheduledQueryStatus[];
 }
 
+/** One result a host sent for a scheduled query. */
+export interface ScheduledQueryResult {
+  id: number;
+  created_at: string;
+  uuid: string;
+  /** Empty for a host that is no longer enrolled. */
+  hostname: string;
+  action: string;
+  /** The first rows only; total_rows counts them all. */
+  rows: Record<string, unknown>[];
+  total_rows: number;
+}
+
+export interface ScheduleResults {
+  items: ScheduledQueryResult[];
+  /** Pass as before to get the next page; 0 when there is none. */
+  next: number;
+}
+
 /** One recorded osquery configuration of an environment. Lists leave the sections out. */
 export interface ConfigVersion {
   id: number;

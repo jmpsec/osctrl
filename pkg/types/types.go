@@ -838,6 +838,28 @@ type ScheduledQueryStatus struct {
 	LastErrorAt *time.Time `json:"last_error_at,omitempty"`
 }
 
+// ScheduleResults is a page of the results of one scheduled or pack query,
+// newest first.
+type ScheduleResults struct {
+	Items []ScheduledQueryResult `json:"items"`
+	// Next is the before value of the next page, 0 when there is none.
+	Next uint `json:"next"`
+}
+
+// ScheduledQueryResult is one result a host sent for a scheduled query.
+type ScheduledQueryResult struct {
+	ID        uint      `json:"id"`
+	CreatedAt time.Time `json:"created_at"`
+	UUID      string    `json:"uuid"`
+	// Hostname is empty for a host that is no longer enrolled.
+	Hostname string `json:"hostname"`
+	// Action is snapshot, added or removed.
+	Action string `json:"action"`
+	// Rows holds the first rows of the result. TotalRows counts them all.
+	Rows      []json.RawMessage `json:"rows" swaggertype:"array,object"`
+	TotalRows int               `json:"total_rows"`
+}
+
 // EnvConfigPatchRequest is the body for PATCH /api/v1/environments/config/{env}.
 // Pointer fields: nil means "leave this section alone", non-nil writes it.
 // Each non-nil value is JSON-validated before persisting; the handler rejects
