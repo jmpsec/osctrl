@@ -5082,6 +5082,87 @@ paths:
       summary: Update enrolling package URL
       tags:
         - environments
+  "/api/v1/environments/schedule-results/{env}":
+    get:
+      description: Returns the results the hosts of an environment sent for one
+        scheduled or pack query, newest first, from the logs in the database. At
+        most the first 20 rows of each result are included; total_rows counts
+        them all.
+      parameters:
+        - description: Environment name or UUID
+          in: path
+          name: env
+          required: true
+          schema:
+            type: string
+        - description: Name of the query
+          in: query
+          name: query
+          required: true
+          schema:
+            type: string
+        - description: Name of its pack, for a pack query
+          in: query
+          name: pack
+          schema:
+            type: string
+        - description: Hours to look back, 1 to 168 (default 24)
+          in: query
+          name: hours
+          schema:
+            type: integer
+        - description: Results per page, 1 to 100 (default 50)
+          in: query
+          name: limit
+          schema:
+            type: integer
+        - description: The next value of the page before
+          in: query
+          name: before
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ScheduleResults"
+        "400":
+          description: Bad request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "401":
+          description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "403":
+          description: Forbidden
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "404":
+          description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/types.ApiErrorResponse"
+      security:
+        - ApiKeyAuth: []
+      summary: List scheduled query results
+      tags:
+        - environments
   "/api/v1/environments/schedule-status/{env}":
     get:
       description: "Returns, for each scheduled and pack query, how many hosts can run
@@ -20507,6 +20588,16 @@ components:
         updated_at:
           type: string
       type: object
+    types.ScheduleResults:
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/types.ScheduledQueryResult"
+          type: array
+        next:
+          description: Next is the before value of the next page, 0 when there is none.
+          type: integer
+      type: object
     types.ScheduleStatus:
       properties:
         has_logs:
@@ -20521,6 +20612,28 @@ components:
             $ref: "#/components/schemas/types.ScheduledQueryStatus"
           type: array
         since:
+          type: string
+      type: object
+    types.ScheduledQueryResult:
+      properties:
+        action:
+          description: Action is snapshot, added or removed.
+          type: string
+        created_at:
+          type: string
+        hostname:
+          description: Hostname is empty for a host that is no longer enrolled.
+          type: string
+        id:
+          type: integer
+        rows:
+          description: Rows holds the first rows of the result. TotalRows counts them all.
+          items:
+            type: object
+          type: array
+        total_rows:
+          type: integer
+        uuid:
           type: string
       type: object
     types.ScheduledQueryStatus:

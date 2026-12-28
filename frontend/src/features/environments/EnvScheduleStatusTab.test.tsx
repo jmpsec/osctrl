@@ -1,11 +1,15 @@
+import type { ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { EnvScheduleStatusTab } from './EnvScheduleStatusTab';
 
-const api = vi.hoisted(() => ({ getScheduleStatus: vi.fn() }));
+const api = vi.hoisted(() => ({ getScheduleStatus: vi.fn(), getScheduleResults: vi.fn() }));
 vi.mock('$/api/environments', () => api);
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ children, params }: { children: ReactNode; params: { uuid: string } }) => <a href={`/nodes/${params.uuid}`}>{children}</a>,
+}));
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
 
@@ -47,6 +51,50 @@ describe('EnvScheduleStatusTab', () => {
     expect(cron).toHaveTextContent('no such table: x');
     expect(screen.getByRole('row', { name: /registry/ })).toHaveTextContent('No matching hosts');
     expect(api.getScheduleStatus).toHaveBeenCalledWith('prod', 24);
+  });
+
+  it('opens the results of a query, and older ones on request', async () => {
+    api.getScheduleResults
+      .mockResolvedValueOnce({
+        items: [
+          { id: 9, created_at: ago(5), uuid: 'AAA', hostname: 'web-1', action: 'snapshot', rows: [{ port: '22', pid: 1 }, { port: '80' }], total_rows: 40 },
+          { id: 8, created_at: ago(6), uuid: 'BBB', hostname: '', action: 'removed', rows: [{ port: '443' }], total_rows: 1 },
+          { id: 7, created_at: ago(7), uuid: 'AAA', hostname: 'web-1', action: 'snapshot', rows: [], total_rows: 0 },
+        ],
+        next: 7,
+      })
+      .mockResolvedValueOnce({ items: [{ id: 3, created_at: ago(60), uuid: 'AAA', hostname: 'web-1', action: 'added', rows: [{ port: '8080' }], total_rows: 1 }], next: 0 });
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'View results of uptime' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Results of uptime' });
+    const items = await within(dialog).findAllByRole('listitem');
+    expect(items).toHaveLength(3);
+    expect(within(items[0]).getByRole('link', { name: 'web-1' })).toHaveAttribute('href', '/nodes/AAA');
+    expect(within(items[0]).getAllByRole('columnheader').map((h) => h.textContent)).toEqual(['port', 'pid']);
+    expect(items[0]).toHaveTextContent('First 2 of 40 rows');
+    expect(items[1]).toHaveTextContent('BBB');
+    expect(within(items[1]).queryByRole('link')).not.toBeInTheDocument();
+    expect(items[1]).toHaveTextContent('Removed');
+    expect(items[2]).toHaveTextContent('No rows');
+    expect(api.getScheduleResults).toHaveBeenCalledWith('prod', expect.objectContaining({ query: 'uptime' }), 24, 0);
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Load older results' }));
+    expect(await within(dialog).findByText('8080')).toBeInTheDocument();
+    expect(api.getScheduleResults).toHaveBeenLastCalledWith('prod', expect.objectContaining({ query: 'uptime' }), 24, 7);
+    expect(within(dialog).queryByRole('button', { name: 'Load older results' })).not.toBeInTheDocument();
+    // Only queries with results in the period have something to open.
+    expect(screen.queryByRole('button', { name: 'View results of users' })).not.toBeInTheDocument();
+  });
+
+  it('says when the results cannot be read or are gone', async () => {
+    api.getScheduleResults.mockRejectedValueOnce(new Error('took too long'));
+    renderTab();
+    await userEvent.click(await screen.findByRole('button', { name: 'View results of uptime' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('took too long');
+    await userEvent.keyboard('{Escape}');
+    api.getScheduleResults.mockResolvedValueOnce({ items: [], next: 0 });
+    await userEvent.click(screen.getByRole('button', { name: 'View results of uptime' }));
+    expect(await screen.findByText(/no results in this period/i)).toBeInTheDocument();
   });
 
   it('looks back a week', async () => {

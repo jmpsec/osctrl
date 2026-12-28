@@ -1,8 +1,10 @@
 package logging
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -22,32 +24,41 @@ func TestScheduleStatus(t *testing.T) {
 	testScheduleStatus(t, newTestLoggerDB(t).Database.Conn)
 }
 
-func TestScheduleStatusExternalBackend(t *testing.T) {
+func TestScheduleResults(t *testing.T) {
+	testScheduleResults(t, newTestLoggerDB(t).Database.Conn)
+}
+
+func TestScheduleExternalBackend(t *testing.T) {
 	for _, engine := range []string{"POSTGRES", "MYSQL"} {
-		t.Run(engine, func(t *testing.T) {
-			dsn := os.Getenv("OSCTRL_TEST_" + engine + "_DSN")
-			if dsn == "" {
-				t.Skip("set OSCTRL_TEST_" + engine + "_DSN to test this engine")
-			}
-			dialect := postgres.Open(dsn)
-			if engine == "MYSQL" {
-				cfg, err := mysqldriver.ParseDSN(dsn)
-				require.NoError(t, err)
-				// The sql_mode osctrl-api and osctrl-tls connect with.
-				cfg.Params = map[string]string{"sql_mode": "'" + backend.MySQLSQLMode + "'"}
-				cfg.ParseTime = true
-				dialect = mysql.Open(cfg.FormatDSN())
-			}
-			db, err := gorm.Open(dialect, &gorm.Config{NamingStrategy: schema.NamingStrategy{
-				TablePrefix: fmt.Sprintf("status_%d_", time.Now().UnixNano()),
-			}})
-			require.NoError(t, err)
-			models := []any{&OsqueryStatusData{}, &OsqueryResultData{}, &nodes.OsqueryNode{}}
-			t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(models...)) })
-			require.NoError(t, db.AutoMigrate(models...))
-			testScheduleStatus(t, db)
-		})
+		t.Run(engine+"/status", func(t *testing.T) { testScheduleStatus(t, externalDB(t, engine)) })
+		t.Run(engine+"/results", func(t *testing.T) { testScheduleResults(t, externalDB(t, engine)) })
 	}
+}
+
+// externalDB opens the server at OSCTRL_TEST_<engine>_DSN with tables of its own.
+func externalDB(t *testing.T, engine string) *gorm.DB {
+	t.Helper()
+	dsn := os.Getenv("OSCTRL_TEST_" + engine + "_DSN")
+	if dsn == "" {
+		t.Skip("set OSCTRL_TEST_" + engine + "_DSN to test this engine")
+	}
+	dialect := postgres.Open(dsn)
+	if engine == "MYSQL" {
+		cfg, err := mysqldriver.ParseDSN(dsn)
+		require.NoError(t, err)
+		// The sql_mode osctrl-api and osctrl-tls connect with.
+		cfg.Params = map[string]string{"sql_mode": "'" + backend.MySQLSQLMode + "'"}
+		cfg.ParseTime = true
+		dialect = mysql.Open(cfg.FormatDSN())
+	}
+	db, err := gorm.Open(dialect, &gorm.Config{NamingStrategy: schema.NamingStrategy{
+		TablePrefix: fmt.Sprintf("schedule_%d_", time.Now().UnixNano()),
+	}})
+	require.NoError(t, err)
+	models := []any{&OsqueryStatusData{}, &OsqueryResultData{}, &nodes.OsqueryNode{}}
+	t.Cleanup(func() { require.NoError(t, db.Migrator().DropTable(models...)) })
+	require.NoError(t, db.AutoMigrate(models...))
+	return db
 }
 
 func testScheduleStatus(t *testing.T, db *gorm.DB) {
@@ -157,4 +168,80 @@ func TestRunsOnPlatform(t *testing.T) {
 	} {
 		require.Equal(t, tc.want, runsOnPlatform(tc.query, tc.node), "%q on %q", tc.query, tc.node)
 	}
+}
+
+func testScheduleResults(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.AutoMigrate(&nodes.OsqueryNode{}))
+	now := time.Now().UTC().Truncate(time.Second)
+	since := now.Add(-24 * time.Hour)
+	env := environments.TLSEnvironment{
+		Name:     "dev",
+		Schedule: `{"up":{"query":"select 1","interval":60}}`,
+		Packs:    `{"ir":{"queries":{"up":{"query":"select 1","interval":60}}}}`,
+	}
+	env.ID = 1
+	require.NoError(t, db.Create(&nodes.OsqueryNode{UUID: "ONE", Hostname: "host-one", EnvironmentID: 1}).Error)
+	require.NoError(t, db.Create(&nodes.OsqueryNode{UUID: "ONE", Hostname: "other-env", EnvironmentID: 2}).Error)
+	add := func(uuid, environment, name, action, columns string, at time.Time) uint {
+		row := OsqueryResultData{Model: gorm.Model{CreatedAt: at}, UUID: NodeLogUUID(uuid), Environment: environment, Name: name, Action: action, Columns: columns}
+		require.NoError(t, db.Create(&row).Error)
+		return row.ID
+	}
+	long := "[" + strings.Repeat(`{"a":"1"},`, 24) + `{"a":"1"}]`
+	add("ONE", "dev", "up", "added", `{"a":"old"}`, now.Add(-25*time.Hour))
+	oldest := add("ONE", "dev", "up", "added", `{"b":"2","a":"1"}`, now.Add(-3*time.Hour))
+	// Two replicas can store rows out of id order, and rows can share a time.
+	late := add("GONE", "dev", "up", "snapshot", long, now.Add(-time.Hour))
+	early := add("ONE", "dev", "up", "removed", `{"a":"1"}`, now.Add(-2*time.Hour))
+	twin := add("ONE", "dev", "up", "snapshot", `[]`, now.Add(-2*time.Hour))
+	add("ONE", "dev", "other", "added", `{"a":"1"}`, now)
+	add("ONE", "prod", "up", "added", `{"a":"1"}`, now)
+	packed := add("ONE", "dev", "pack_ir_up", "added", `not json`, now)
+
+	page, err := ScheduleResults(db, env, "", "up", since, 0, 10)
+	require.NoError(t, err)
+	require.Zero(t, page.Next)
+	var ids []uint
+	for _, r := range page.Items {
+		ids = append(ids, r.ID)
+	}
+	require.Equal(t, []uint{late, twin, early, oldest}, ids)
+	require.Equal(t, "GONE", page.Items[0].UUID)
+	require.Empty(t, page.Items[0].Hostname)
+	require.Len(t, page.Items[0].Rows, maxResultRows)
+	require.Equal(t, 25, page.Items[0].TotalRows)
+	require.Equal(t, []json.RawMessage{}, page.Items[1].Rows)
+	require.Equal(t, "host-one", page.Items[3].Hostname)
+	require.Equal(t, "added", page.Items[3].Action)
+	require.Equal(t, 1, page.Items[3].TotalRows)
+	require.Equal(t, `{"b":"2","a":"1"}`, string(page.Items[3].Rows[0]))
+	require.WithinDuration(t, now.Add(-3*time.Hour), page.Items[3].CreatedAt, time.Second)
+
+	// Pages of one meet every result once.
+	var paged []uint
+	for before := uint(0); ; {
+		page, err := ScheduleResults(db, env, "", "up", since, before, 1)
+		require.NoError(t, err)
+		require.Len(t, page.Items, 1)
+		paged = append(paged, page.Items[0].ID)
+		if before = page.Next; before == 0 {
+			break
+		}
+	}
+	require.Equal(t, ids, paged)
+
+	page, err = ScheduleResults(db, env, "ir", "up", since, 0, 10)
+	require.NoError(t, err)
+	require.Len(t, page.Items, 1)
+	require.Equal(t, packed, page.Items[0].ID)
+	require.Zero(t, page.Items[0].TotalRows)
+
+	// The row a page starts from can be gone, and so is everything older.
+	page, err = ScheduleResults(db, env, "", "up", since, 9999, 10)
+	require.NoError(t, err)
+	require.Equal(t, []types.ScheduledQueryResult{}, page.Items)
+
+	_, err = ScheduleResults(db, env, "", "other", since, 0, 10)
+	require.ErrorIs(t, err, ErrNotScheduled)
 }

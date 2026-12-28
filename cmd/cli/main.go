@@ -1128,6 +1128,19 @@ func init() {
 					Action: cliWrapper(scheduleStatus),
 				},
 				{
+					Name:        "schedule-results",
+					Usage:       "Show the latest results the hosts of an environment sent for a scheduled or pack query",
+					Description: "Newest first, with at most 20 rows of each result. This reads the logs in the database, not those sent to another destination.",
+					Flags: []cli.Flag{
+						&cli.StringFlag{Name: "name", Aliases: []string{"n"}, Usage: "Environment name or UUID"},
+						&cli.StringFlag{Name: "query", Aliases: []string{"q"}, Usage: "Name of the scheduled query"},
+						&cli.StringFlag{Name: "pack", Usage: "Name of its pack, for a pack query"},
+						&cli.IntFlag{Name: "hours", Value: 24, Usage: "Hours to look back (1 to 168)"},
+						&cli.IntFlag{Name: "limit", Value: 20, Usage: "Number of results (1 to 100)"},
+					},
+					Action: cliWrapper(scheduleResults),
+				},
+				{
 					Name:  "config-history",
 					Usage: "List, show and restore earlier osquery configurations of an environment",
 					Commands: []*cli.Command{

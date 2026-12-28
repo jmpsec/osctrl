@@ -5,7 +5,7 @@
  * CRUD + per-section config + intervals + expiration are additions.
  */
 import { apiFetch } from './client';
-import type { ConfigVersion, ScheduleStatus, SensitivePath, SensitivePathRequest } from './types';
+import type { ConfigVersion, ScheduleResults, ScheduleStatus, SensitivePath, SensitivePathRequest } from './types';
 
 /**
  * TLSEnvironment — full storage shape returned by the API. Mirrors
@@ -252,6 +252,14 @@ export function restoreConfigVersion(env: string, id: number): Promise<EnvConfig
 /** GET /api/v1/environments/schedule-status/{env} — how each scheduled query did over the last hours. */
 export function getScheduleStatus(env: string, hours: number): Promise<ScheduleStatus> {
   return apiFetch<ScheduleStatus>(`/api/v1/environments/schedule-status/${encodeURIComponent(env)}?hours=${hours}`);
+}
+
+/** GET /api/v1/environments/schedule-results/{env} — a page of one scheduled query's results, newest first. */
+export function getScheduleResults(env: string, query: { pack?: string; query: string }, hours: number, before: number): Promise<ScheduleResults> {
+  const params = new URLSearchParams({ query: query.query, hours: String(hours) });
+  if (query.pack) params.set('pack', query.pack);
+  if (before) params.set('before', String(before));
+  return apiFetch<ScheduleResults>(`/api/v1/environments/schedule-results/${encodeURIComponent(env)}?${params}`);
 }
 
 /** PATCH /api/v1/environments/intervals/{env} — config/log/query pull intervals. */

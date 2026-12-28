@@ -123,5 +123,5 @@ jobs:
       - name: Index builds on both engines
         run: go test -count=1 ./pkg/dbutil
 
-      - name: Schedule status on both engines
-        run: go test -count=1 -run ScheduleStatus ./pkg/logging
+      - name: Schedule status and results on both engines
+        run: go test -count=1 -run Schedule ./pkg/logging

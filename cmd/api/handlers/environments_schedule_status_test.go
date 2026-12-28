@@ -28,12 +28,13 @@ func TestEnvScheduleStatus(t *testing.T) {
 		require.NoError(t, h.DB.Create(&nodes.OsqueryNode{UUID: uuid, Platform: "ubuntu", EnvironmentID: env.ID, LastSeen: time.Now()}).Error)
 	}
 	require.NoError(t, h.DB.Create(&logging.OsqueryResultData{UUID: "ONE", Environment: "a", Name: "q"}).Error)
+	handler := h.EnvScheduleStatusHandler
 	call := func(user, env, query string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest(http.MethodGet, "/x"+query, nil)
 		req.SetPathValue("env", env)
 		req = req.WithContext(context.WithValue(req.Context(), ContextKey(contextAPI), ContextValue{ctxUser: user}))
 		rr := httptest.NewRecorder()
-		h.EnvScheduleStatusHandler(rr, req)
+		handler(rr, req)
 		return rr
 	}
 	require.NoError(t, h.Users.Create(users.AdminUser{Username: "a-admin"}))
@@ -65,4 +66,21 @@ func TestEnvScheduleStatus(t *testing.T) {
 	require.NoError(t, h.Users.SetEnvLevel("b-admin", "env-b", users.AdminLevel, true))
 	require.Equal(t, http.StatusForbidden, call("viewer", "a", "").Code)
 	require.Equal(t, http.StatusForbidden, call("b-admin", "a", "").Code)
+
+	handler = h.EnvScheduleResultsHandler
+	rr := call("a-admin", "a", "?query=q&limit=5")
+	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+	var page types.ScheduleResults
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &page))
+	require.Len(t, page.Items, 1)
+	require.Equal(t, "ONE", page.Items[0].UUID)
+	for query, code := range map[string]int{
+		"": http.StatusBadRequest, "?query=q&hours=0": http.StatusBadRequest, "?query=q&limit=0": http.StatusBadRequest,
+		"?query=q&limit=101": http.StatusBadRequest, "?query=q&before=x": http.StatusBadRequest,
+		"?query=nope": http.StatusNotFound, "?query=q&pack=nope": http.StatusNotFound,
+	} {
+		require.Equal(t, code, call("a-admin", "a", query).Code, query)
+	}
+	require.Equal(t, http.StatusForbidden, call("viewer", "a", "?query=q").Code)
+	require.Equal(t, http.StatusForbidden, call("b-admin", "a", "?query=q").Code)
 }
