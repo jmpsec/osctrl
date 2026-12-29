@@ -635,6 +635,38 @@ func init() {
 			Action: cliWrapperDB(runMigrations),
 		},
 		{
+			Name:  "backup",
+			Usage: "Copy the database to a file (with --db). The file holds every secret of osctrl",
+			Flags: []cli.Flag{
+				&cli.StringFlag{
+					Name:    "file",
+					Aliases: []string{"f"},
+					Usage:   "New file to write, or - for standard output",
+				},
+				&cli.BoolFlag{
+					Name:  "skip-logs",
+					Usage: "Leave out the osquery status, result and query logs",
+				},
+			},
+			Action: cliWrapperDBConn(backupDatabase),
+		},
+		{
+			Name:  "restore",
+			Usage: "Put a backup into a database without osctrl data (with --db)",
+			Flags: []cli.Flag{
+				&cli.StringFlag{
+					Name:    "file",
+					Aliases: []string{"f"},
+					Usage:   "Backup file",
+				},
+				&cli.BoolFlag{
+					Name:  "dry-run",
+					Usage: "Check the file and the database, and change nothing",
+				},
+			},
+			Action: cliWrapperDBConn(restoreDatabase),
+		},
+		{
 			Name:    "environment",
 			Aliases: []string{"env"},
 			Usage:   "Commands for TLS environment",
@@ -2595,6 +2627,42 @@ func cliWrapper(action cli.ActionFunc) cli.ActionFunc { return cliWrapperMode(mo
 // cliWrapperDB wraps an action that only works with --db.
 func cliWrapperDB(action cli.ActionFunc) cli.ActionFunc { return cliWrapperMode(modeDB, action) }
 
+// cliWrapperDBConn wraps an action that only works with --db and needs nothing
+// but the connection: creating the managers would create their tables.
+func cliWrapperDBConn(action cli.ActionFunc) cli.ActionFunc {
+	return func(ctx context.Context, cmd *cli.Command) error {
+		if err := checkMode(modeDB, dbFlag, apiFlag); err != nil {
+			return err
+		}
+		if verboseFlag {
+			zerolog.SetGlobalLevel(zerolog.DebugLevel)
+		}
+		if err := openDB(); err != nil {
+			return err
+		}
+		return action(ctx, cmd)
+	}
+}
+
+// openDB connects to the database of the configuration file, or of the flags.
+func openDB() error {
+	if dbConfigFile != "" {
+		log.Debug().Msg("Initializing DB from file")
+		db, err = backend.CreateDBManagerFile(dbConfigFile)
+		if err != nil {
+			return fmt.Errorf("in CreateDBManagerFile - %w", err)
+		}
+	} else {
+		log.Debug().Msg("Creating DB manager from config")
+		db, err = backend.CreateDBManager(dbConfig)
+		if err != nil {
+			return fmt.Errorf("in CreateDBManager - %w", err)
+		}
+	}
+	quietDBLogger()
+	return nil
+}
+
 // cliWrapperAPI wraps an action that only works through the API. No command
 // uses it now that every command has an API path; kept for the guard and tests.
 func cliWrapperAPI(action cli.ActionFunc) cli.ActionFunc { return cliWrapperMode(modeAPI, action) }
@@ -2616,21 +2684,9 @@ func cliWrapperMode(mode cliMode, action cli.ActionFunc) cli.ActionFunc {
 		}
 		// DB connection will be used
 		if dbFlag {
-			// Initialize backend
-			if dbConfigFile != "" {
-				log.Debug().Msg("Initializing DB from file")
-				db, err = backend.CreateDBManagerFile(dbConfigFile)
-				if err != nil {
-					return fmt.Errorf("in CreateDBManagerFile - %w", err)
-				}
-			} else {
-				log.Debug().Msg("Creating DB manager from config")
-				db, err = backend.CreateDBManager(dbConfig)
-				if err != nil {
-					return fmt.Errorf("in CreateDBManager - %w", err)
-				}
+			if err := openDB(); err != nil {
+				return err
 			}
-			quietDBLogger()
 			// Initialize users. The CLI manages user/permission rows directly
 			// and never mints JWTs, so we skip WithJWT — CreateToken fails
 			// fast if anything in this binary ever tries to call it.

@@ -125,3 +125,6 @@ jobs:
 
       - name: Schedule status and results on both engines
         run: go test -count=1 -run Schedule ./pkg/logging
+
+      - name: Backup and restore between all engines
+        run: go test -count=1 ./pkg/backup
