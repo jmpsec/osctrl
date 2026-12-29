@@ -151,12 +151,18 @@ func testScheduleStatus(t *testing.T, db *gorm.DB) {
 	require.EqualValues(t, 3, status().Queries[1].Hosts)
 
 	require.NoError(t, db.AutoMigrate(&tags.AdminTag{}, &tags.TaggedNode{}))
-	tagsmgr := &tags.TagManager{DB: db}
-	for uuid, names := range map[string][]string{"MAC": {"web", "db"}, "LINUX": {"db"}, "OLD": {"web"}, "FRESH": {"WEB"}, "OTHER": {"web"}} {
-		var n nodes.OsqueryNode
-		require.NoError(t, db.Where("uuid = ?", uuid).First(&n).Error)
-		for _, name := range names {
-			require.NoError(t, tagsmgr.TagNode(name, n, "alice", false, tags.TagTypeTag, ""))
+	// Stored directly: on MySQL, TagNode takes "web" and "WEB" for the same tag.
+	for _, tag := range []struct {
+		name  string
+		envID uint
+		uuids []string
+	}{{"web", 1, []string{"MAC", "OLD"}}, {"WEB", 1, []string{"FRESH"}}, {"db", 1, []string{"MAC", "LINUX"}}, {"web", 2, []string{"OTHER"}}} {
+		row := tags.AdminTag{Name: tag.name, EnvironmentID: tag.envID}
+		require.NoError(t, db.Create(&row).Error)
+		for _, uuid := range tag.uuids {
+			var n nodes.OsqueryNode
+			require.NoError(t, db.Where("uuid = ?", uuid).First(&n).Error)
+			require.NoError(t, db.Create(&tags.TaggedNode{Tag: tag.name, AdminTagID: row.ID, NodeID: n.ID}).Error)
 		}
 	}
 	env.Schedule = `{"a":{"query":"select 1","osctrl_tags":["web"]},"b":{"query":"select 1","osctrl_tags":["web","db"]},"c":{"query":"select 1","osctrl_tags":["none"]},"d":{"query":"select 1","osctrl_tags":[]}}`
