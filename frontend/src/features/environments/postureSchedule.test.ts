@@ -26,7 +26,7 @@ describe('applyPostureProfileToSchedule', () => {
   it('merges fixed-prefix entries and replaces matching drafts', () => {
     const schedule = JSON.stringify({
       existing: { query: 'SELECT 1', interval: 60 },
-      'osctrl:posture:users': { query: 'old query', interval: 10 },
+      'osctrl:posture:users': { query: 'old query', interval: 10, osctrl_tags: ['web'] },
     });
 
     const result = JSON.parse(applyPostureProfileToSchedule(schedule, profile, 3600));
@@ -37,6 +37,7 @@ describe('applyPostureProfileToSchedule', () => {
       interval: 3600,
       snapshot: true,
       profile_id: 'linux-server',
+      osctrl_tags: ['web'],
     });
     expect(result['osctrl:posture:packages']).toEqual({
       query: 'SELECT name FROM deb_packages',

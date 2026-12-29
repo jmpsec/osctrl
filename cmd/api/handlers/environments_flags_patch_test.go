@@ -120,3 +120,13 @@ func TestEnvConfigPatchWritesSectionsInOneUpdate(t *testing.T) {
 	require.Contains(t, env.Configuration, "SELECT 1;")
 	require.Contains(t, env.Configuration, "SELECT 2;")
 }
+
+func TestEnvConfigPatchRefusesBrokenTargets(t *testing.T) {
+	h, envs := setupEnvConfigPatch(t)
+	rr := patchEnvConfig(t, h, map[string]string{"options": `{"a":1}`, "schedule": `{"q":{"query":"select 1","osctrl_tags":"web"}}`})
+	require.Equal(t, http.StatusBadRequest, rr.Code, rr.Body.String())
+	require.Contains(t, rr.Body.String(), "must be a list of tag names")
+	env, err := envs.Get("a")
+	require.NoError(t, err)
+	require.Empty(t, env.Options, "nothing is saved")
+}

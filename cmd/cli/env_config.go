@@ -54,6 +54,9 @@ func editEnvConfigSection(env, section string, edit func(current string) (string
 		if err == nil && !json.Valid([]byte(updated)) {
 			err = fmt.Errorf("edited %s is not valid JSON", section)
 		}
+		if err == nil {
+			err = environments.CheckTargets(section, updated)
+		}
 		return updated, err
 	}
 	if dbFlag {

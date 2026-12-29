@@ -26,6 +26,7 @@ import { EnvSensitivePathsTab } from './EnvSensitivePathsTab';
 import { EnvConfigHistoryTab } from './EnvConfigHistoryTab';
 import { EnvScheduleStatusTab } from './EnvScheduleStatusTab';
 import { PacksForm, ScheduleForm } from './QueryForms';
+import { listEnvTags } from '$/api/tags';
 import { useMe } from '$/lib/useMe';
 import { envCaps } from '$/lib/access';
 import { EnvOsqueryTab } from './EnvOsqueryTab';
@@ -48,6 +49,8 @@ type PostureScheduleEntry = {
   interval: number;
   platform: string;
   snapshot: boolean;
+  /** The schedule entry it was read from; absent for a new one. */
+  stored?: Record<string, unknown>;
 };
 
 const POSTURE_INTERVALS = [
@@ -193,6 +196,13 @@ export function EnvConfigPage() {
   }, [osctrldEnabled, activeTab]);
   const postureEnabled = featuresQuery.data?.posture === true;
   const vulnsEnabled = featuresQuery.data?.vulnerabilities === true;
+  const tagsQuery = useQuery({
+    queryKey: ['tags', env],
+    queryFn: () => listEnvTags(env),
+    enabled: activeTab === 'schedule' || activeTab === 'packs',
+    staleTime: 60_000,
+  });
+  const tagNames = tagsQuery.data?.map((tag) => tag.name).sort();
   const postureProfilesQuery = useQuery({
     queryKey: ['posture-profiles'],
     queryFn: () => getPostureProfiles(),
@@ -645,7 +655,7 @@ export function EnvConfigPage() {
               )}
 
               {SectionForm && !asJSON ? (
-                <SectionForm value={after} onChange={(v) => setDraft((d) => (d ? { ...d, [key]: v } : d))} />
+                <SectionForm tags={tagNames} value={after} onChange={(v) => setDraft((d) => (d ? { ...d, [key]: v } : d))} />
               ) : (
                 <CodeEditor
                   aria-labelledby={`section-${key}-label`}
@@ -1022,6 +1032,7 @@ function parsePostureSchedule(schedule: string, profiles: PostureProfile[]): {
         interval: typeof value.interval === 'number' ? value.interval : Number(value.interval ?? 86400),
         platform: typeof value.platform === 'string' ? value.platform : '',
         snapshot: typeof value.snapshot === 'boolean' ? value.snapshot : true,
+        stored: value,
       };
     });
   return { entries, error: null };
@@ -1072,11 +1083,12 @@ function buildScheduleWithPosture(schedule: string, rows: PostureScheduleEntry[]
       throw new Error(`Interval must be zero or greater for ${queryName}.`);
     }
     parsed[queryName] = {
+      ...row.stored, // keeps what this tab does not show, such as the tags it is for
       query: row.query.trim(),
       interval: row.interval,
-      ...(row.platform.trim() ? { platform: row.platform.trim() } : {}),
+      platform: row.platform.trim() || undefined, // left out of the JSON
       snapshot: row.snapshot,
-      ...(row.profileID.trim() ? { profile_id: row.profileID.trim() } : {}),
+      profile_id: row.profileID.trim() || undefined,
     };
   }
   return JSON.stringify(parsed, null, 2);

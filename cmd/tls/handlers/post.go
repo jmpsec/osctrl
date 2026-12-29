@@ -301,7 +301,14 @@ func (h *HandlersTLS) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 		// Record ingested data
 		requestSize.WithLabelValues(string(env.UUID), "ConfigHandler").Observe(float64(len(body)))
 		log.Debug().Msgf("node UUID: %s in %s environment ingested %d bytes for ConfigHandler endpoint", node.UUID, env.Name, len(body))
-		response = []byte(h.nodeConfiguration(ctx, env, node.UUID))
+		conf, err := h.targetedConfiguration(ctx, env, node)
+		if err != nil {
+			// osquery keeps the configuration it has when a fetch fails.
+			log.Err(err).Msgf("node UUID: %s in %s environment: error targeting the configuration", node.UUID, env.Name)
+			utils.HTTPResponse(w, "", http.StatusInternalServerError, []byte(""))
+			return
+		}
+		response = []byte(conf)
 	} else {
 		response = types.ConfigResponse{NodeInvalid: true}
 	}
@@ -315,6 +322,19 @@ func (h *HandlersTLS) ConfigHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	// Send response
 	utils.HTTPResponse(w, utils.JSONApplicationUTF8, http.StatusOK, response)
+}
+
+// targetedConfiguration returns the node's configuration with the scheduled
+// queries and packs that are for its tags. The override goes in first, so it
+// can neither bring back part of a query that is not for the node, nor lose to
+// the tags when it changes them.
+func (h *HandlersTLS) targetedConfiguration(ctx context.Context, env environments.TLSEnvironment, node nodes.OsqueryNode) (string, error) {
+	return environments.TargetedConfiguration(h.nodeConfiguration(ctx, env, node.UUID), func() ([]string, error) {
+		if h.Tags == nil {
+			return nil, errors.New("no tags manager")
+		}
+		return h.Tags.NamesByNodeID(node.ID)
+	})
 }
 
 // nodeConfiguration returns the environment configuration with the node's

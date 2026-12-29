@@ -43,6 +43,8 @@ type ScheduleQuery struct {
 	Version  string      `json:"version,omitempty"`
 	Shard    json.Number `json:"shard,omitempty"`
 	Denylist *bool       `json:"denylist,omitempty"`
+	// Tags are for scheduled queries only: a query in a pack follows its pack.
+	Tags []string `json:"osctrl_tags,omitempty"`
 }
 
 // PacksConf to hold all the packs in the configuration
@@ -59,6 +61,7 @@ type PackEntry struct {
 	Shard     json.Number              `json:"shard,omitempty"`
 	Version   string                   `json:"version,omitempty"`
 	Discovery []string                 `json:"discovery,omitempty"`
+	Tags      []string                 `json:"osctrl_tags,omitempty"`
 }
 
 // DecoratorConf to hold the osquery decorators
@@ -458,7 +461,8 @@ func scheduleModelledKeys() map[string]bool {
 
 // scheduleEntry is the stored form of query: the modelled fields in struct
 // order, followed by the keys of old (an existing entry) that ScheduleQuery
-// does not model.
+// does not model. The tags of old are kept too, unless query has some or an
+// empty list: a query that is replaced must not start to run on every host.
 func scheduleEntry(query ScheduleQuery, old json.RawMessage) (json.RawMessage, error) {
 	raw, err := json.Marshal(query)
 	if err != nil {
@@ -469,6 +473,9 @@ func scheduleEntry(query ScheduleQuery, old json.RawMessage) (json.RawMessage, e
 		_ = json.Unmarshal(old, &oldKeys) // a non-object old entry is replaced
 	}
 	modelled := scheduleModelledKeys()
+	if query.Tags == nil {
+		delete(modelled, TagsKey)
+	}
 	extra := []string{}
 	for k := range oldKeys {
 		if !modelled[k] {

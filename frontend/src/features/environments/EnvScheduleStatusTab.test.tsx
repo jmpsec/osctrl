@@ -30,7 +30,7 @@ describe('EnvScheduleStatusTab', () => {
       queries: [
         { query: 'uptime', interval: 60, snapshot: true, hosts: 12, reporting: 8, last_result: ago(5), failing: 0 },
         { query: 'users', interval: 3600, snapshot: false, shard: 25, hosts: 12, reporting: 0, failing: 0 },
-        { pack: 'ir', query: 'cron', interval: 86400, snapshot: false, hosts: 3, reporting: 0, failing: 2, last_error: 'no such table: x', last_error_at: ago(10) },
+        { pack: 'ir', query: 'cron', interval: 86400, snapshot: false, tags: ['web', 'db'], hosts: 3, reporting: 0, failing: 2, last_error: 'no such table: x', last_error_at: ago(10) },
         { pack: 'ir', query: 'registry', interval: 60, snapshot: true, hosts: 0, reporting: 0, failing: 0 },
       ],
     });
@@ -47,6 +47,7 @@ describe('EnvScheduleStatusTab', () => {
     expect(users).toHaveTextContent('set to run on 25%');
     const cron = screen.getByRole('row', { name: /cron/ });
     expect(cron).toHaveTextContent('ir');
+    expect(cron).toHaveTextContent('0 of 3only hosts tagged web or db');
     expect(cron).toHaveTextContent('2 hosts, last 10m ago');
     expect(cron).toHaveTextContent('no such table: x');
     expect(screen.getByRole('row', { name: /registry/ })).toHaveTextContent('No matching hosts');

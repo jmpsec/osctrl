@@ -93,6 +93,45 @@ function Limits({ values, set }: { values: Limit; set: (patch: Partial<Limit>) =
   );
 }
 
+/** The key osctrl reads the tags from; osquery never gets it. */
+const TAGS_KEY = 'osctrl_tags';
+const readTags = (entry: Obj): string[] => (Array.isArray(entry[TAGS_KEY]) ? entry[TAGS_KEY].map(text) : []);
+
+function editTags(entry: Obj, tags: string[]) {
+  if (tags.length > 0) entry[TAGS_KEY] = tags;
+  else delete entry[TAGS_KEY];
+}
+
+/** The tags a query or pack is for. */
+function TagPicker({ available, value, onChange }: { available?: string[]; value: string[]; onChange: (tags: string[]) => void }) {
+  const known = available ?? [];
+  const names = [...known, ...value.filter((name) => !known.includes(name))];
+  return (
+    <fieldset>
+      <legend className="mb-1 font-medium text-[color:var(--text-2)]">Only hosts tagged</legend>
+      {names.length > 0 && (
+        <div className="flex max-h-28 flex-wrap gap-x-4 gap-y-1.5 overflow-y-auto rounded-md border border-[color:var(--border)] px-2.5 py-2 text-[color:var(--text-2)]">
+          {names.map((name) => (
+            <label key={name} className="flex items-center gap-1.5 break-all">
+              <input
+                type="checkbox"
+                checked={value.includes(name)}
+                onChange={(e) => onChange(e.target.checked ? [...value, name] : value.filter((v) => v !== name))}
+              />
+              {available && !available.includes(name) ? `${name} (no such tag)` : name}
+            </label>
+          ))}
+        </div>
+      )}
+      <p className="mt-1 text-[color:var(--text-3)]">
+        {!available ? 'The tags of this environment are not loaded.'
+          : names.length === 0 ? 'This environment has no tags.'
+            : 'A host needs any one of them. None ticked: every host.'}
+      </p>
+    </fieldset>
+  );
+}
+
 interface Limit { platform: string; version: string; shard: string }
 const readLimit = (entry: Obj): Limit => ({ platform: text(entry.platform), version: text(entry.version), shard: text(entry.shard) });
 
@@ -120,8 +159,10 @@ function FormButtons({ error, onClose }: { error: string | null; onClose: () => 
   );
 }
 
-function QueryModal({ queries, name: oldName, onApply, onClose }: {
+function QueryModal({ queries, name: oldName, targeting, onApply, onClose }: {
   queries: Obj;
+  /** Given for a scheduled query. A query in a pack follows its pack. */
+  targeting?: { tags?: string[] };
   /** The query to edit, or undefined to add one. */
   name?: string;
   onApply: (queries: Obj) => void;
@@ -135,6 +176,7 @@ function QueryModal({ queries, name: oldName, onApply, onClose }: {
   const [removed, setRemoved] = useState(flag(old, 'removed', true));
   const [denylist, setDenylist] = useState(flag(old, 'denylist', true));
   const [limit, setLimit] = useState(readLimit(old));
+  const [tags, setTags] = useState(readTags(old));
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent) {
@@ -154,6 +196,7 @@ function QueryModal({ queries, name: oldName, onApply, onClose }: {
     editFlag(entry, 'removed', removed, true);
     editFlag(entry, 'denylist', denylist, true);
     editLimit(entry, limit);
+    if (targeting) editTags(entry, tags);
     onApply(putEntry(queries, oldName, name.trim(), entry));
     onClose();
   }
@@ -179,6 +222,7 @@ function QueryModal({ queries, name: oldName, onApply, onClose }: {
           </Field>
         </div>
         <Limits values={limit} set={(patch) => setLimit((l) => ({ ...l, ...patch }))} />
+        {targeting && <TagPicker available={targeting.tags} value={tags} onChange={setTags} />}
         <div className="space-y-2 text-[color:var(--text-2)]">
           {!snapshot && (
             <label className="flex items-center gap-2">
@@ -197,8 +241,9 @@ function QueryModal({ queries, name: oldName, onApply, onClose }: {
   );
 }
 
-function PackModal({ packs, name: oldName, onApply, onClose }: {
+function PackModal({ packs, name: oldName, availableTags, onApply, onClose }: {
   packs: Obj;
+  availableTags?: string[];
   name?: string;
   onApply: (packs: Obj) => void;
   onClose: () => void;
@@ -210,6 +255,7 @@ function PackModal({ packs, name: oldName, onApply, onClose }: {
   const [isFile, setIsFile] = useState(typeof stored === 'string');
   const [path, setPath] = useState(typeof stored === 'string' ? stored : '');
   const [limit, setLimit] = useState(readLimit(old));
+  const [tags, setTags] = useState(readTags(old));
   const [error, setError] = useState<string | null>(null);
 
   function submit(event: FormEvent) {
@@ -224,6 +270,7 @@ function PackModal({ packs, name: oldName, onApply, onClose }: {
     if (!isFile) {
       const entry: Obj = adding ? { queries: {} } : { ...old };
       editLimit(entry, limit);
+      editTags(entry, tags);
       pack = entry;
     }
     onApply(putEntry(packs, oldName, name.trim(), pack));
@@ -249,7 +296,10 @@ function PackModal({ packs, name: oldName, onApply, onClose }: {
             <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder="/etc/osquery/packs/it.conf" />
           </Field>
         ) : (
-          <Limits values={limit} set={(patch) => setLimit((l) => ({ ...l, ...patch }))} />
+          <>
+            <Limits values={limit} set={(patch) => setLimit((l) => ({ ...l, ...patch }))} />
+            <TagPicker available={availableTags} value={tags} onChange={setTags} />
+          </>
         )}
         <FormButtons error={error} onClose={onClose} />
       </form>
@@ -364,7 +414,12 @@ function QueryTable({ queries, empty, onEdit, onRemove }: {
             const query = asObject(queries[name]);
             return (
               <tr key={name} className="border-t border-[color:var(--border)] text-[color:var(--text-2)]">
-                <th scope="row" className="px-3 py-2 font-medium break-words text-[color:var(--text-1)]">{name}</th>
+                <th scope="row" className="px-3 py-2 font-medium break-words text-[color:var(--text-1)]">
+                  {name}
+                  {readTags(query).length > 0 && (
+                    <span className="block font-normal text-[color:var(--text-3)]">Only hosts tagged {readTags(query).join(' or ')}</span>
+                  )}
+                </th>
                 <td className="px-3 py-2"><div className="truncate font-mono-tabular" title={text(query.query)}>{text(query.query)}</div></td>
                 <td className="px-3 py-2 whitespace-nowrap">{formatInterval(query.interval)}</td>
                 <td className="px-3 py-2">{flag(query, 'snapshot', false) ? 'Snapshot' : 'Changes'}</td>
@@ -392,9 +447,11 @@ interface SectionFormProps {
   /** The section as JSON text. */
   value: string;
   onChange: (value: string) => void;
+  /** The names of the environment's tags, once loaded. */
+  tags?: string[];
 }
 
-export function ScheduleForm({ value, onChange }: SectionFormProps) {
+export function ScheduleForm({ value, onChange, tags }: SectionFormProps) {
   // The query in the dialog; name is undefined for a new one.
   const [open, setOpen] = useState<{ name?: string } | null>(null);
   const close = useCallback(() => setOpen(null), []);
@@ -411,12 +468,12 @@ export function ScheduleForm({ value, onChange }: SectionFormProps) {
         onEdit={(name) => setOpen({ name })}
         onRemove={(name) => onChange(serialize(dropEntry(schedule, name)))}
       />
-      {open && <QueryModal queries={schedule} name={open.name} onApply={(next) => onChange(serialize(next))} onClose={close} />}
+      {open && <QueryModal queries={schedule} name={open.name} targeting={{ tags }} onApply={(next) => onChange(serialize(next))} onClose={close} />}
     </div>
   );
 }
 
-export function PacksForm({ value, onChange }: SectionFormProps) {
+export function PacksForm({ value, onChange, tags }: SectionFormProps) {
   const [open, setOpen] = useState<{ pack?: string } | null>(null);
   const [openQuery, setOpenQuery] = useState<{ pack: string; name?: string } | null>(null);
   const close = useCallback(() => setOpen(null), []);
@@ -444,6 +501,7 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
           text(pack.platform) || 'All platforms',
           pack.version ? `osquery ${text(pack.version)} or later` : '',
           pack.shard ? `${text(pack.shard)}% of hosts` : '',
+          readTags(pack).length > 0 ? `only hosts tagged ${readTags(pack).join(' or ')}` : '',
           discovery ? `${discovery} discovery ${discovery === 1 ? 'query' : 'queries'}, edited in the JSON view` : '',
         ];
         return (
@@ -473,7 +531,7 @@ export function PacksForm({ value, onChange }: SectionFormProps) {
           </div>
         );
       })}
-      {open && <PackModal packs={packs} name={open.pack} onApply={(next) => onChange(serialize(next))} onClose={close} />}
+      {open && <PackModal packs={packs} name={open.pack} availableTags={tags} onApply={(next) => onChange(serialize(next))} onClose={close} />}
       {importing && <ImportPackModal packs={packs} onApply={(next) => onChange(serialize(next))} onClose={closeImport} />}
       {openQuery && (
         <QueryModal

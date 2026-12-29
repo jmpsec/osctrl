@@ -458,6 +458,10 @@ func (h *HandlersApi) EnvironmentConfigPatchHandler(w http.ResponseWriter, r *ht
 			apiErrorResponse(w, fmt.Sprintf("section %q is not valid JSON: %s", name, err.Error()), http.StatusBadRequest, err)
 			return
 		}
+		if err := environments.CheckTargets(name, s); err != nil {
+			apiErrorResponse(w, err.Error(), http.StatusBadRequest, err)
+			return
+		}
 		normalized[name] = s
 	}
 	// Flags are a plain-text flagfile, not JSON. Empty stays empty: osctrld

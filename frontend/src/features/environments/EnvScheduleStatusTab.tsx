@@ -95,6 +95,7 @@ function StatusRow({ query: q, onView }: { query: ScheduledQueryStatus; onView: 
       <td className="px-3 py-2">{q.snapshot ? 'Snapshot' : 'Changes'}</td>
       <td className="px-3 py-2">
         {q.hosts === 0 && q.reporting === 0 ? 'No matching hosts' : `${q.reporting} of ${q.hosts}`}
+        {q.tags && <span className="block break-words text-[color:var(--text-3)]">only hosts tagged {q.tags.join(' or ')}</span>}
         {q.shard ? <span className="block text-[color:var(--text-3)]">set to run on {q.shard}%</span> : null}
       </td>
       <td className="px-3 py-2 whitespace-nowrap">

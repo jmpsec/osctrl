@@ -15,6 +15,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodeconfig"
 	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/types"
 	"github.com/jmpsec/osctrl/pkg/users"
 	"github.com/stretchr/testify/require"
@@ -53,7 +54,7 @@ func setupNodeConfigHandlers(t *testing.T) (*HandlersApi, *gorm.DB, environments
 
 	h := CreateHandlersApi(
 		WithDB(db), WithEnvs(envs), WithUsers(userManager), WithNodes(nodesmgr),
-		WithAuditLog(auditLog), WithNodeConfig(mgr), WithDebugHTTP(&config.YAMLConfigurationDebug{}),
+		WithAuditLog(auditLog), WithNodeConfig(mgr), WithTags(tags.CreateTagManager(db)), WithDebugHTTP(&config.YAMLConfigurationDebug{}),
 	)
 	return h, db, envA, envB, mgr
 }
@@ -350,4 +351,23 @@ func TestNodeConfigOtherEnvRowNotReported(t *testing.T) {
 	require.Empty(t, got.UpdatedBy)
 	require.Equal(t, nodeConfigEnvA, got.Applied)
 	require.Equal(t, got.Environment, got.Applied)
+}
+
+func TestNodeConfigAppliedFollowsTags(t *testing.T) {
+	h, db, envA, _, _ := setupNodeConfigHandlers(t)
+	const conf = `{"schedule":{"all":{"query":"select 1"},"web":{"query":"select 2","osctrl_tags":["web"]}}}`
+	require.NoError(t, db.Model(&envA).Update("configuration", conf).Error)
+	applied := func(method, body string) string {
+		rr := serveNodeConfig(t, h, method, "alice", "env-a", "NODE-A", body)
+		require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
+		got := decodeNodeConfig(t, rr)
+		require.Equal(t, conf, got.Environment, "the environment's own configuration shows the tags")
+		return got.Applied
+	}
+	require.JSONEq(t, `{"schedule":{"all":{"query":"select 1"}}}`, applied(http.MethodGet, ""))
+	require.JSONEq(t, `{"options":{"verbose":true},"schedule":{"all":{"query":"select 1"}}}`, applied(http.MethodPut, putBody(t, `{"options":{"verbose":true}}`, nil)))
+	node, err := h.Nodes.GetByUUIDEnv("NODE-A", envA.ID)
+	require.NoError(t, err)
+	require.NoError(t, h.Tags.TagNode("web", node, "alice", false, tags.TagTypeTag, ""))
+	require.JSONEq(t, `{"schedule":{"all":{"query":"select 1"},"web":{"query":"select 2"}}}`, applied(http.MethodDelete, ""))
 }

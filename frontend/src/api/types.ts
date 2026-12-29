@@ -503,7 +503,9 @@ export interface ScheduledQueryStatus {
   snapshot: boolean;
   /** Percentage of hosts that run it; absent for all. */
   shard?: number;
-  /** Hosts that can run it, going by platform and osquery version. */
+  /** Only hosts with any of these tags get it; absent for every host. */
+  tags?: string[];
+  /** Hosts that can run it, going by tags, platform and osquery version. */
   hosts: number;
   reporting: number;
   last_result?: string;
