@@ -25,8 +25,9 @@ import (
 const (
 	// MaxUploadRetries to define how many times retry to upload
 	MaxUploadRetries = 3
-	// MaxChunkSize to define max size for each part. AWS defines 5MB max per part
-	MaxChunkSize = int64(5 * 1024 * 1024)
+	// MinPartSize is the smallest part S3 accepts in a multipart upload, except
+	// for the last one
+	MinPartSize = 5 * 1024 * 1024
 	// DownloadLinkExpiration in minutes to expire download links
 	DownloadLinkExpiration = 5
 )
@@ -97,79 +98,114 @@ func (carveS3 *CarverS3) Upload(block CarvedBlock, uuid, data string) error {
 	return nil
 }
 
-// Concatenate - Function to concatenate a file that have been already uploaded in s3
-func (carveS3 *CarverS3) Concatenate(key string, destKey string, part int, uploadid *string) (*string, error) {
-	ctx := context.Background()
-	ptrPartNumber := int32(part)
-	partOutput, err := carveS3.Client.UploadPartCopy(ctx, &s3.UploadPartCopyInput{
-		Bucket:     &carveS3.S3Config.Bucket,
-		CopySource: aws.String(url.QueryEscape(carveS3.S3Config.Bucket + "/" + key)),
-		PartNumber: &ptrPartNumber,
-		Key:        aws.String(destKey),
-		UploadId:   uploadid,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("UploadPartCopy - %s - %w", key, err)
-	}
-	return partOutput.CopyPartResult.ETag, nil
-}
-
 // Archive - Function to convert finalize a completed carve and create a file ready to download
 func (carveS3 *CarverS3) Archive(carve CarvedFile, blocks []CarvedBlock) (*CarveResult, error) {
+	if len(blocks) == 0 {
+		return nil, fmt.Errorf("can not archive 0 blocks for session %s", carve.SessionID)
+	}
 	ctx := context.Background()
 	res := &CarveResult{
 		Size: int64(carve.CarveSize),
 		File: GenerateS3Archive(carveS3.S3Config.Bucket, carve.Environment, carve.UUID, carve.SessionID, carve.Path),
 	}
-	// Initiate a multipart upload
-	fkey := GenerateS3File(carve.Environment, carve.UUID, carve.SessionID, carve.Path)
-	uploadOutput, err := carveS3.Client.CreateMultipartUpload(ctx, &s3.CreateMultipartUploadInput{
-		Bucket: &carveS3.S3Config.Bucket,
-		Key:    aws.String(fkey),
-	})
+	// S3 joins the blocks by itself when they are big enough to be parts.
+	// Smaller ones are read back and uploaded again as bigger parts.
+	join := carveS3.uploadParts
+	create := &s3.CreateMultipartUploadInput{
+		Bucket:            &carveS3.S3Config.Bucket,
+		Key:               aws.String(GenerateS3File(carve.Environment, carve.UUID, carve.SessionID, carve.Path)),
+		ChecksumAlgorithm: awsTypes.ChecksumAlgorithmCrc32,
+	}
+	if carve.BlockSize >= MinPartSize || len(blocks) == 1 {
+		join = carveS3.copyParts
+		create.ChecksumAlgorithm = ""
+	}
+	upload, err := carveS3.Client.CreateMultipartUpload(ctx, create)
 	if err != nil {
 		return nil, fmt.Errorf("CreateMultipartUpload - %w", err)
 	}
-	if uploadOutput != nil && uploadOutput.UploadId != nil {
-		if *uploadOutput.UploadId == "" {
-			return nil, fmt.Errorf("empty UploadId")
-		}
+	if aws.ToString(upload.UploadId) == "" {
+		return nil, fmt.Errorf("empty UploadId")
 	}
+	parts, err := join(ctx, blocks, *create.Key, upload.UploadId)
+	if err == nil {
+		_, err = carveS3.Client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
+			Bucket:          create.Bucket,
+			Key:             create.Key,
+			UploadId:        upload.UploadId,
+			MultipartUpload: &awsTypes.CompletedMultipartUpload{Parts: parts},
+		})
+	}
+	if err != nil {
+		// S3 keeps, and charges for, the parts of an upload that is not aborted.
+		if _, aerr := carveS3.Client.AbortMultipartUpload(ctx, &s3.AbortMultipartUploadInput{
+			Bucket: create.Bucket, Key: create.Key, UploadId: upload.UploadId,
+		}); aerr != nil {
+			log.Err(aerr).Msgf("error aborting multipart upload of %s", res.File)
+		}
+		return nil, fmt.Errorf("error joining blocks - %w", err)
+	}
+	if carveS3.Debug {
+		log.Debug().Msgf("S3 Archived %s [%d bytes]", res.File, res.Size)
+	}
+	return res, nil
+}
+
+// copyParts makes one part of each block, without downloading them.
+func (carveS3 *CarverS3) copyParts(ctx context.Context, blocks []CarvedBlock, destKey string, uploadID *string) ([]awsTypes.CompletedPart, error) {
 	var parts []awsTypes.CompletedPart
 	for _, b := range blocks {
 		if b.BlockID < 0 || b.BlockID > 9998 {
 			return nil, fmt.Errorf("block_id %d out of valid range [0, 9998]", b.BlockID)
 		}
-		etag, err := carveS3.Concatenate(S3URLtoKey(b.Data, carveS3.S3Config.Bucket), fkey, b.BlockID+1, uploadOutput.UploadId)
+		number := aws.Int32(int32(b.BlockID + 1))
+		key := S3URLtoKey(b.Data, carveS3.S3Config.Bucket)
+		output, err := carveS3.Client.UploadPartCopy(ctx, &s3.UploadPartCopyInput{
+			Bucket:     &carveS3.S3Config.Bucket,
+			CopySource: aws.String(url.QueryEscape(carveS3.S3Config.Bucket + "/" + key)),
+			PartNumber: number,
+			Key:        aws.String(destKey),
+			UploadId:   uploadID,
+		})
 		if err != nil {
-			return nil, fmt.Errorf("error concatenating - %w", err)
+			return nil, fmt.Errorf("UploadPartCopy - %s - %w", key, err)
 		}
-		ptrPartNumber := int32(b.BlockID + 1)
-		p := awsTypes.CompletedPart{
-			ETag:       etag,
-			PartNumber: &ptrPartNumber,
+		parts = append(parts, awsTypes.CompletedPart{ETag: output.CopyPartResult.ETag, PartNumber: number})
+	}
+	return parts, nil
+}
+
+// uploadParts reads the blocks in order and uploads them as parts of at least
+// MinPartSize. It holds one part in memory.
+// ponytail: one part at a time; upload several at once if big carves take too long.
+func (carveS3 *CarverS3) uploadParts(ctx context.Context, blocks []CarvedBlock, destKey string, uploadID *string) ([]awsTypes.CompletedPart, error) {
+	var parts []awsTypes.CompletedPart
+	var part bytes.Buffer
+	for i, b := range blocks {
+		data, err := carveS3.ReadURL(ctx, b.Data)
+		if err != nil {
+			return nil, err
 		}
-		parts = append(parts, p)
+		part.Write(data)
+		if part.Len() < MinPartSize && i < len(blocks)-1 {
+			continue
+		}
+		number := aws.Int32(int32(len(parts) + 1))
+		output, err := carveS3.Client.UploadPart(ctx, &s3.UploadPartInput{
+			Bucket:            &carveS3.S3Config.Bucket,
+			Key:               aws.String(destKey),
+			UploadId:          uploadID,
+			PartNumber:        number,
+			Body:              bytes.NewReader(part.Bytes()),
+			ChecksumAlgorithm: awsTypes.ChecksumAlgorithmCrc32,
+		})
+		if err != nil {
+			return nil, fmt.Errorf("UploadPart %d - %w", *number, err)
+		}
+		parts = append(parts, awsTypes.CompletedPart{ETag: output.ETag, ChecksumCRC32: output.ChecksumCRC32, PartNumber: number})
+		part.Reset()
 	}
-	if len(parts) == 0 {
-		return nil, fmt.Errorf("error concatenating - %w", err)
-	}
-	// We finally complete the multipart upload.
-	multiOutput, err := carveS3.Client.CompleteMultipartUpload(ctx, &s3.CompleteMultipartUploadInput{
-		Bucket:   &carveS3.S3Config.Bucket,
-		Key:      aws.String(GenerateS3File(carve.Environment, carve.UUID, carve.SessionID, carve.Path)),
-		UploadId: uploadOutput.UploadId,
-		MultipartUpload: &awsTypes.CompletedMultipartUpload{
-			Parts: parts,
-		},
-	})
-	if err != nil {
-		return nil, fmt.Errorf("CompleteMultipartUpload - %w", err)
-	}
-	if carveS3.Debug {
-		log.Debug().Msgf("S3 Archived %s [%d bytes] - %s", res.File, res.Size, *multiOutput.Key)
-	}
-	return res, nil
+	return parts, nil
 }
 
 // ListObjects lists every object under prefix with its size and timestamp.

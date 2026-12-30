@@ -119,6 +119,8 @@ The safe upgrade defaults keep logs, carves, query metadata, and sessions foreve
 
 For the S3 carver, `GET /api/v1/carves/{env}/orphans` and `osctrl-cli carve orphans --env <env>` report objects whose keys are not referenced by `carved_blocks` or archived `carved_files` rows, and the reverse: keys those rows reference that S3 does not have. The scan is report-only, scoped to the environment prefix, and ignores objects newer than `--grace` seconds (default 3600) so in-flight uploads are not reported.
 
+The S3 carver keeps one object per block and joins them into the file to download with a multipart upload, when the carve completes or on its first download. S3 only accepts parts of 5 MiB (5,242,880 bytes) or more, except the last. Blocks of at least that size, the default `--carver_block_size`, are joined inside S3. Smaller ones are read back and uploaded again as bigger parts, with one part in memory at a time. The credentials need `s3:GetObject` and `s3:PutObject`, and `s3:AbortMultipartUpload` to remove the parts of a join that failed.
+
 ## Startup Flow
 
 Both long-lived backend services follow the same pattern in their `main.go`:

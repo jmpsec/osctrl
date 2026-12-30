@@ -3,6 +3,7 @@ package carves
 import (
 	"bytes"
 	"encoding/base64"
+	"encoding/xml"
 	"fmt"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +20,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/jmpsec/osctrl/pkg/config"
+	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -25,17 +28,21 @@ import (
 )
 
 // fakeS3 is a minimal path-style S3 endpoint covering the calls the carver
-// makes: PutObject, CreateMultipartUpload, UploadPartCopy,
-// CompleteMultipartUpload, GetObject and ListObjectsV2.
+// makes: PutObject, CreateMultipartUpload, UploadPart, UploadPartCopy,
+// CompleteMultipartUpload, AbortMultipartUpload, GetObject and ListObjectsV2.
+// Like S3, it refuses to join parts under 5 MiB, except the last one, and wants
+// the checksums of the parts when the upload was created with a checksum.
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte         // "bucket/key" -> body
 	parts   map[string]map[int][]byte // uploadID -> part number -> body
+	crc     map[string]bool           // uploadID -> created with CRC32
+	reads   int                       // GetObject calls
 }
 
 func newFakeS3(t *testing.T) (*fakeS3, *s3.Client) {
 	t.Helper()
-	f := &fakeS3{objects: map[string][]byte{}, parts: map[string]map[int][]byte{}}
+	f := &fakeS3{objects: map[string][]byte{}, parts: map[string]map[int][]byte{}, crc: map[string]bool{}}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
 	client := s3.NewFromConfig(aws.Config{
@@ -72,6 +79,21 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.parts[q.Get("uploadId")][part] = data
 		fmt.Fprintf(w, `<CopyPartResult><ETag>"etag-%d"</ETag></CopyPartResult>`, part)
+	case r.Method == http.MethodPut && q.Has("uploadId"):
+		sum := r.Header.Get("x-amz-checksum-crc32")
+		if (sum != "") != f.crc[q.Get("uploadId")] {
+			w.WriteHeader(http.StatusBadRequest)
+			fmt.Fprint(w, `<Error><Code>InvalidRequest</Code><Message>Checksum Type mismatch</Message></Error>`)
+			return
+		}
+		part, err := strconv.Atoi(q.Get("partNumber"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		f.parts[q.Get("uploadId")][part], _ = io.ReadAll(r.Body)
+		w.Header().Set("ETag", fmt.Sprintf(`"etag-%d"`, part))
+		w.Header().Set("x-amz-checksum-crc32", sum)
 	case r.Method == http.MethodPut:
 		if _, ok := f.objects[obj]; ok && r.Header.Get("If-None-Match") == "*" {
 			w.WriteHeader(http.StatusPreconditionFailed)
@@ -82,17 +104,45 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.objects[obj] = body
 		w.Header().Set("ETag", `"etag"`)
 	case r.Method == http.MethodPost && q.Has("uploads"):
-		id := fmt.Sprintf("upload-%d", len(f.parts)+1)
+		id := fmt.Sprintf("upload-%d", len(f.crc)+1)
 		f.parts[id] = map[int][]byte{}
+		f.crc[id] = r.Header.Get("x-amz-checksum-algorithm") == "CRC32"
 		fmt.Fprintf(w, `<InitiateMultipartUploadResult><UploadId>%s</UploadId></InitiateMultipartUploadResult>`, id)
 	case r.Method == http.MethodPost && q.Has("uploadId"):
-		parts := f.parts[q.Get("uploadId")]
+		id := q.Get("uploadId")
+		var listed struct {
+			Part []struct {
+				PartNumber    int
+				ChecksumCRC32 string
+			}
+		}
+		if err := xml.NewDecoder(r.Body).Decode(&listed); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
 		var buf bytes.Buffer
-		for i := 1; i <= len(parts); i++ {
-			buf.Write(parts[i])
+		for i, part := range listed.Part {
+			data := f.parts[id][part.PartNumber]
+			code := ""
+			switch {
+			case i < len(listed.Part)-1 && len(data) < 5*1024*1024:
+				code = "EntityTooSmall"
+			case f.crc[id] && part.ChecksumCRC32 == "":
+				code = "InvalidRequest"
+			}
+			if code != "" {
+				w.WriteHeader(http.StatusBadRequest)
+				fmt.Fprintf(w, `<Error><Code>%s</Code></Error>`, code)
+				return
+			}
+			buf.Write(data)
 		}
 		f.objects[obj] = buf.Bytes()
+		delete(f.parts, id)
 		fmt.Fprintf(w, `<CompleteMultipartUploadResult><Key>%s</Key></CompleteMultipartUploadResult>`, obj)
+	case r.Method == http.MethodDelete && q.Has("uploadId"):
+		delete(f.parts, q.Get("uploadId"))
+		w.WriteHeader(http.StatusNoContent)
 	case r.Method == http.MethodGet && q.Has("list-type"):
 		fmt.Fprint(w, `<ListBucketResult>`)
 		for name, data := range f.objects {
@@ -102,6 +152,7 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		fmt.Fprint(w, `</ListBucketResult>`)
 	case r.Method == http.MethodGet:
+		f.reads++
 		data, ok := f.objects[obj]
 		if !ok {
 			w.WriteHeader(http.StatusNotFound)
@@ -178,6 +229,66 @@ func TestCarverS3UploadsBlocksAndArchivesToBucket(t *testing.T) {
 	// The API serves the archive from the same bucket.
 	_, err = s3c.Download(CarvedFile{ArchivePath: res.File})
 	require.NoError(t, err)
+}
+
+func TestCarverS3ArchivesAnyBlockSize(t *testing.T) {
+	const mib = 1024 * 1024
+	// The size osctrl gives hosts, and the one it gave them before.
+	current, err := strconv.Atoi(environments.CarverBlockSizeValue)
+	require.NoError(t, err)
+	tests := []struct {
+		name      string
+		blockSize int
+		sizes     []int
+		reads     int // blocks read back; 0 when S3 joins them by itself
+	}{
+		{"default size", current, []int{current, current, 1234}, 0},
+		{"earlier default size", 5120000, []int{5120000, 5120000, 5120000, 1234}, 4},
+		{"small blocks", mib, []int{mib, mib, mib, mib, mib, mib, mib, mib, mib, mib, mib, 7}, 12},
+		{"blocks shorter than announced", 5120000, []int{3 * mib, 100, 3 * mib, 5120000, 1}, 5},
+		{"everything under one part", 300, []int{300, 300, 5}, 3},
+		{"one block", 5120000, []int{1234}, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			fake, client := newFakeS3(t)
+			c := CreateFileCarves(testCarvesDB(t), config.CarverS3, &CarverS3{S3Config: config.S3Carver{Bucket: "carves"}, Client: client})
+			var chunks []string
+			for i, size := range tt.sizes {
+				chunks = append(chunks, strings.Repeat(string(rune('a'+i)), size))
+			}
+			want := carveBlocks(t, c, chunks...)
+			require.NoError(t, c.DB.Model(&CarvedFile{}).Where("session_id = ?", "sess-1").Update("block_size", tt.blockSize).Error)
+
+			res, err := c.Archive("sess-1", "")
+			require.NoError(t, err)
+			require.Equal(t, "s3://carves/dev:NODE-1:sess-1:/etc/hosts.tar", res.File)
+			require.True(t, bytes.Equal(want, fake.objects["carves/dev:NODE-1:sess-1:/etc/hosts.tar"]), "archive differs from the carved file")
+			require.Equal(t, tt.reads, fake.reads)
+			require.Empty(t, fake.parts)
+		})
+	}
+}
+
+// A failed join must not leave parts in the bucket: S3 charges for them and
+// does not list them with the objects.
+func TestCarverS3FailedArchiveLeavesNoParts(t *testing.T) {
+	const mib = 1024 * 1024
+	for _, blockSize := range []int{5 * mib, 3 * mib} {
+		t.Run(strconv.Itoa(blockSize), func(t *testing.T) {
+			fake, client := newFakeS3(t)
+			c := CreateFileCarves(testCarvesDB(t), config.CarverS3, &CarverS3{S3Config: config.S3Carver{Bucket: "carves"}, Client: client})
+			chunk := strings.Repeat("a", blockSize)
+			carveBlocks(t, c, chunk, chunk, chunk, "end")
+			require.NoError(t, c.DB.Model(&CarvedFile{}).Where("session_id = ?", "sess-1").Update("block_size", blockSize).Error)
+			delete(fake.objects, "carves/dev:NODE-1:sess-1:3")
+
+			_, err := c.Archive("sess-1", "")
+			require.ErrorContains(t, err, "dev:NODE-1:sess-1:3")
+			require.Empty(t, fake.parts)
+			require.NotContains(t, fake.objects, "carves/dev:NODE-1:sess-1:/etc/hosts.tar")
+		})
+	}
 }
 
 func TestCarverS3WithoutClientErrorsInsteadOfPanicking(t *testing.T) {
