@@ -28,7 +28,18 @@ repos:
     hooks:
       - id: go-fmt-import
       - id: go-static-check # install https://staticcheck.io/docs/
+
+  - repo: local
+    hooks:
+      # One go test for all the changed packages. The go-unit-tests hook of
+      # pre-commit-golang splits the files in groups of four and tests the
+      # packages of each group, so it ran the same package several times.
       - id: go-unit-tests
+        name: go unit tests
+        entry: sh -c 'go test $(printf "./%s\n" "$@" | xargs -n1 dirname | sort -u)' --
+        language: system
+        files: '\.go$'
+        require_serial: true
 
   - repo: https://github.com/golangci/golangci-lint
     rev: v2.14.0

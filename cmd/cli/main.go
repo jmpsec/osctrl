@@ -16,9 +16,11 @@ import (
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/logging"
 	"github.com/jmpsec/osctrl/pkg/mfa"
+	allmigrations "github.com/jmpsec/osctrl/pkg/migrations/all"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/posture"
 	"github.com/jmpsec/osctrl/pkg/queries"
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/settings"
 	"github.com/jmpsec/osctrl/pkg/tags"
 	"github.com/jmpsec/osctrl/pkg/users"
@@ -2671,6 +2673,51 @@ func openDB() error {
 	return nil
 }
 
+// createManagers builds the managers that every action with --db can use. They
+// create their tables when a core migration is missing. Otherwise that check is
+// skipped, as the services do: it takes dozens of queries.
+func createManagers() error {
+	if allmigrations.CoreApplied(db.Conn) {
+		schema.MarkMigrated(db.Conn)
+		// Only for these managers: migrate and the features, whose tables may
+		// be missing, still create theirs.
+		defer schema.Forget(db.Conn)
+	}
+	// Initialize users. The CLI manages user/permission rows directly
+	// and never mints JWTs, so we skip WithJWT — CreateToken fails
+	// fast if anything in this binary ever tries to call it.
+	log.Debug().Msg("Creating user manager")
+	adminUsers = users.CreateUserManager(db.Conn)
+	// Initialize environment
+	log.Debug().Msg("Creating environment manager")
+	envs = environments.CreateEnvironment(db.Conn)
+	// Initialize settings
+	log.Debug().Msg("Creating settings manager")
+	settingsmgr = settings.NewSettings(db.Conn)
+	// Initialize nodes
+	log.Debug().Msg("Creating nodes manager")
+	nodesmgr = nodes.CreateNodes(db.Conn)
+	// Initialize queries
+	log.Debug().Msg("Creating queries manager")
+	queriesmgr = queries.CreateQueries(db.Conn)
+	queriesmgr.Cache = queryDispatchCache(dbConfigFile)
+	// Initialize carves
+	log.Debug().Msg("Creating file carves manager")
+	filecarves = carves.CreateFileCarves(db.Conn, config.CarverDB, nil)
+	// Initialize tags
+	log.Debug().Msg("Creating tags manager")
+	tagsmgr = tags.CreateTagManager(db.Conn)
+	// Initialize audit logs
+	log.Debug().Msg("Creating audit logs manager")
+	auditlogsmgr, err = auditlog.CreateAuditLogManager(db.Conn, appName, true)
+	if err != nil {
+		return fmt.Errorf("error creating audit log manager - %w", err)
+	}
+	// Initialize MFA (user deletion removes second factors)
+	mfamgr = mfa.NewManager(db.Conn)
+	return nil
+}
+
 // cliWrapperAPI wraps an action that only works through the API. No command
 // uses it now that every command has an API path; kept for the guard and tests.
 func cliWrapperAPI(action cli.ActionFunc) cli.ActionFunc { return cliWrapperMode(modeAPI, action) }
@@ -2695,38 +2742,9 @@ func cliWrapperMode(mode cliMode, action cli.ActionFunc) cli.ActionFunc {
 			if err := openDB(); err != nil {
 				return err
 			}
-			// Initialize users. The CLI manages user/permission rows directly
-			// and never mints JWTs, so we skip WithJWT — CreateToken fails
-			// fast if anything in this binary ever tries to call it.
-			log.Debug().Msg("Creating user manager")
-			adminUsers = users.CreateUserManager(db.Conn)
-			// Initialize environment
-			log.Debug().Msg("Creating environment manager")
-			envs = environments.CreateEnvironment(db.Conn)
-			// Initialize settings
-			log.Debug().Msg("Creating settings manager")
-			settingsmgr = settings.NewSettings(db.Conn)
-			// Initialize nodes
-			log.Debug().Msg("Creating nodes manager")
-			nodesmgr = nodes.CreateNodes(db.Conn)
-			// Initialize queries
-			log.Debug().Msg("Creating queries manager")
-			queriesmgr = queries.CreateQueries(db.Conn)
-			queriesmgr.Cache = queryDispatchCache(dbConfigFile)
-			// Initialize carves
-			log.Debug().Msg("Creating file carves manager")
-			filecarves = carves.CreateFileCarves(db.Conn, config.CarverDB, nil)
-			// Initialize tags
-			log.Debug().Msg("Creating tags manager")
-			tagsmgr = tags.CreateTagManager(db.Conn)
-			// Initialize audit logs
-			log.Debug().Msg("Creating audit logs manager")
-			auditlogsmgr, err = auditlog.CreateAuditLogManager(db.Conn, appName, true)
-			if err != nil {
-				return fmt.Errorf("error creating audit log manager - %w", err)
+			if err := createManagers(); err != nil {
+				return err
 			}
-			// Initialize MFA (user deletion removes second factors)
-			mfamgr = mfa.NewManager(db.Conn)
 			// apiFlag defaults to true, but the API client is not initialised
 			// here: --db wins, so no action can take an API branch.
 			apiFlag = false

@@ -38,7 +38,11 @@ import (
 	"gorm.io/gorm"
 )
 
-var once sync.Once
+var (
+	once sync.Once
+	// core are the migrations that do not depend on a feature.
+	core []migrations.Migration
+)
 
 // Register adds the migrations relevant to cfg. Core tables are always
 // registered; feature-gated tables are registered only when the feature is on
@@ -49,6 +53,13 @@ func Register(cfg *config.ServiceParameters) {
 	once.Do(func() {
 		register(cfg)
 	})
+}
+
+// CoreApplied reports whether db has the current core tables, those that exist
+// whichever features are enabled. It registers the migrations if needed.
+func CoreApplied(db *gorm.DB) bool {
+	Register(nil)
+	return migrations.Applied(db, core)
 }
 
 func register(cfg *config.ServiceParameters) {
@@ -86,6 +97,8 @@ func register(cfg *config.ServiceParameters) {
 	addModels(2200, "servicecommands", &servicecommands.ServiceCommand{})
 	addModels(2790, "env_config_versions", &environments.ConfigVersion{})
 	addModels(2800, "node_views", &nodes.NodeView{})
+
+	core = migrations.Registered()
 
 	// A nil config is the CLI "migrate everything" mode.
 	allFeatures := cfg == nil

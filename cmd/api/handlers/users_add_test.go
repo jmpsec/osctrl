@@ -66,6 +66,7 @@ func permEnvs(t *testing.T, h *HandlersApi) map[string]int {
 }
 
 func TestUserAddEnvironments(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		body map[string]any
@@ -89,6 +90,7 @@ func TestUserAddEnvironments(t *testing.T) {
 }
 
 func TestUserAddBlankEnvAdminAccessIsNotShadowAdmin(t *testing.T) {
+	t.Parallel()
 	h := setupUserAdd(t)
 	rr := postUserAdd(t, h, "root", map[string]any{"environments": []string{""}, "admin_access": true})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -97,6 +99,7 @@ func TestUserAddBlankEnvAdminAccessIsNotShadowAdmin(t *testing.T) {
 }
 
 func TestUserAddAdminAccessOnOneEnv(t *testing.T) {
+	t.Parallel()
 	h := setupUserAdd(t)
 	rr := postUserAdd(t, h, "root", map[string]any{"environments": []string{"prod"}, "admin_access": true})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -120,6 +123,7 @@ func TestUserAddUnknownEnvironmentIs404AndCreatesNothing(t *testing.T) {
 }
 
 func TestUserAddUnchangedBehaviour(t *testing.T) {
+	t.Parallel()
 	h := setupUserAdd(t)
 	rr := postUserAdd(t, h, "bob", map[string]any{"environments": []string{"dev"}})
 	require.Equal(t, http.StatusForbidden, rr.Code)
@@ -154,6 +158,7 @@ func TestLegacyBlankEnvAdminRowCannotManageUsers(t *testing.T) {
 }
 
 func TestUserAddAuditRecordsGrantedAccess(t *testing.T) {
+	t.Parallel()
 	h := setupUserAdd(t)
 	rr := postUserAdd(t, h, "root", map[string]any{"password": "s3cret-pass", "service": true, "environments": []string{"dev", "uuid-prod"}, "query_access": true})
 	require.Equal(t, http.StatusOK, rr.Code, rr.Body.String())
@@ -166,6 +171,7 @@ func TestUserAddAuditRecordsGrantedAccess(t *testing.T) {
 
 // A permission-row failure leaves no half-created user, and a retry succeeds.
 func TestUserAddPermissionFailureCreatesNothing(t *testing.T) {
+	t.Parallel()
 	for _, admin := range []bool{false, true} {
 		t.Run(fmt.Sprint(admin), func(t *testing.T) {
 			h := setupUserAdd(t)

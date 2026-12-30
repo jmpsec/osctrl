@@ -92,6 +92,7 @@ func enrollTOTP(t *testing.T, m *mfa.Manager, username string) string {
 
 // The password step alone must not hand out a session for an enrolled user.
 func TestLoginWithMFAReturnsChallengeNotToken(t *testing.T) {
+	t.Parallel()
 	h, m, _ := mfaTestHandlers(t, false)
 	enrollTOTP(t, m, "admin")
 
@@ -121,6 +122,7 @@ func TestLoginWithMFAReturnsChallengeNotToken(t *testing.T) {
 }
 
 func TestLoginMFACompletesWithTOTPAndRejectsReuse(t *testing.T) {
+	t.Parallel()
 	h, m, _ := mfaTestHandlers(t, false)
 	secret := enrollTOTP(t, m, "admin")
 
@@ -177,6 +179,7 @@ func TestLoginMFACompletesWithTOTPAndRejectsReuse(t *testing.T) {
 }
 
 func TestLoginMFARejectsUnknownMethodWithoutConsumingChallenge(t *testing.T) {
+	t.Parallel()
 	h, m, _ := mfaTestHandlers(t, false)
 	secret := enrollTOTP(t, m, "admin")
 
@@ -208,6 +211,7 @@ func TestLoginMFARejectsUnknownMethodWithoutConsumingChallenge(t *testing.T) {
 }
 
 func TestLoginMFAAcceptsRecoveryCodeOnce(t *testing.T) {
+	t.Parallel()
 	h, m, _ := mfaTestHandlers(t, false)
 	enrollTOTP(t, m, "admin")
 	codes, err := m.RegenerateRecoveryCodes("admin")
@@ -243,6 +247,7 @@ func TestLoginMFAAcceptsRecoveryCodeOnce(t *testing.T) {
 // With MFA required and no factors enrolled, the user is sent to enrollment
 // instead of being handed a session or locked out.
 func TestLoginRequiresEnrollmentWhenMFAIsMandatory(t *testing.T) {
+	t.Parallel()
 	h, _, _ := mfaTestHandlers(t, true)
 
 	w := postJSON(t, h.LoginHandler, "/api/v1/login", map[string]any{
@@ -305,6 +310,7 @@ func TestLoginRequiresEnrollmentWhenMFAIsMandatory(t *testing.T) {
 
 // A user with no factors logs in as before when MFA is not required.
 func TestLoginWithoutMFAIsUnchanged(t *testing.T) {
+	t.Parallel()
 	h, _, _ := mfaTestHandlers(t, false)
 
 	w := postJSON(t, h.LoginHandler, "/api/v1/login", map[string]any{
@@ -325,6 +331,7 @@ func TestLoginWithoutMFAIsUnchanged(t *testing.T) {
 // Service accounts authenticate with a token; requiring interactive enrollment
 // from them would break automation.
 func TestServiceAccountsSkipMFAEnforcement(t *testing.T) {
+	t.Parallel()
 	h, _, userManager := mfaTestHandlers(t, true)
 	newTestUser(t, userManager, "robot", true)
 

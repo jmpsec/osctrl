@@ -60,10 +60,13 @@ import (
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/mfa"
+	"github.com/jmpsec/osctrl/pkg/migrations"
+	allmigrations "github.com/jmpsec/osctrl/pkg/migrations/all"
 	"github.com/jmpsec/osctrl/pkg/nodeconfig"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/santa"
+	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/servicecommands"
 	"github.com/jmpsec/osctrl/pkg/settings"
 	"github.com/jmpsec/osctrl/pkg/tags"
@@ -111,7 +114,7 @@ type rigOption func(*rigConfig)
 type rigConfig struct{ baselines bool }
 
 // withBaselines runs the rig's API with --baseline-enabled: the baseline
-// tables, manager and routes. Without it the routes are absent (404), as in
+// manager and routes. Without it the routes are absent (404), as in
 // production.
 func withBaselines() rigOption { return func(c *rigConfig) { c.baselines = true } }
 
@@ -127,6 +130,15 @@ var baselineRoutes = []struct{ pattern, handler string }{
 	{"GET /api/v1/nodes/{env}/node/{uuid}/baseline-evidence/{category}", "NodeBaselineEvidenceHandler"},
 }
 
+// parityTemplate is the database of the first rig, right after seeding. Later
+// rigs start from a copy: creating the tables and hashing the admin password
+// took most of the time of this package's tests.
+var parityTemplate struct {
+	db         []byte
+	adminToken string
+	passHash   string
+}
+
 func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 	t.Helper()
 	var rc rigConfig
@@ -137,7 +149,12 @@ func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 	t.Cleanup(restore)
 	dir := t.TempDir()
 	r := &parityRig{t: t, DBConfigFile: filepath.Join(dir, "db.yml")}
-	require.NoError(t, os.WriteFile(r.DBConfigFile, []byte("db:\n  type: sqlite\n  filePath: "+filepath.Join(dir, "osctrl.db")+"\n"), 0o600))
+	dbFile := filepath.Join(dir, "osctrl.db")
+	require.NoError(t, os.WriteFile(r.DBConfigFile, []byte("db:\n  type: sqlite\n  filePath: "+dbFile+"\n  maxIdleConns: 5\n"), 0o600))
+	seeded := parityTemplate.db != nil
+	if seeded {
+		require.NoError(t, os.WriteFile(dbFile, parityTemplate.db, 0o600))
+	}
 	dbm, err := backend.CreateDBManagerFile(r.DBConfigFile)
 	require.NoError(t, err)
 	r.DB = dbm.Conn
@@ -147,6 +164,12 @@ func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 			_ = sqlDB.Close()
 		}
 	})
+	if !seeded {
+		allmigrations.Register(nil)
+		require.NoError(t, migrations.Run(r.DB))
+	}
+	schema.MarkMigrated(r.DB)
+	t.Cleanup(func() { schema.Forget(r.DB) })
 	r.Users = users.CreateUserManager(r.DB).WithJWT(&config.YAMLConfigurationJWT{JWTSecret: parityJWTSecret, HoursToExpire: 1})
 	r.Envs = environments.CreateEnvironment(r.DB)
 	audit, err := auditlog.CreateAuditLogManager(r.DB, "osctrl-api", true)
@@ -155,7 +178,6 @@ func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 	require.NoError(t, err)
 	var baselinesMgr *baselines.Manager
 	if rc.baselines {
-		require.NoError(t, baselines.Migrate(r.DB))
 		baselinesMgr = baselines.NewManager(r.DB)
 	}
 	nodeConfig, err := nodeconfig.NewManager(r.DB, nil)
@@ -193,8 +215,15 @@ func newParityRig(t *testing.T, opts ...rigOption) *parityRig {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 	r.URL = srv.URL
-	r.SeedEnv("dev")
-	r.AdminToken = r.SeedUser("admin", true)
+	if !seeded {
+		r.SeedEnv("dev")
+		parityTemplate.adminToken = r.SeedUser("admin", true)
+		copied := filepath.Join(dir, "template.db")
+		require.NoError(t, r.DB.Exec("VACUUM INTO ?", copied).Error)
+		parityTemplate.db, err = os.ReadFile(copied)
+		require.NoError(t, err)
+	}
+	r.AdminToken = parityTemplate.adminToken
 	r.API, err = apiclient.CreateAPI(apiclient.JSONConfigurationAPI{URL: r.URL, Token: r.AdminToken}, false)
 	require.NoError(t, err)
 	return r
@@ -228,9 +257,16 @@ func (r *parityRig) SeedEnv(name string) environments.TLSEnvironment {
 // r.Users.SetEnvLevel(name, envUUID, users.UserLevel|users.AdminLevel, true).
 func (r *parityRig) SeedUser(name string, admin bool) string {
 	r.t.Helper()
-	u, err := r.Users.New(name, "", "", "", admin, false)
-	require.NoError(r.t, err)
-	require.NoError(r.t, r.Users.Create(u))
+	// Without a password, New hashes a random one, which is slow. Nobody can
+	// log in with it, so one hash serves every user.
+	if parityTemplate.passHash == "" {
+		u, err := r.Users.New(name, "", "", "", admin, false)
+		require.NoError(r.t, err)
+		parityTemplate.passHash = u.PassHash
+	}
+	require.NoError(r.t, r.Users.Create(users.AdminUser{
+		Username: name, PassHash: parityTemplate.passHash, UUID: utils.GenUUID(), Admin: admin,
+	}))
 	token, exp, err := r.Users.CreateToken(name, "osctrl-api", 1)
 	require.NoError(r.t, err)
 	require.NoError(r.t, r.Users.UpdateToken(name, token, exp))

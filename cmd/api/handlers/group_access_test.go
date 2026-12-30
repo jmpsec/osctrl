@@ -13,6 +13,7 @@ import (
 )
 
 func TestGroupMappings(t *testing.T) {
+	t.Parallel()
 	h, db, envA, envB := setupSantaHandlers(t)
 	tok := setupSCIM(t, h)
 	mux := scimMux(h)

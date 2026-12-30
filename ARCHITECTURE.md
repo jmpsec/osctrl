@@ -128,7 +128,7 @@ Both long-lived backend services follow the same pattern in their `main.go`:
 3. Connect to the database with retry (`backend.CreateDBManager`).
 4. Apply pending migrations with `pkg/migrations`, then mark the primary database as schema-managed (`pkg/schema`). A migration failure aborts startup.
 5. Connect to Redis with retry (`cache.CreateRedisManager`).
-6. Construct core and enabled feature managers. Their constructors still call `schema.AutoMigrate` for unit tests and auxiliary databases, but it is a no-op for the primary database after step 4.
+6. Construct core and enabled feature managers. Their constructors still call `schema.AutoMigrate` for unit tests and auxiliary databases, but it is a no-op for the primary database after step 4. `osctrl-cli --db` does not run the migrations, except with `migrate`: its core managers skip `AutoMigrate` when `schema_migrations` has every core migration, and run it when one is missing.
 6. Seed scalar settings and structured service configuration, then resolve database-backed configuration overrides.
 7. Build caches, readers/exporters, handlers, and background workers.
 8. Register routes on `http.NewServeMux()`.
