@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 // Migration is one ordered step. Down is optional; baseline migrations that
@@ -135,6 +136,22 @@ func Run(db *gorm.DB) error {
 		}
 	}
 	return nil
+}
+
+// Applied reports whether every one of the given migrations is applied to db. It
+// changes nothing, and a database without a ledger has none.
+func Applied(db *gorm.DB, list []Migration) bool {
+	applied, err := appliedMigrations(db.Session(&gorm.Session{Logger: logger.Discard}))
+	if err != nil {
+		return false
+	}
+	for _, migration := range list {
+		row, ok := applied[migration.Version]
+		if !ok || row.Fingerprint != migration.Fingerprint {
+			return false
+		}
+	}
+	return true
 }
 
 // Down reverts the highest applied migration that defines a Down function.

@@ -14,6 +14,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/baselines"
 	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/changes"
+	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/console"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/extensions"
@@ -127,6 +128,23 @@ func TestAllMigrationsCreateExpectedTables(t *testing.T) {
 	require.NoError(t, migrations.Run(migrationDB))
 	require.NoError(t, migrationDB.Model(&appliedProbe{}).Count(&count).Error)
 	require.EqualValues(t, len(migrations.Registered()), count)
+}
+
+// Services with a feature turned off never apply its migrations, and their
+// database is still up to date.
+func TestCoreAppliedIgnoresFeatures(t *testing.T) {
+	Register(nil)
+	migrations.ResetForTests()
+	register(&config.ServiceParameters{Service: &config.YAMLConfigurationService{}})
+	db := newDB(t, "core")
+	require.False(t, CoreApplied(db))
+	require.NotContains(t, tables(t, db), "schema_migrations")
+	require.NoError(t, migrations.Run(db))
+	require.NotContains(t, tables(t, db), "alert_rules")
+	require.True(t, CoreApplied(db))
+
+	require.NoError(t, db.Delete(&appliedProbe{}, "version = ?", 2800).Error)
+	require.False(t, CoreApplied(db), "the last core migration is missing")
 }
 
 func difference(a, b map[string]struct{}) []string {

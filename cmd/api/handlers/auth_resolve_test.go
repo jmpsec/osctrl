@@ -19,6 +19,7 @@ func setupResolveTestDB(t *testing.T) *gorm.DB {
 }
 
 func TestJITCreatesAdminWhenNoAdminsExist(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	h := &HandlersApi{Users: userMgr}
@@ -38,6 +39,7 @@ func TestJITCreatesAdminWhenNoAdminsExist(t *testing.T) {
 }
 
 func TestJITCreatesNonAdminWhenAdminsExist(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	// Pre-create an admin user.
@@ -75,6 +77,7 @@ func TestJITRejectedWhenDisabled(t *testing.T) {
 }
 
 func TestJITReturnsExistingUserByName(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	// Pre-create a federated user (non-admin, with auth_source).
@@ -100,6 +103,7 @@ func TestJITReturnsExistingUserByName(t *testing.T) {
 // password account of the same name — otherwise anyone who can make the IdP
 // assert "admin" would land in the local admin's row.
 func TestFederatedLoginRejectsLocalAccountByDefault(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	// Pre-create a local (password) user with no AuthSource.
@@ -127,6 +131,7 @@ func TestFederatedLoginRejectsLocalAccountByDefault(t *testing.T) {
 // With linkLocalAccounts the operator has explicitly delegated that decision
 // to the IdP, so the same login links instead of failing.
 func TestFederatedLoginLinksLocalAccountWhenAllowed(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	local, err := userMgr.New("jane@corp.com", "password", "jane@corp.com", "Jane", false, false)
@@ -159,6 +164,7 @@ func TestFederatedLoginLinksLocalAccountWhenAllowed(t *testing.T) {
 // Linking is a one-time transition: once stamped, the account resolves through
 // the ordinary federated path even if the operator turns the flag back off.
 func TestLinkedAccountResolvesAfterFlagIsDisabled(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	local, err := userMgr.New("jane@corp.com", "password", "", "", false, false)
@@ -181,6 +187,7 @@ func TestLinkedAccountResolvesAfterFlagIsDisabled(t *testing.T) {
 // A username the IdP hands to a different subject must not inherit the
 // account; the same subject under a new username keeps it.
 func TestFederatedLoginBindsSubjectNotUsername(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	h := &HandlersApi{Users: userMgr}
@@ -208,6 +215,7 @@ func TestFederatedLoginBindsSubjectNotUsername(t *testing.T) {
 // Rows that predate binding are bound on their next login, after which
 // another subject cannot claim them. Each protocol keeps its own binding.
 func TestFederatedLoginBindsLegacyRowOnFirstLogin(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	legacy, err := userMgr.New("bob", "", "", "", true, false)
@@ -236,6 +244,7 @@ func TestFederatedLoginBindsLegacyRowOnFirstLogin(t *testing.T) {
 // A SCIM-provisioned account is claimed by its first SSO login, and a
 // disabled account is refused whether matched by username or by subject.
 func TestFederatedLoginRefusesDisabledAccount(t *testing.T) {
+	t.Parallel()
 	db := setupResolveTestDB(t)
 	userMgr := users.CreateUserManager(db)
 	h := &HandlersApi{Users: userMgr}

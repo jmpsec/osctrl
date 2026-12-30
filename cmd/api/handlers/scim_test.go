@@ -96,6 +96,7 @@ func TestSCIMTokenManagement(t *testing.T) {
 }
 
 func TestSCIMAccounts(t *testing.T) {
+	t.Parallel()
 	h, db, _, _ := setupSantaHandlers(t)
 	h.Santa = nil // accounts do not depend on Santa
 	tok := setupSCIM(t, h)
@@ -178,6 +179,7 @@ func TestSCIMAccounts(t *testing.T) {
 // Removing a user from a group at the IdP removes the mapped Santa tag at the
 // next sync, with no login (#1208).
 func TestSCIMSantaGroupTags(t *testing.T) {
+	t.Parallel()
 	h, _, envA, _ := setupSantaHandlers(t)
 	tok := setupSCIM(t, h)
 	mux := scimMux(h)
