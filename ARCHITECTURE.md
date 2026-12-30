@@ -57,6 +57,7 @@ Main runtime components:
 - `cmd/tls`, `cmd/api`, `cmd/cli`, `cmd/mcp`: service and client entrypoints.
 - `cmd/*/handlers`: HTTP handlers and service-specific request logic.
 - `pkg/backend`: GORM database bootstrap and DSN handling.
+- `pkg/backup`: copies the database to one file and back, for `osctrl-cli --db backup` and `restore`.
 - `pkg/cache`: Redis bootstrap, typed Redis JSON caching, process-local generic caching, and cache metrics.
 - `pkg/activity`, `pkg/alerts`: Redis-backed node activity and rule-driven alert evaluation/dispatch. Webhook channel URLs and signing secrets are redacted in list responses and the CLI, and shown only with `?reveal=1` or in create/update responses.
 - `pkg/auth`, `pkg/authproviders`, `pkg/mfa`: OIDC/SAML providers, federated-login state, TOTP, WebAuthn, and recovery codes.
@@ -648,6 +649,14 @@ Feature-owned tables are migrated only when their manager is initialized. In par
   - `pkg/health.ServiceStatus` -> `service_status` (one upserted row per reporting service; created only when `--health-enabled` is set)
 
 Redis-only state such as activity rollups, query-dispatch hints, and alert cooldown/inactive markers is not represented in these tables. Important relationships are implemented through indexed ID/UUID fields and application code rather than database foreign-key constraints.
+
+### Backup and restore
+
+`pkg/backup` writes a gzipped tar: JSON lines per table, then a manifest with the row count and SHA-256 of each table, the environments and the applied migrations. It learns the tables and column types by running the registered migrations on an in-memory SQLite database, so a new table or column is covered without touching the package, and a backup does not depend on the database it came from. A new column type needs an entry in `kindOf`; `layout` fails until it has one.
+
+- `backup` reads everything in one read-only, repeatable-read transaction. Tables of disabled features that do not exist are left out.
+- `restore` checks the whole file, refuses a database with osctrl rows, creates the tables with the migrations, loads the rows in one transaction, and runs the migrations again. The second run applies those that are newer than the backup to its rows, so a migration must cope with having run on empty tables first.
+- Both exist only in `osctrl-cli --db`. There is no API route, because a backup holds every secret. Carves in S3 are not copied. See the [guide](./docs/backup.md).
 
 ## Deployment Notes
 

@@ -27,7 +27,7 @@ Security fixes are provided for the latest released version of `osctrl`. Operato
 - Keep `osctrl-api` authentication enabled in production
 - Restrict administrative and environment permissions to the minimum necessary
 - Review audit logs and external log-sink destinations
-- Configure retention and backup policies for SQL and Redis data
+- Configure retention and backup policies for SQL and Redis data, and protect backups like the database: they hold every secret (see the [guide](./docs/backup.md))
 - Apply operating-system, database, Redis, osquery, and container updates promptly
 
 The `auth=none` API mode requires `OSCTRL_INSECURE_NO_AUTH=1` and is intended only for isolated local development. Hosted MCP is disabled by default, and MCP write tools require a separate explicit opt-in. Neither control should be weakened for production convenience.

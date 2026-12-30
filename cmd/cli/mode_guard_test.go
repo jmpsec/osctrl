@@ -84,7 +84,7 @@ func TestCommandsRegisteredForTheirMode(t *testing.T) {
 			t.Errorf("%s only uses the database: register it with cliWrapperDB", arg.Name)
 		case wrapper.Name == "cliWrapper" && !usesDB:
 			t.Errorf("%s only uses the API: register it with cliWrapperAPI", arg.Name)
-		case wrapper.Name == "cliWrapperDB" && mentions(fd.Body, "osctrlAPI"):
+		case strings.HasPrefix(wrapper.Name, "cliWrapperDB") && mentions(fd.Body, "osctrlAPI"):
 			t.Errorf("%s is registered DB-only but uses osctrlAPI", arg.Name)
 		case wrapper.Name == "cliWrapperAPI" && usesDB:
 			t.Errorf("%s is registered API-only but uses dbFlag or a DB manager", arg.Name)
@@ -113,7 +113,7 @@ func TestCommandsRegisteredForTheirMode(t *testing.T) {
 }
 
 // TestOnlySettingsAddDeleteRemainDBOnly pins the commands without an API
-// equivalent: exactly addSetting and deleteSetting stay on cliWrapperDB and no
+// equivalent: settings, migrations and backups stay on the database and no
 // command is API-only (cliWrapperAPI is kept for the guard and its tests).
 func TestOnlySettingsAddDeleteRemainDBOnly(t *testing.T) {
 	f, err := parser.ParseFile(token.NewFileSet(), "main.go", nil, 0)
@@ -128,7 +128,7 @@ func TestOnlySettingsAddDeleteRemainDBOnly(t *testing.T) {
 		}
 		w, ok := call.Fun.(*ast.Ident)
 		a, isIdent := call.Args[0].(*ast.Ident)
-		if ok && isIdent && (w.Name == "cliWrapperDB" || w.Name == "cliWrapperAPI") {
+		if ok && isIdent && (w.Name == "cliWrapperDB" || w.Name == "cliWrapperDBConn" || w.Name == "cliWrapperAPI") {
 			got[w.Name] = append(got[w.Name], a.Name)
 		}
 		return true
@@ -136,6 +136,10 @@ func TestOnlySettingsAddDeleteRemainDBOnly(t *testing.T) {
 	sort.Strings(got["cliWrapperDB"])
 	if want := []string{"addSetting", "deleteSetting", "runMigrations"}; !reflect.DeepEqual(got["cliWrapperDB"], want) {
 		t.Errorf("DB-only commands = %v, want %v", got["cliWrapperDB"], want)
+	}
+	// A backup holds every secret, so there is no API for it.
+	if want := []string{"backupDatabase", "restoreDatabase"}; !reflect.DeepEqual(got["cliWrapperDBConn"], want) {
+		t.Errorf("DB-only commands without managers = %v, want %v", got["cliWrapperDBConn"], want)
 	}
 	if len(got["cliWrapperAPI"]) != 0 {
 		t.Errorf("no command should be API-only, got %v", got["cliWrapperAPI"])

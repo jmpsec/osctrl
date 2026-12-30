@@ -98,6 +98,7 @@ tools/bruno/collection.bru
 !security-reviewer.md
 !frontend/**/*.md
 !docs/alert-channels.md
+!docs/backup.md
 
 # Local-only planning / design notes (internal toolchain output)
 docs/superpowers/
