@@ -2130,7 +2130,7 @@ func initializeLoggers(cfg config.YAMLConfigurationService) {
 }
 
 // @title osctrl API
-// @version 0.7.2
+// @version 0.7.3
 // @description API service for osctrl, a fast and efficient osquery management solution.
 // @termsOfService https://github.com/jmpsec/osctrl
 // @contact.name osctrl
