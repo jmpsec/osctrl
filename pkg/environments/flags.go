@@ -10,8 +10,9 @@ import (
 )
 
 const (
-	// CarverBlockSizeValue to configure size in bytes for carver blocks
-	CarverBlockSizeValue string = "5120000"
+	// CarverBlockSizeValue to configure size in bytes for carver blocks. 5 MiB is
+	// the smallest size that S3 can join without osctrl downloading the blocks.
+	CarverBlockSizeValue string = "5242880"
 	// ReadMaxValue to configure the read_max value for osquery, 1GB = 1073741824 bytes
 	ReadMaxValue string = "1073741824"
 	// FlagGenericValue to use as generator for generic flags
