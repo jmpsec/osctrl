@@ -1,14 +1,15 @@
 # Backup and restore
 
-`osctrl-cli` copies the osctrl database to one file and back. It works the same
+`osctrl-cli` copies the osctrl database, and carves in S3, to one file and back. It works the same
 on PostgreSQL, MySQL and SQLite, needs no other tools, and can restore a backup
 into a different kind of database than it came from.
 
 ## What is in a backup
 
 Every osctrl table: environments, hosts, users and permissions, tags, queries,
-configuration history, settings, extensions with their files, carves stored in
-the database, alerts, the audit log and the osquery logs.
+configuration history, settings, extensions with their files, carves, alerts, the
+audit log and the osquery logs. If carves are stored in S3, their files are copied
+from there too.
 
 What is **not** in it, to keep separately:
 
@@ -16,7 +17,6 @@ What is **not** in it, to keep separately:
 | --- | --- |
 | `api.yml`, `tls.yml`, or the flags and environment variables you use | The services need them to start. With a new JWT secret everyone signs in again and API tokens stop working |
 | TLS certificates and keys of nginx or the services | Hosts only trust the certificate they were enrolled with |
-| Carves stored in S3 | Only their records are in the backup. `backup` warns when there are any. Use the versioning or replication of the bucket |
 | A separate logging database | `backup` reads one database, the one you give it |
 | Redis | Caches and recent activity, which osctrl rebuilds |
 
@@ -36,6 +36,8 @@ osctrl-cli --db --db-file /opt/osctrl/config/api.yml backup --file osctrl-2026-1
   services if it takes longer than that.
 - `--skip-logs` leaves out the osquery status, result and query logs, usually
   most of the database. The audit log stays in.
+- `--skip-carves` leaves out the files of carves in S3, and keeps their records.
+  Use it if the bucket has its own versioning or replication.
 - An existing file is never replaced. A backup that fails leaves no file.
 - The database user only needs to read.
 
@@ -46,6 +48,19 @@ osctrl-cli --db --db-file /opt/osctrl/config/api.yml --silent backup --file - | 
 ```
 
 In a script, use `set -o pipefail`, or a failed backup looks like a good one.
+
+### Carves in S3
+
+`backup` and `restore` read the `carver` section of the file given to
+`--db-file`, or the `CARVER_*` environment variables of the services if the file
+has none. Without either, `backup` warns that the files in S3 are not in it.
+
+- The files are downloaded after the database is read, so a long download does not
+  hold the database. S3 may charge for it.
+- The credentials need `s3:GetObject`, and `s3:ListBucket` to tell a missing file
+  from a forbidden one. `restore` also needs `s3:PutObject`.
+- Files that are missing in S3 do not stop the backup. It says how many there are,
+  and `osctrl-cli carve orphans --env <env>` lists them.
 
 A daily backup that keeps two weeks, as `/etc/cron.daily/osctrl-backup`:
 
@@ -82,9 +97,14 @@ Copy the files to another machine. A backup next to the database is lost with it
    do not use what they remember of the old database.
 7. Put back the configuration files and certificates, and start the services.
 
-`restore` reads the whole file and compares every table with the checksums in
-its manifest before it writes. All rows go in together: if it fails, for example
-because the disk is full, none stay and you can run it again.
+`restore` reads the whole file and compares every table and the files of carves
+with the checksums in its manifest before it writes. All rows go in together: if
+it fails, for example because the disk is full, none stay and you can run it again.
+
+Files of carves go to the bucket in the `carver` section, which can be another one
+than they came from. Files that are already there stay, and `restore` stops if one
+of them is different. With `--skip-carves` nothing is written to S3, and the
+records keep pointing to the old bucket.
 
 Hosts keep their keys and carry on without enrolling again.
 
@@ -103,7 +123,8 @@ be done again. Check these first:
 ## Look inside a backup
 
 The file is a gzipped tar. Its last entry describes it: the version of osctrl,
-the environments, and the rows and SHA-256 of each table.
+the environments, and the rows and SHA-256 of each table and of the files of
+carves.
 
 ```bash
 tar -xzOf osctrl-2026-12-29.backup manifest.json
@@ -118,7 +139,9 @@ you make them, restore the newest one into a new database on a test machine:
 2. Start the services against it, on addresses your hosts do not use.
 3. Sign in. Check that the environments, the number of hosts and the newest audit
    log entries are what you expect.
-4. Download a carve and an extension, if you use them.
+4. Download a carve and an extension, if you use them. For carves in S3, use a
+   separate bucket, and run `osctrl-cli carve orphans --env <env>`: it also lists
+   carves whose files are missing.
 5. Write down how long it took, then delete the database and the file.
 
 Restoring took 11 seconds for 300,000 log rows and 77 MB of carves into

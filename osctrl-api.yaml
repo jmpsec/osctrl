@@ -2411,7 +2411,8 @@ paths:
         - carves
   "/api/v1/carves/{env}/orphans":
     get:
-      description: Reports S3 carve objects with no matching carve metadata row.
+      description: Reports S3 carve objects with no matching carve metadata row, and
+        those that carve rows reference but S3 does not have.
       parameters:
         - description: Environment name or UUID
           in: path
@@ -16431,6 +16432,10 @@ components:
       properties:
         environment:
           type: string
+        missing:
+          items:
+            type: string
+          type: array
         orphans:
           items:
             $ref: "#/components/schemas/carves.OrphanObject"

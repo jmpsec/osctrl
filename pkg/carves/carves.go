@@ -100,26 +100,36 @@ func CreateFileCarvesFromConfig(backend *gorm.DB, cfg *config.YAMLConfigurationC
 	if err := config.ValidateCarverType(cfg.Type); err != nil {
 		return nil, err
 	}
-	var carverS3 *CarverS3
-	if cfg.Type == config.CarverS3 {
-		s3Cfg := config.S3Carver{}
-		if cfg.S3 != nil {
-			s3Cfg = *cfg.S3
-		}
-		switch {
-		case s3Cfg.Bucket == "":
-			return nil, fmt.Errorf("carver type s3 requires carver.s3.bucket (--carver-s3-bucket)")
-		case s3Cfg.Region == "":
-			return nil, fmt.Errorf("carver type s3 requires carver.s3.region (--carver-s3-region)")
-		case (s3Cfg.AccessKey == "") != (s3Cfg.SecretAccessKey == ""):
-			return nil, fmt.Errorf("carver type s3 requires both carver.s3.accessKey and secretAccessKey, or neither to use the default AWS credential chain")
-		}
-		var err error
-		if carverS3, err = CreateCarverS3(s3Cfg); err != nil {
-			return nil, fmt.Errorf("failed to initialize s3 carver - %w", err)
-		}
+	carverS3, err := S3FromConfig(cfg)
+	if err != nil {
+		return nil, err
 	}
 	return CreateFileCarves(backend, cfg.Type, carverS3), nil
+}
+
+// S3FromConfig validates the S3 carver configuration and creates its client. It
+// returns nil for another carver.
+func S3FromConfig(cfg *config.YAMLConfigurationCarver) (*CarverS3, error) {
+	if cfg.Type != config.CarverS3 {
+		return nil, nil
+	}
+	s3Cfg := config.S3Carver{}
+	if cfg.S3 != nil {
+		s3Cfg = *cfg.S3
+	}
+	switch {
+	case s3Cfg.Bucket == "":
+		return nil, fmt.Errorf("carver type s3 requires carver.s3.bucket (--carver-s3-bucket)")
+	case s3Cfg.Region == "":
+		return nil, fmt.Errorf("carver type s3 requires carver.s3.region (--carver-s3-region)")
+	case (s3Cfg.AccessKey == "") != (s3Cfg.SecretAccessKey == ""):
+		return nil, fmt.Errorf("carver type s3 requires both carver.s3.accessKey and secretAccessKey, or neither to use the default AWS credential chain")
+	}
+	carverS3, err := CreateCarverS3(s3Cfg)
+	if err != nil {
+		return nil, fmt.Errorf("failed to initialize s3 carver - %w", err)
+	}
+	return carverS3, nil
 }
 
 // CreateCarve to create a new carved file for a node

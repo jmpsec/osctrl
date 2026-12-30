@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -44,7 +45,7 @@ func runBackupCommand(t *testing.T, action cli.ActionFunc, args ...string) (stri
 		Name: "x", Writer: &out, ErrWriter: &info, Action: action,
 		ExitErrHandler: func(context.Context, *cli.Command, error) {},
 		Flags: []cli.Flag{
-			&cli.StringFlag{Name: "file"}, &cli.BoolFlag{Name: "skip-logs"}, &cli.BoolFlag{Name: "dry-run"},
+			&cli.StringFlag{Name: "file"}, &cli.BoolFlag{Name: "skip-logs"}, &cli.BoolFlag{Name: "dry-run"}, &cli.BoolFlag{Name: "skip-carves"},
 		},
 	}
 	err := cmd.Run(context.Background(), append([]string{"x"}, args...))
@@ -97,6 +98,7 @@ func TestBackupAndRestoreCommands(t *testing.T) {
 	out, info, err = runBackupCommand(t, restoreDatabase, "--file", file)
 	require.NoError(t, err)
 	require.NotContains(t, out+info, "enroll-secret")
+	require.Equal(t, 1, strings.Count(out, "dev (u1)"))
 	var env environments.TLSEnvironment
 	require.NoError(t, db.Conn.First(&env).Error)
 	require.Equal(t, "enroll-secret", env.Secret)
@@ -115,4 +117,44 @@ func TestFailedBackupLeavesNoFile(t *testing.T) {
 		_, _, err = runBackupCommand(t, action)
 		require.ErrorContains(t, err, "--file is required")
 	}
+}
+
+func TestS3CarverSettings(t *testing.T) {
+	old := dbConfigFile
+	t.Cleanup(func() { dbConfigFile = old })
+	for _, name := range []string{"CARVER_TYPE", "CARVER_S3_BUCKET", "CARVER_S3_REGION", "CARVER_S3_KEY_ID", "CARVER_S3_SECRET"} {
+		t.Setenv(name, "")
+	}
+	dbConfigFile = ""
+	s3, err := s3Carver()
+	require.NoError(t, err)
+	require.Nil(t, s3)
+
+	t.Setenv("CARVER_TYPE", "s3")
+	_, err = s3Carver()
+	require.ErrorContains(t, err, "bucket")
+	t.Setenv("CARVER_S3_BUCKET", "from-env")
+	t.Setenv("CARVER_S3_REGION", "eu-west-1")
+	s3, err = s3Carver()
+	require.NoError(t, err)
+	require.Equal(t, "from-env", s3.S3Config.Bucket)
+
+	file := func(text string) string {
+		path := filepath.Join(t.TempDir(), "api.yml")
+		require.NoError(t, os.WriteFile(path, []byte(text), 0o600))
+		return path
+	}
+	dbConfigFile = file("db:\n  type: sqlite\ncarver:\n  type: s3\n  s3:\n    bucket: from-file\n    region: us-east-1\n    accessKey: id\n    secretAccessKey: key\n")
+	s3, err = s3Carver()
+	require.NoError(t, err)
+	require.Equal(t, config.S3Carver{Bucket: "from-file", Region: "us-east-1", AccessKey: "id", SecretAccessKey: "key"}, s3.S3Config)
+	dbConfigFile = file("db:\n  type: sqlite\ncarver:\n  type: db\n")
+	s3, err = s3Carver()
+	require.NoError(t, err)
+	require.Nil(t, s3)
+	// A file with only the database, as for the CLI alone.
+	dbConfigFile = file("db:\n  type: sqlite\n")
+	s3, err = s3Carver()
+	require.NoError(t, err)
+	require.Equal(t, "from-env", s3.S3Config.Bucket)
 }

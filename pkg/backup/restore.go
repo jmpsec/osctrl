@@ -7,12 +7,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	neturl "net/url"
 	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 
 	"github.com/jmpsec/osctrl/pkg/backend"
+	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/migrations"
 )
 
@@ -51,8 +53,8 @@ func supported(m *Manifest) error {
 	return nil
 }
 
-// CheckTarget fails if the database already has osctrl data.
-func CheckTarget(db *gorm.DB) error {
+// checkTarget fails if the database already has osctrl data.
+func checkTarget(db *gorm.DB) error {
 	tables, err := layout()
 	if err != nil {
 		return err
@@ -86,27 +88,54 @@ func countRows(query *gorm.DB) (int, error) {
 	return len(found), err
 }
 
+// RestoreOptions of Restore. Carves is where the blocks of carves that were in S3
+// go. SkipCarves leaves them out. DryRun checks everything and changes nothing.
+// Progress, if set, is called after each table with rows.
+type RestoreOptions struct {
+	Carves     *carves.CarverS3
+	SkipCarves bool
+	DryRun     bool
+	Progress   func(table string, rows int64)
+}
+
 // Restore puts a backup into a database without osctrl data. It checks the whole
 // file before writing. The rows go in together: if it fails, none stay, and it
-// can run again. progress, if set, is called after each table with
-// rows.
-func Restore(ctx context.Context, db *gorm.DB, file io.ReadSeeker, progress func(table string, rows int64)) (*Manifest, error) {
+// can run again.
+func Restore(ctx context.Context, db *gorm.DB, file io.ReadSeeker, opts RestoreOptions) (*Manifest, error) {
 	m, err := Check(file)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := file.Seek(0, io.SeekStart); err != nil {
+	db = db.WithContext(ctx)
+	if err := checkTarget(db); err != nil {
 		return nil, err
 	}
-	db = db.WithContext(ctx)
-	if err := CheckTarget(db); err != nil {
-		return nil, err
+	withCarves := m.CarveFiles != nil && m.CarveFiles.Files > 0 && !opts.SkipCarves
+	if withCarves && opts.Carves == nil {
+		return nil, fmt.Errorf("the backup has %d files of carves that were in S3, and there is no S3 carver to put them: configure one or skip them", m.CarveFiles.Files)
+	}
+	if opts.DryRun {
+		return m, nil
 	}
 	// Creates the tables.
 	if err := migrations.Run(db); err != nil {
 		return nil, err
 	}
-	if err := db.Transaction(func(tx *gorm.DB) error { return load(tx, m, file, progress) }); err != nil {
+	bucket := ""
+	if withCarves {
+		// Before the rows, so that a failure leaves the database empty.
+		bucket = opts.Carves.S3Config.Bucket
+		if err := loadCarves(ctx, opts.Carves, file); err != nil {
+			return nil, err
+		}
+		if opts.Progress != nil {
+			opts.Progress("files of carves in S3", m.CarveFiles.Files)
+		}
+	}
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return nil, err
+	}
+	if err := db.Transaction(func(tx *gorm.DB) error { return load(tx, m, file, bucket, opts.Progress) }); err != nil {
 		return nil, err
 	}
 	// The backup brought its own list of applied migrations, so those added
@@ -114,7 +143,61 @@ func Restore(ctx context.Context, db *gorm.DB, file io.ReadSeeker, progress func
 	return m, migrations.Run(db)
 }
 
-func load(tx *gorm.DB, m *Manifest, file io.Reader, progress func(string, int64)) error {
+// loadCarves stores the blocks of carves in the bucket of s3. Those already there
+// are fine, so it can run again.
+func loadCarves(ctx context.Context, s3 *carves.CarverS3, file io.ReadSeeker) error {
+	if _, err := file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	return readEntries(file, func(name string, data io.Reader) error {
+		escaped, ok := strings.CutPrefix(name, carvePrefix)
+		if !ok {
+			return nil
+		}
+		key, err := neturl.PathUnescape(escaped)
+		if err != nil {
+			return damaged(err)
+		}
+		block, err := io.ReadAll(data)
+		if err != nil {
+			return damaged(err)
+		}
+		return s3.WriteNew(ctx, key, block)
+	})
+}
+
+// moveCarves returns how to change the rows of table for blocks that are now in
+// bucket, or nil for no change.
+func moveCarves(table string, columns []column, bucket string) func(row []any) {
+	at := func(name string) int {
+		return slices.IndexFunc(columns, func(c column) bool { return c.name == name })
+	}
+	data, path, archived := at("data"), at("archive_path"), at("archived")
+	switch {
+	case bucket == "":
+		return nil
+	case table == "carved_blocks" && data >= 0:
+		return func(row []any) {
+			if text, ok := row[data].(string); ok {
+				if _, key, inS3 := carves.SplitS3URL(text); inS3 {
+					row[data] = carves.S3proto + bucket + "/" + key
+				}
+			}
+		}
+	case table == "carved_files" && path >= 0 && archived >= 0:
+		// The file joined from the blocks is not in the backup.
+		return func(row []any) {
+			if text, ok := row[path].(string); ok && strings.HasPrefix(text, carves.S3proto) {
+				row[path], row[archived] = "", false
+			}
+		}
+	}
+	return nil
+}
+
+// load inserts the rows of a backup. bucket is where its files of carves are now,
+// if they moved.
+func load(tx *gorm.DB, m *Manifest, file io.Reader, bucket string, progress func(string, int64)) error {
 	tables, err := layout()
 	if err != nil {
 		return err
@@ -132,11 +215,11 @@ func load(tx *gorm.DB, m *Manifest, file io.Reader, progress func(string, int64)
 		}
 	}
 	err = readEntries(file, func(name string, data io.Reader) error {
-		if name == manifestName {
+		if name == manifestName || strings.HasPrefix(name, carvePrefix) {
 			return nil
 		}
 		table := tableOf(name)
-		rows, err := loadRows(tx, table, columns[table], data)
+		rows, err := loadRows(tx, table, columns[table], moveCarves(table, columns[table], bucket), data)
 		if err != nil {
 			return fmt.Errorf("restore %s: %w", table, err)
 		}
@@ -166,8 +249,9 @@ func tableOf(entry string) string {
 	return table
 }
 
-// loadRows inserts the rows of one entry and returns how many it had.
-func loadRows(tx *gorm.DB, table string, columns []column, data io.Reader) (int64, error) {
+// loadRows inserts the rows of one entry, after change if there is any, and
+// returns how many it had.
+func loadRows(tx *gorm.DB, table string, columns []column, change func(row []any), data io.Reader) (int64, error) {
 	insert := "INSERT INTO " + tx.Statement.Quote(table) + " (" + quoted(tx, columns) + ") VALUES "
 	placeholders := "(" + strings.TrimSuffix(strings.Repeat("?,", len(columns)), ",") + ")"
 	var values []any
@@ -203,6 +287,9 @@ func loadRows(tx *gorm.DB, table string, columns []column, data io.Reader) (int6
 				return loaded, damaged(fmt.Errorf("column %s: %w", columns[i].name, err))
 			}
 			values = append(values, v)
+		}
+		if change != nil {
+			change(values[len(values)-len(columns):])
 		}
 		loaded++
 		if len(values)+len(columns) > maxValues {

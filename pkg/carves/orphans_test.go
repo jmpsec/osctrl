@@ -58,3 +58,50 @@ func TestClassifyOrphansHonoursReferencesAndGrace(t *testing.T) {
 	require.Len(t, orphans, 2)
 	require.Equal(t, []string{"a-old", "c-new"}, []string{orphans[0].Key, orphans[1].Key})
 }
+
+func TestFindOrphansReportsBothDirections(t *testing.T) {
+	fake, client := newFakeS3(t)
+	db := testCarvesDB(t)
+	c := CreateFileCarves(db, config.CarverS3, &CarverS3{S3Config: config.S3Carver{Bucket: "carves"}, Client: client})
+	carveBlocks(t, c, "one", "two", "three")
+	// From when carves were kept in the database: its archive is a local file.
+	require.NoError(t, db.Create(&CarvedFile{Environment: "dev", SessionID: "old", Archived: true, ArchivePath: "/carves/old.tar"}).Error)
+
+	report, err := c.FindOrphans(context.Background(), "dev", time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 3, report.Referenced)
+	require.Equal(t, []string{}, report.Missing)
+	require.Empty(t, report.Orphans)
+
+	delete(fake.objects, "carves/dev:NODE-1:sess-1:2")
+	delete(fake.objects, "carves/dev:NODE-1:sess-1:0")
+	fake.objects["carves/dev:NODE-1:sess-9:0"] = []byte("x")
+	fake.objects["carves/prod:NODE-2:sess-2:0"] = []byte("another environment")
+	report, err = c.FindOrphans(context.Background(), "dev", time.Now())
+	require.NoError(t, err)
+	require.Equal(t, []string{"dev:NODE-1:sess-1:0", "dev:NODE-1:sess-1:2"}, report.Missing)
+	require.Len(t, report.Orphans, 1)
+	require.Equal(t, "dev:NODE-1:sess-9:0", report.Orphans[0].Key)
+}
+
+func TestReadURLAndWriteNew(t *testing.T) {
+	ctx := context.Background()
+	fake, client := newFakeS3(t)
+	c := &CarverS3{S3Config: config.S3Carver{Bucket: "carves"}, Client: client}
+	require.NoError(t, c.WriteNew(ctx, "dev:N:s:0", []byte("first")))
+	require.NoError(t, c.WriteNew(ctx, "dev:N:s:0", []byte("first")))
+	require.ErrorContains(t, c.WriteNew(ctx, "dev:N:s:0", []byte("second")), "different")
+	require.Equal(t, "first", string(fake.objects["carves/dev:N:s:0"]))
+	fake.objects["older/dev:N:s:1"] = []byte("in another bucket")
+
+	data, err := c.ReadURL(ctx, "s3://carves/dev:N:s:0")
+	require.NoError(t, err)
+	require.Equal(t, "first", string(data))
+	data, err = c.ReadURL(ctx, "s3://older/dev:N:s:1")
+	require.NoError(t, err)
+	require.Equal(t, "in another bucket", string(data))
+	for _, url := range []string{"s3://carves/none", "s3://carves", "aGVsbG8="} {
+		_, err = c.ReadURL(ctx, url)
+		require.ErrorIs(t, err, ErrObjectNotFound, url)
+	}
+}

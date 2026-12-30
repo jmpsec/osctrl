@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"sort"
 	"time"
 
@@ -31,20 +33,23 @@ type OrphanObject struct {
 	LastModified time.Time `json:"last_modified"`
 }
 
-// OrphanReport is the result of one environment-scoped orphan scan.
+// OrphanReport is the result of one environment-scoped orphan scan. Missing are
+// the keys that carve rows reference and S3 does not have.
 type OrphanReport struct {
 	Environment string         `json:"environment"`
 	Scanned     int            `json:"scanned"`
 	Referenced  int            `json:"referenced"`
 	Orphans     []OrphanObject `json:"orphans"`
+	Missing     []string       `json:"missing"`
 }
 
 // FindOrphans lists S3 objects for environment and reports those whose keys are
-// not referenced by any carve metadata row. Objects newer than olderThan are
+// not referenced by any carve metadata row, and the keys rows reference that are
+// not in the list. Objects newer than olderThan are
 // ignored so an in-flight upload is not reported; pass a zero time to disable
 // that grace period. The scan is read-only.
 func (c *Carves) FindOrphans(ctx context.Context, environment string, olderThan time.Time) (OrphanReport, error) {
-	report := OrphanReport{Environment: environment, Orphans: []OrphanObject{}}
+	report := OrphanReport{Environment: environment, Orphans: []OrphanObject{}, Missing: []string{}}
 	if c == nil || c.DB == nil {
 		return report, fmt.Errorf("carve orphan scan: manager is not initialized")
 	}
@@ -55,17 +60,23 @@ func (c *Carves) FindOrphans(ctx context.Context, environment string, olderThan 
 		return report, ErrOrphanScanUnsupported
 	}
 
-	objects, err := c.S3.ListObjects(ctx, environment+":")
-	if err != nil {
-		return report, fmt.Errorf("list s3 carve objects: %w", err)
-	}
+	// The rows first: a block is uploaded before its row is stored, so one that
+	// arrives in between is a recent object without a row, not a missing one.
 	referenced, err := c.referencedS3Keys(environment)
 	if err != nil {
 		return report, err
 	}
+	objects, err := c.S3.ListObjects(ctx, environment+":")
+	if err != nil {
+		return report, fmt.Errorf("list s3 carve objects: %w", err)
+	}
 
 	report.Scanned = len(objects)
 	report.Referenced, report.Orphans = classifyOrphans(objects, referenced, olderThan)
+	for _, object := range objects {
+		delete(referenced, object.Key)
+	}
+	report.Missing = append(report.Missing, slices.Sorted(maps.Keys(referenced))...)
 	return report, nil
 }
 
@@ -106,7 +117,7 @@ func (c *Carves) referencedS3Keys(environment string) (map[string]struct{}, erro
 
 	var archivePaths []string
 	if err := c.DB.Unscoped().Model(&CarvedFile{}).
-		Where("environment = ? AND archive_path <> ''", environment).
+		Where("environment = ? AND archive_path LIKE ?", environment, S3proto+"%").
 		Pluck("archive_path", &archivePaths).Error; err != nil {
 		return nil, fmt.Errorf("load referenced carve archives: %w", err)
 	}
