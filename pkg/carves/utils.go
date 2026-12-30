@@ -52,6 +52,13 @@ func S3URLtoKey(s3url, bucket string) string {
 	return strings.TrimPrefix(s3url, fmt.Sprintf(S3proto+"%s/", bucket))
 }
 
+// SplitS3URL returns the bucket and key of a s3:// URL.
+func SplitS3URL(s3url string) (bucket, key string, ok bool) {
+	path, isS3 := strings.CutPrefix(s3url, S3proto)
+	bucket, key, _ = strings.Cut(path, "/")
+	return bucket, key, isS3 && bucket != "" && key != ""
+}
+
 // Function to generate a local file for carve archives
 func GenerateArchiveName(carve CarvedFile) string {
 	cPath := strings.ReplaceAll(strings.ReplaceAll(carve.Path, "/", "-"), "\\", "-")

@@ -1,8 +1,9 @@
 // Package backup copies the osctrl database to one file and back.
 //
-// The file is a gzipped tar of JSON lines, one array per row, and a manifest at
-// the end. It does not depend on the database it came from, so a backup of one
-// supported database can be restored into another.
+// The file is a gzipped tar of JSON lines, one array per row, then the blocks of
+// carves that are in S3, and a manifest at the end. It does not depend on the
+// database it came from, so a backup of one supported database can be restored
+// into another.
 package backup
 
 import (
@@ -19,11 +20,14 @@ import (
 	"hash"
 	"io"
 	"maps"
+	neturl "net/url"
 	"slices"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
 
+	"github.com/jmpsec/osctrl/pkg/carves"
 	"github.com/jmpsec/osctrl/pkg/config"
 )
 
@@ -31,6 +35,8 @@ const (
 	// formatVersion changes when an older osctrl could not read the file.
 	formatVersion = 1
 	manifestName  = "manifest.json"
+	// carvePrefix starts the names of the blocks of carves that were in S3.
+	carvePrefix = "carves/"
 	// chunkBytes is about how much of a table goes in one entry of the file,
 	// and so in memory.
 	chunkBytes = 4 << 20
@@ -50,6 +56,7 @@ type Manifest struct {
 	Skipped      []string      `json:"skipped_tables"`
 	Warnings     []string      `json:"warnings"`
 	Tables       []Table       `json:"tables"`
+	CarveFiles   *CarveFiles   `json:"carve_files,omitempty"`
 }
 
 // Environment is an environment in a backup.
@@ -66,10 +73,20 @@ type Table struct {
 	SHA256  string   `json:"sha256"`
 }
 
-// Options of Write. Progress, if set, is called after each table with rows.
+// CarveFiles are the blocks of carves in S3 that a backup has. SHA256 is of
+// their names and contents.
+type CarveFiles struct {
+	Files  int64  `json:"files"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+}
+
+// Options of Write. Without Carves, the files of carves in S3 are left out.
+// Progress, if set, is called after each table with rows.
 type Options struct {
 	Version  string
 	SkipLogs bool
+	Carves   *carves.CarverS3
 	Progress func(table string, rows int64)
 }
 
@@ -132,12 +149,8 @@ func Write(ctx context.Context, db *gorm.DB, out io.Writer, opts Options) (*Mani
 		}
 	}
 	if slices.Contains(exists, "carved_blocks") {
-		var inS3 int64
-		if err := tx.Table("carved_blocks").Where("carver = ?", config.CarverS3).Distinct("session_id").Count(&inS3).Error; err != nil {
-			return nil, fmt.Errorf("count carves in S3: %w", err)
-		}
-		if inS3 > 0 {
-			m.Warnings = append(m.Warnings, fmt.Sprintf("the files of %d carves are in S3 and not in the backup", inS3))
+		if err := writeCarves(ctx, tx, w, m, opts); err != nil {
+			return nil, err
 		}
 	}
 
@@ -152,6 +165,60 @@ func Write(ctx context.Context, db *gorm.DB, out io.Writer, opts Options) (*Mani
 		return nil, err
 	}
 	return m, gz.Close()
+}
+
+// writeCarves copies the blocks that are in S3. The files joined from them for
+// download are left out, since osctrl makes them again.
+func writeCarves(ctx context.Context, tx *gorm.DB, w *tar.Writer, m *Manifest, opts Options) error {
+	blocks := tx.Table("carved_blocks").Where("carver = ?", config.CarverS3).Session(&gorm.Session{})
+	if opts.Carves == nil {
+		var inS3 int64
+		if err := blocks.Distinct("session_id").Count(&inS3).Error; err != nil {
+			return fmt.Errorf("count carves in S3: %w", err)
+		}
+		if inS3 > 0 {
+			m.Warnings = append(m.Warnings, fmt.Sprintf("the files of %d carves are in S3 and not in the backup", inS3))
+		}
+		return nil
+	}
+	var urls []string
+	if err := blocks.Distinct("data").Order("data").Pluck("data", &urls).Error; err != nil {
+		return fmt.Errorf("list carves in S3: %w", err)
+	}
+	// Everything is read from the database: do not hold it while downloading.
+	tx.Rollback()
+	files := &CarveFiles{}
+	sum := sha256.New()
+	var missing []string
+	// ponytail: one at a time; download several at once if it is ever too slow.
+	for _, url := range urls {
+		data, err := opts.Carves.ReadURL(ctx, url)
+		if errors.Is(err, carves.ErrObjectNotFound) {
+			missing = append(missing, url)
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("back up carves: %w", err)
+		}
+		_, key, _ := carves.SplitS3URL(url)
+		name := carvePrefix + neturl.PathEscape(key)
+		if err := writeEntry(w, name, data); err != nil {
+			return err
+		}
+		files.Files++
+		files.Bytes += int64(len(data))
+		sum.Write([]byte(name))
+		sum.Write(data)
+	}
+	files.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	m.CarveFiles = files
+	if len(missing) > 0 {
+		m.Warnings = append(m.Warnings, fmt.Sprintf("%d files of carves are missing in S3, the first is %s", len(missing), missing[0]))
+	}
+	if opts.Progress != nil && files.Files > 0 {
+		opts.Progress("files of carves in S3", files.Files)
+	}
+	return nil
 }
 
 func writeEntry(w *tar.Writer, name string, data []byte) error {
@@ -222,6 +289,7 @@ func Check(r io.Reader) (*Manifest, error) {
 		sum  hash.Hash
 	}
 	tables := map[string]*found{}
+	files, sum := CarveFiles{}, sha256.New()
 	var m *Manifest
 	err := readEntries(r, func(name string, data io.Reader) error {
 		if m != nil {
@@ -232,6 +300,16 @@ func Check(r io.Reader) (*Manifest, error) {
 			if err := json.NewDecoder(data).Decode(m); err != nil {
 				return fmt.Errorf("the backup is damaged: read its manifest: %w", err)
 			}
+			return nil
+		}
+		if strings.HasPrefix(name, carvePrefix) {
+			sum.Write([]byte(name))
+			n, err := io.Copy(sum, data)
+			if err != nil {
+				return damaged(err)
+			}
+			files.Files++
+			files.Bytes += n
 			return nil
 		}
 		table := tableOf(name)
@@ -266,6 +344,14 @@ func Check(r io.Reader) (*Manifest, error) {
 	}
 	if len(tables) > 0 {
 		return nil, fmt.Errorf("the backup is damaged: it has rows of tables missing from its manifest: %v", slices.Sorted(maps.Keys(tables)))
+	}
+	want := CarveFiles{SHA256: hex.EncodeToString(sha256.New().Sum(nil))}
+	if m.CarveFiles != nil {
+		want = *m.CarveFiles
+	}
+	files.SHA256 = hex.EncodeToString(sum.Sum(nil))
+	if files != want {
+		return nil, errors.New("the backup is damaged: the files of carves are not those it was made with")
 	}
 	return m, nil
 }

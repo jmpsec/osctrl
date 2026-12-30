@@ -553,7 +553,7 @@ func init() {
 				{
 					Name:    "orphans",
 					Aliases: []string{"o"},
-					Usage:   "Report S3 carve objects with no matching metadata (API mode only)",
+					Usage:   "Report S3 carve objects with no matching metadata, and carves whose objects are missing (API mode only)",
 					Flags: []cli.Flag{
 						&cli.StringFlag{
 							Name:    "env",
@@ -636,7 +636,7 @@ func init() {
 		},
 		{
 			Name:  "backup",
-			Usage: "Copy the database to a file (with --db). The file holds every secret of osctrl",
+			Usage: "Copy the database, and carves in S3, to a file (with --db). The file holds every secret of osctrl",
 			Flags: []cli.Flag{
 				&cli.StringFlag{
 					Name:    "file",
@@ -646,6 +646,10 @@ func init() {
 				&cli.BoolFlag{
 					Name:  "skip-logs",
 					Usage: "Leave out the osquery status, result and query logs",
+				},
+				&cli.BoolFlag{
+					Name:  "skip-carves",
+					Usage: "Leave out the files of carves in S3",
 				},
 			},
 			Action: cliWrapperDBConn(backupDatabase),
@@ -662,6 +666,10 @@ func init() {
 				&cli.BoolFlag{
 					Name:  "dry-run",
 					Usage: "Check the file and the database, and change nothing",
+				},
+				&cli.BoolFlag{
+					Name:  "skip-carves",
+					Usage: "Do not put the files of carves back in S3",
 				},
 			},
 			Action: cliWrapperDBConn(restoreDatabase),

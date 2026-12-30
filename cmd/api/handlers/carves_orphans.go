@@ -20,10 +20,10 @@ const (
 // CarveOrphansHandler - GET /api/v1/carves/{env}/orphans
 //
 // Reports S3 carve objects that no carved_files or carved_blocks row
-// references. The scan is read-only and ignores objects newer than the grace
+// references, and objects those rows reference that S3 does not have. The scan is read-only and ignores objects newer than the grace
 // period so in-flight uploads are not reported.
 // @Summary List orphaned carve objects
-// @Description Reports S3 carve objects with no matching carve metadata row.
+// @Description Reports S3 carve objects with no matching carve metadata row, and those that carve rows reference but S3 does not have.
 // @Tags carves
 // @Produce json
 // @Param env path string true "Environment name or UUID"

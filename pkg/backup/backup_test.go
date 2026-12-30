@@ -192,7 +192,7 @@ func write(t *testing.T, db *gorm.DB, opts Options) ([]byte, *Manifest) {
 }
 
 func restore(db *gorm.DB, file []byte) error {
-	_, err := Restore(context.Background(), db, bytes.NewReader(file), nil)
+	_, err := Restore(context.Background(), db, bytes.NewReader(file), RestoreOptions{})
 	return err
 }
 
@@ -305,6 +305,10 @@ func TestManifest(t *testing.T) {
 	require.NotContains(t, string(raw), "enroll-secret")
 
 	target := emptyDB(t, "sqlite")
+	dry, err := Restore(context.Background(), target, bytes.NewReader(file), RestoreOptions{DryRun: true})
+	require.NoError(t, err)
+	require.Equal(t, checked, dry)
+	require.False(t, target.Migrator().HasTable("tls_environments"))
 	require.NoError(t, restore(target, file))
 	require.Zero(t, count(t, target, "osquery_status_data"))
 	require.EqualValues(t, 1, count(t, target, "tls_environments"))
@@ -321,7 +325,8 @@ func TestRestoreLeavesADatabaseInUseAlone(t *testing.T) {
 	require.NoError(t, target.Create(&environments.TLSEnvironment{UUID: "mine", Name: "mine"}).Error)
 	file, _ := write(t, source, Options{})
 	require.ErrorContains(t, restore(target, file), "tls_environments")
-	require.ErrorContains(t, CheckTarget(target), "tls_environments")
+	_, err := Restore(context.Background(), target, bytes.NewReader(file), RestoreOptions{DryRun: true})
+	require.ErrorContains(t, err, "tls_environments")
 	require.EqualValues(t, 1, count(t, target, "tls_environments"))
 	require.Zero(t, count(t, target, "osquery_nodes"))
 }
@@ -350,13 +355,13 @@ func TestInterruptedRestoreCanRunAgain(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			done := 0
-			_, err := Restore(ctx, target, bytes.NewReader(file), func(string, int64) {
+			_, err := Restore(ctx, target, bytes.NewReader(file), RestoreOptions{Progress: func(string, int64) {
 				if done++; done == 40 { // of more than 90
 					cancel()
 				}
-			})
+			}})
 			require.ErrorIs(t, err, context.Canceled)
-			require.NoError(t, CheckTarget(target))
+			require.NoError(t, checkTarget(target))
 			require.NoError(t, restore(target, file))
 			require.EqualValues(t, rowsPerTable, count(t, target, "osquery_nodes"))
 		})

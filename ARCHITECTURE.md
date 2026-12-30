@@ -117,7 +117,7 @@ Keep `query_metadata_retention_days` at least as long as `log_retention_days`, o
 
 The safe upgrade defaults keep logs, carves, query metadata, and sessions forever; Santa events remain at 30 days. Operators should enable retention explicitly after reviewing their storage and compliance requirements.
 
-For the S3 carver, `GET /api/v1/carves/{env}/orphans` and `osctrl-cli carve orphans --env <env>` report objects whose keys are not referenced by `carved_blocks` or archived `carved_files` rows. The scan is report-only, scoped to the environment prefix, and ignores objects newer than `--grace` seconds (default 3600) so in-flight uploads are not reported.
+For the S3 carver, `GET /api/v1/carves/{env}/orphans` and `osctrl-cli carve orphans --env <env>` report objects whose keys are not referenced by `carved_blocks` or archived `carved_files` rows, and the reverse: keys those rows reference that S3 does not have. The scan is report-only, scoped to the environment prefix, and ignores objects newer than `--grace` seconds (default 3600) so in-flight uploads are not reported.
 
 ## Startup Flow
 
@@ -656,7 +656,8 @@ Redis-only state such as activity rollups, query-dispatch hints, and alert coold
 
 - `backup` reads everything in one read-only, repeatable-read transaction. Tables of disabled features that do not exist are left out.
 - `restore` checks the whole file, refuses a database with osctrl rows, creates the tables with the migrations, loads the rows in one transaction, and runs the migrations again. The second run applies those that are newer than the backup to its rows, so a migration must cope with having run on empty tables first.
-- Both exist only in `osctrl-cli --db`. There is no API route, because a backup holds every secret. Carves in S3 are not copied. See the [guide](./docs/backup.md).
+- Blocks of carves in S3 are copied after the transaction ends, as `carves/<key>` entries. `restore` uploads them before it loads the rows, never replaces an object, and points the rows at the configured bucket. The archive joined from the blocks is not copied: its record is cleared, and the next download makes it again.
+- Both exist only in `osctrl-cli --db`. There is no API route, because a backup holds every secret. See the [guide](./docs/backup.md).
 
 ## Deployment Notes
 

@@ -26,7 +26,7 @@ import (
 
 // fakeS3 is a minimal path-style S3 endpoint covering the calls the carver
 // makes: PutObject, CreateMultipartUpload, UploadPartCopy,
-// CompleteMultipartUpload and GetObject.
+// CompleteMultipartUpload, GetObject and ListObjectsV2.
 type fakeS3 struct {
 	mu      sync.Mutex
 	objects map[string][]byte         // "bucket/key" -> body
@@ -73,6 +73,11 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		f.parts[q.Get("uploadId")][part] = data
 		fmt.Fprintf(w, `<CopyPartResult><ETag>"etag-%d"</ETag></CopyPartResult>`, part)
 	case r.Method == http.MethodPut:
+		if _, ok := f.objects[obj]; ok && r.Header.Get("If-None-Match") == "*" {
+			w.WriteHeader(http.StatusPreconditionFailed)
+			fmt.Fprint(w, `<Error><Code>PreconditionFailed</Code></Error>`)
+			return
+		}
 		body, _ := io.ReadAll(r.Body)
 		f.objects[obj] = body
 		w.Header().Set("ETag", `"etag"`)
@@ -88,10 +93,19 @@ func (f *fakeS3) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		f.objects[obj] = buf.Bytes()
 		fmt.Fprintf(w, `<CompleteMultipartUploadResult><Key>%s</Key></CompleteMultipartUploadResult>`, obj)
+	case r.Method == http.MethodGet && q.Has("list-type"):
+		fmt.Fprint(w, `<ListBucketResult>`)
+		for name, data := range f.objects {
+			if key, ok := strings.CutPrefix(name, strings.TrimSuffix(obj, "/")+"/"); ok && strings.HasPrefix(key, q.Get("prefix")) {
+				fmt.Fprintf(w, `<Contents><Key>%s</Key><Size>%d</Size><LastModified>2026-01-01T00:00:00Z</LastModified></Contents>`, key, len(data))
+			}
+		}
+		fmt.Fprint(w, `</ListBucketResult>`)
 	case r.Method == http.MethodGet:
 		data, ok := f.objects[obj]
 		if !ok {
-			http.Error(w, "not found", http.StatusNotFound)
+			w.WriteHeader(http.StatusNotFound)
+			fmt.Fprint(w, `<Error><Code>NoSuchKey</Code></Error>`)
 			return
 		}
 		_, _ = w.Write(data)

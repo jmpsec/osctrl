@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/carves"
@@ -243,8 +244,14 @@ func listCarveOrphans(ctx context.Context, cmd *cli.Command) error {
 			}
 		}
 		w.Flush()
+		if len(report.Missing) > 0 {
+			fmt.Fprintf(os.Stderr, "⚠️  %d carve objects are missing in S3: list them with -o json\n", len(report.Missing))
+		}
 		return w.Error()
 	case prettyFormat:
+		if len(report.Missing) > 0 {
+			fmt.Printf("⚠️  %d carve objects are missing in S3:\n  %s\n", len(report.Missing), strings.Join(report.Missing, "\n  "))
+		}
 		if len(report.Orphans) == 0 {
 			fmt.Printf("No orphaned carve objects in %s (%d scanned, %d referenced)\n", report.Environment, report.Scanned, report.Referenced)
 			return nil

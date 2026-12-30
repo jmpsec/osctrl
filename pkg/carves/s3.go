@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -211,6 +212,59 @@ func (carveS3 *CarverS3) DeleteKey(key string) error {
 	})
 	if err != nil {
 		return fmt.Errorf("delete s3 object %s - %w", key, err)
+	}
+	return nil
+}
+
+// ErrObjectNotFound is returned by ReadURL when nothing is stored at the URL.
+var ErrObjectNotFound = errors.New("object not found in s3")
+
+// ReadURL returns the content of an s3:// URL from a carve row.
+func (carveS3 *CarverS3) ReadURL(ctx context.Context, s3url string) ([]byte, error) {
+	bucket, key, ok := SplitS3URL(s3url)
+	if !ok {
+		return nil, fmt.Errorf("%w: %q is not an s3 url", ErrObjectNotFound, s3url)
+	}
+	output, err := carveS3.Client.GetObject(ctx, &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
+	if err != nil {
+		var missing *awsTypes.NoSuchKey
+		if errors.As(err, &missing) {
+			return nil, fmt.Errorf("%w: %s", ErrObjectNotFound, s3url)
+		}
+		return nil, fmt.Errorf("read %s - %w", s3url, err)
+	}
+	defer output.Body.Close()
+	data, err := io.ReadAll(output.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read %s - %w", s3url, err)
+	}
+	return data, nil
+}
+
+// WriteNew stores data at key in the carve bucket. It never replaces an object:
+// one with the same data is fine, and a different one is an error.
+func (carveS3 *CarverS3) WriteNew(ctx context.Context, key string, data []byte) error {
+	_, err := carveS3.Client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket:      aws.String(carveS3.S3Config.Bucket),
+		Key:         aws.String(key),
+		Body:        bytes.NewReader(data),
+		ContentType: aws.String(http.DetectContentType(data)),
+		IfNoneMatch: aws.String("*"),
+	})
+	var refused interface{ ErrorCode() string }
+	if errors.As(err, &refused) && refused.ErrorCode() == "PreconditionFailed" {
+		s3url := fmt.Sprintf(S3URL, carveS3.S3Config.Bucket, key)
+		stored, err := carveS3.ReadURL(ctx, s3url)
+		if err != nil {
+			return err
+		}
+		if !bytes.Equal(stored, data) {
+			return fmt.Errorf("%s already exists and is different", s3url)
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("write %s to s3 - %w", key, err)
 	}
 	return nil
 }
