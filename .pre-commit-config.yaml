@@ -31,6 +31,13 @@ repos:
 
   - repo: local
     hooks:
+      # Finds changes that break the code or the tests of other folders.
+      - id: go-vet
+        name: go vet
+        entry: go vet ./...
+        language: system
+        types: [go]
+        pass_filenames: false
       # One go test for all the changed packages. The go-unit-tests hook of
       # pre-commit-golang splits the files in groups of four and tests the
       # packages of each group, so it ran the same package several times.
@@ -44,5 +51,8 @@ repos:
   - repo: https://github.com/golangci/golangci-lint
     rev: v2.14.0
     hooks:
+      # Only the changed folders: the hook reports problems on changed lines
+      # alone, but checked the whole repository to find them.
       - id: golangci-lint
-        args: [--config=.golangci.yml]
+        entry: sh -c 'golangci-lint run --new-from-rev HEAD --fix $(printf "./%s\n" "$@" | xargs -n1 dirname | sort -u)' --
+        pass_filenames: true
