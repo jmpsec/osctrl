@@ -96,6 +96,8 @@ start_target() {
     grep -Eq '^  jwtSecret: "[0-9a-f]{64}"$' /opt/osctrl/config/api.yml || fail "no JWT secret in api.yml"
     test "$(stat -c '%U %a' /run/osctrl-enroll/osctrl.secret)" = "osctrl 600" || fail "enroll secret is not osctrl 600"
     until_ok 30 curl -fsSk https://127.0.0.1:8444/ || fail "the web UI did not answer"
+    # nginx serves the UI before osctrl-api listens, and an active unit may not yet.
+    until_ok 30 curl -fsSk https://127.0.0.1:8444/api/v1/checks-no-auth || fail "osctrl-api did not answer through the web UI"
     ok "osctrl.target: database, keys, schema, environment, enrollment and services active"
 }
 
