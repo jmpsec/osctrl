@@ -119,14 +119,21 @@ jobs:
           name: packages
           path: new
 
-      - name: Download the latest release's DEB packages
+      - name: Download the previous release's DEB packages
         if: matrix.upgrade
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
           mkdir -p old
-          gh release download --repo "${GITHUB_REPOSITORY}" --dir old --pattern '*.deb'
+          # Not the release GitHub marks Latest: on a tag run that can be the
+          # tag's own release, still without assets.
+          tag=$(gh api "repos/${GITHUB_REPOSITORY}/releases" --jq '
+            [.[] | select((.draft or .prerelease | not) and .tag_name != env.GITHUB_REF_NAME
+              and any(.assets[]; .name | endswith(".deb")))]
+            | max_by(.published_at).tag_name // error("no earlier release with DEB packages")')
+          echo "Upgrading from ${tag}"
+          gh release download "${tag}" --repo "${GITHUB_REPOSITORY}" --dir old --pattern '*.deb'
           ls old
 
       - name: Build the systemd container image
