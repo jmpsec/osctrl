@@ -6,7 +6,6 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/config"
@@ -15,6 +14,7 @@ import (
 	"github.com/jmpsec/osctrl/pkg/fileexplorer"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/queries"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -27,7 +27,7 @@ func TestSessionHintsReduceSQLAndFollowSessionLifecycle(t *testing.T) {
 	}
 	for _, kind := range []string{"console", "fileexplorer"} {
 		t.Run(kind, func(t *testing.T) {
-			client := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
+			client := cache.NewClient(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1}), "")
 			t.Cleanup(func() { _ = client.Close() })
 			require.NoError(t, client.Ping(context.Background()).Err())
 			db, err := gorm.Open(sqlite.Open(":memory:"), &gorm.Config{})

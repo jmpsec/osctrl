@@ -5,7 +5,8 @@ import (
 	"errors"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -20,7 +21,7 @@ import (
 // the DB. We only cache the empty result because non-empty results are
 // rare and the query SQL itself can be large.
 type QueryDispatchCache struct {
-	client *redis.Client
+	client *cache.Client
 	ttl    time.Duration
 }
 
@@ -33,7 +34,7 @@ const DefaultQueryDispatchTTL = 2 * time.Minute
 
 // NewQueryDispatchCache creates a Redis-backed cache for query dispatch.
 // Pass nil to disable caching (tests, standalone mode).
-func NewQueryDispatchCache(client *redis.Client, ttl time.Duration) *QueryDispatchCache {
+func NewQueryDispatchCache(client *cache.Client, ttl time.Duration) *QueryDispatchCache {
 	if ttl <= 0 {
 		ttl = DefaultQueryDispatchTTL
 	}
@@ -47,7 +48,7 @@ func (c *QueryDispatchCache) HasNoPendingQueries(ctx context.Context, nodeID uin
 	if c == nil || c.client == nil {
 		return false, nil
 	}
-	val, err := c.client.Get(ctx, cacheKey(nodeID)).Bytes()
+	val, err := c.client.Get(ctx, c.client.Key(cacheKey(nodeID))).Bytes()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
 			return false, nil
@@ -75,7 +76,7 @@ func (c *QueryDispatchCache) read(ctx context.Context, nodeID uint, lookup func(
 	var result QueryReadQueries
 	var accelerate, loaded bool
 	var lookupErr error
-	key := cacheKey(nodeID)
+	key := c.client.Key(cacheKey(nodeID))
 	err = c.client.Watch(ctx, func(tx *redis.Tx) error {
 		value, err := tx.Get(ctx, key).Result()
 		if err != nil && !errors.Is(err, redis.Nil) {
@@ -113,7 +114,7 @@ func (c *QueryDispatchCache) Invalidate(ctx context.Context, nodeID uint) {
 	}
 	// DEL on an absent key does not invalidate WATCH. SET also fences readers
 	// that started their SQL lookup with a cache miss.
-	if err := c.client.Set(ctx, cacheKey(nodeID), "0", c.ttl).Err(); err != nil {
+	if err := c.client.Set(ctx, c.client.Key(cacheKey(nodeID)), "0", c.ttl).Err(); err != nil {
 		log.Debug().Err(err).Uint("node_id", nodeID).Msg("query dispatch cache: invalidate failed")
 	}
 }
@@ -127,7 +128,7 @@ func (c *QueryDispatchCache) InvalidateMany(ctx context.Context, nodeIDs []uint)
 	}
 	pipe := c.client.Pipeline()
 	for _, id := range nodeIDs {
-		pipe.Set(ctx, cacheKey(id), "0", c.ttl)
+		pipe.Set(ctx, c.client.Key(cacheKey(id)), "0", c.ttl)
 	}
 	if _, err := pipe.Exec(ctx); err != nil {
 		log.Debug().Err(err).Int("count", len(nodeIDs)).Msg("query dispatch cache: invalidate many failed")

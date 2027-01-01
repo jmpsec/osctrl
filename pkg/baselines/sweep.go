@@ -8,9 +8,10 @@ import (
 	"strconv"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -293,18 +294,18 @@ const redisLockTTL = 2 * time.Minute
 func redisLockKey() string { return "osctrl:baselines:sweep" }
 
 type redisLocker struct {
-	client *redis.Client
+	client *cache.Client
 	token  string
 }
 
 // NewRedisLocker returns a Redis lock shared by all osctrl-tls replicas.
-func NewRedisLocker(client *redis.Client) Locker {
+func NewRedisLocker(client *cache.Client) Locker {
 	return &redisLocker{client: client}
 }
 
 func (l *redisLocker) Acquire(ctx context.Context) bool {
 	token := strconv.FormatUint(rand.Uint64(), 36)
-	ok, err := l.client.SetNX(ctx, redisLockKey(), token, redisLockTTL).Result()
+	ok, err := l.client.SetNX(ctx, l.client.Key(redisLockKey()), token, redisLockTTL).Result()
 	if err != nil {
 		log.Warn().Err(err).Msg("baselines: sweep lock unavailable, skipping")
 		return false
@@ -322,7 +323,7 @@ func (l *redisLocker) Release(ctx context.Context) {
 	if l.token == "" {
 		return
 	}
-	if err := releaseScript.Run(ctx, l.client, []string{redisLockKey()}, l.token).Err(); err != nil && !errors.Is(err, redis.Nil) {
+	if err := releaseScript.Run(ctx, l.client, []string{l.client.Key(redisLockKey())}, l.token).Err(); err != nil && !errors.Is(err, redis.Nil) {
 		log.Warn().Err(err).Msg("baselines: releasing the sweep lock failed; it expires on its own")
 	}
 	l.token = ""

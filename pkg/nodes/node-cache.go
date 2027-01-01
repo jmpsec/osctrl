@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"gorm.io/gorm"
 )
@@ -53,7 +52,7 @@ func NewNodeCache(nodes *NodeManager) *NodeCache {
 }
 
 // NewRedisNodeCache creates a node cache shared through Redis.
-func NewRedisNodeCache(nodes *NodeManager, client *redis.Client) *NodeCache {
+func NewRedisNodeCache(nodes *NodeManager, client *cache.Client) *NodeCache {
 	return &NodeCache{
 		redisCache: cache.NewRedisJSONCache[OsqueryNode](client, redisNodeCacheName),
 		nodes:      nodes,

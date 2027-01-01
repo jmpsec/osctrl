@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/backend"
 	"github.com/jmpsec/osctrl/pkg/cache"
 )
@@ -64,7 +63,7 @@ func NewEnvCache(envs EnvManager) *EnvCache {
 }
 
 // NewRedisEnvCache creates a Redis-backed environment cache.
-func NewRedisEnvCache(envs EnvManager, client *redis.Client) *EnvCache {
+func NewRedisEnvCache(envs EnvManager, client *cache.Client) *EnvCache {
 	return &EnvCache{
 		redisCache: cache.NewRedisJSONCache[TLSEnvironment](client, redisEnvCacheName),
 		envs:       envs,

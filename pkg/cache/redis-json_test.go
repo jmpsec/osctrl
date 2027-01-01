@@ -13,7 +13,7 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -77,14 +77,14 @@ func TestRedisJSONCacheGetStaleMissingKey(t *testing.T) {
 	require.False(t, ok)
 }
 
-func newRedisJSONTestClient(t *testing.T) (*redis.Client, *redisJSONFakeStore) {
+func newRedisJSONTestClient(t *testing.T) (*Client, *redisJSONFakeStore) {
 	t.Helper()
 
 	store := &redisJSONFakeStore{
 		values:  make(map[string][]byte),
 		expires: make(map[string]time.Duration),
 	}
-	client := redis.NewClient(&redis.Options{
+	client := NewClient(redis.NewClient(&redis.Options{
 		Addr:     "fake-redis",
 		PoolSize: 1,
 		Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -92,7 +92,7 @@ func newRedisJSONTestClient(t *testing.T) (*redis.Client, *redisJSONFakeStore) {
 			go serveRedisJSONFake(serverConn, store)
 			return clientConn, nil
 		},
-	})
+	}), "")
 
 	t.Cleanup(func() {
 		_ = client.Close()
@@ -180,7 +180,9 @@ func handleRedisJSONFakeCommand(conn net.Conn, store *redisJSONFakeStore, args [
 		return err
 
 	default:
-		return fmt.Errorf("unsupported command %q", args[0])
+		// Like a real server: the client's optional setup commands may fail.
+		_, err := fmt.Fprintf(conn, "-ERR unknown command %q\r\n", args[0])
+		return err
 	}
 }
 

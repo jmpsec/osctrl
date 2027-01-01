@@ -8,9 +8,10 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/tags"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -195,7 +196,7 @@ func TestSweepSkipsWhenLockHeld(t *testing.T) {
 	f := newFixture(t)
 	f.evidence(f.node("BAD"), "gpu", `[{"driver":"550.54"}]`, time.Minute)
 	f.baseline("drivers", "gpu", gpuExpected, 0)
-	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()}), "")
 	other := NewRedisLocker(client)
 	require.True(t, other.Acquire(context.Background()))
 	called := false
@@ -208,7 +209,7 @@ func TestSweepSkipsWhenLockHeld(t *testing.T) {
 }
 
 func TestRedisLockerExclusive(t *testing.T) {
-	client := redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()}), "")
 	ctx := context.Background()
 	a, b := NewRedisLocker(client), NewRedisLocker(client)
 	require.True(t, a.Acquire(ctx))

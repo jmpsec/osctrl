@@ -1,17 +1,17 @@
 package handlers
 
 import (
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
+	"github.com/alicebob/miniredis/v2"
 	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/config"
 )
@@ -60,24 +60,7 @@ func TestReadyzHandlerSucceedsWithDatabaseAndRedis(t *testing.T) {
 	db, err := gorm.Open(sqlite.Open("file:"+t.Name()+"?mode=memory"), &gorm.Config{})
 	require.NoError(t, err)
 
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
-	go func() {
-		for {
-			conn, err := listener.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				defer conn.Close()
-				buf := make([]byte, 64)
-				_, _ = conn.Read(buf)
-				_, _ = conn.Write([]byte("+PONG\r\n"))
-			}()
-		}
-	}()
-	redisManager := &cache.RedisManager{Client: redis.NewClient(&redis.Options{Addr: listener.Addr().String()})}
+	redisManager := &cache.RedisManager{Client: cache.NewClient(redis.NewClient(&redis.Options{Addr: miniredis.RunT(t).Addr()}), "")}
 	t.Cleanup(func() { _ = redisManager.Client.Close() })
 
 	req := httptest.NewRequest(http.MethodGet, "/readyz", nil)

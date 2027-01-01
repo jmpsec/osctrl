@@ -8,10 +8,11 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/schema"
 	"github.com/jmpsec/osctrl/pkg/tags"
+	"github.com/redis/go-redis/v9"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 )
@@ -282,7 +283,7 @@ func TestStateClaim(t *testing.T) {
 	}
 }
 
-func liveRedis(t *testing.T) (*redis.Client, bool) {
+func liveRedis(t *testing.T) (*cache.Client, bool) {
 	t.Helper()
 	url := os.Getenv("REDIS_URL")
 	if url == "" {
@@ -292,7 +293,7 @@ func liveRedis(t *testing.T) (*redis.Client, bool) {
 	if err != nil {
 		return nil, false
 	}
-	client := redis.NewClient(opt)
+	client := cache.NewClient(redis.NewClient(opt), "")
 	if err := client.Ping(context.Background()).Err(); err != nil {
 		_ = client.Close()
 		return nil, false

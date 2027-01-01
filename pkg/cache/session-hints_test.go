@@ -7,19 +7,19 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
 // OSCTRL_TEST_REDIS_ADDR must point to a disposable Redis instance.
-func sessionHintTestClient(t *testing.T) *redis.Client {
+func sessionHintTestClient(t *testing.T) *Client {
 	t.Helper()
 	addr := os.Getenv("OSCTRL_TEST_REDIS_ADDR")
 	if addr == "" {
 		t.Skip("set OSCTRL_TEST_REDIS_ADDR to run Redis session hint integration tests")
 	}
-	c := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
+	c := NewClient(redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1}), "")
 	t.Cleanup(func() { _ = c.Close() })
 	require.NoError(t, c.Ping(context.Background()).Err())
 	return c

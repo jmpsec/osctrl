@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/osqueryversions"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
@@ -66,7 +66,7 @@ func CreateNodes(backend *gorm.DB) *NodeManager {
 // UseRedisCache replaces the in-process node_key cache with one shared
 // through Redis, so key revocations reach every osctrl-api and osctrl-tls
 // process.
-func (n *NodeManager) UseRedisCache(client *redis.Client) {
+func (n *NodeManager) UseRedisCache(client *cache.Client) {
 	if n.Cache != nil {
 		n.Cache.Close()
 	}

@@ -713,6 +713,20 @@ func initRedisFlags(params *ServiceParameters) []cli.Flag {
 			Sources:     cli.EnvVars("REDIS_CONN_RETRY"),
 			Destination: &params.Redis.ConnRetry,
 		},
+		&cli.BoolFlag{
+			Name:        "redis-cluster",
+			Value:       false,
+			Usage:       "Connect to a Redis or Valkey cluster, using the configured address to discover its nodes",
+			Sources:     cli.EnvVars("REDIS_CLUSTER"),
+			Destination: &params.Redis.Cluster,
+		},
+		&cli.StringFlag{
+			Name:        "redis-key-prefix",
+			Value:       "",
+			Usage:       "Prefix for every Redis key and channel, used exactly as written. Must be the same on osctrl-tls, osctrl-api and osctrl-cli --db",
+			Sources:     cli.EnvVars("REDIS_KEY_PREFIX"),
+			Destination: &params.Redis.KeyPrefix,
+		},
 	}
 }
 

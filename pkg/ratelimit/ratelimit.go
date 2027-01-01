@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/utils"
 	"golang.org/x/time/rate"
@@ -45,7 +45,7 @@ type Limiter struct {
 	evictInterval time.Duration
 	// redis, when set, makes the limiter shared across replicas. The memory
 	// bucket remains as a fallback if Redis is temporarily unavailable.
-	redis         *redis.Client
+	redis         *cache.Client
 	redisPrefix   string
 	lastRedisWarn atomic.Int64
 }
@@ -82,7 +82,7 @@ func NewFromConfig(cfg config.YAMLConfigurationRateLimit) *Limiter {
 
 // NewFromConfigWithRedis returns a Limiter shared across replicas through
 // Redis. If client is nil it behaves exactly like NewFromConfig.
-func NewFromConfigWithRedis(cfg config.YAMLConfigurationRateLimit, client *redis.Client) *Limiter {
+func NewFromConfigWithRedis(cfg config.YAMLConfigurationRateLimit, client *cache.Client) *Limiter {
 	l := NewFromConfig(cfg)
 	l.SetRedis(client)
 	return l
@@ -90,7 +90,7 @@ func NewFromConfigWithRedis(cfg config.YAMLConfigurationRateLimit, client *redis
 
 // SetRedis switches the limiter to Redis-backed shared budgeting. Passing nil
 // returns it to per-process memory mode.
-func (l *Limiter) SetRedis(client *redis.Client) {
+func (l *Limiter) SetRedis(client *cache.Client) {
 	if l == nil {
 		return
 	}

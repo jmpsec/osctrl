@@ -7,7 +7,8 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -15,7 +16,7 @@ import (
 func newDigestState(t *testing.T, now time.Time) *State {
 	t.Helper()
 	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: server.Addr()}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	state := NewState(client)
 	state.now = func() time.Time { return now }

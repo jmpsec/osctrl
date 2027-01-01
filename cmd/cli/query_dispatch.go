@@ -36,7 +36,12 @@ func queryDispatchCache(dbFile string) *queries.QueryDispatchCache {
 		return nil
 	}
 	rm := &cache.RedisManager{Config: &cfg}
-	rm.Client = rm.GetRedis()
+	client, err := rm.GetRedis()
+	if err != nil {
+		log.Warn().Err(err).Msg("invalid redis section, query dispatch cache not cleared")
+		return nil
+	}
+	rm.Client = client
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	if err := rm.CheckContext(ctx); err != nil {

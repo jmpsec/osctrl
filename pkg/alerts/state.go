@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 )
 
 // state.go — Redis-backed cooldown / dedupe gate.
@@ -33,14 +33,14 @@ const keyPrefix = "osctrl:alert:"
 
 // State is the Redis-backed dedupe gate.
 type State struct {
-	client *redis.Client
+	client *cache.Client
 	// now is overridable for tests.
 	now func() time.Time
 }
 
 // NewState builds a cooldown state on top of an existing Redis client
 // (the same client the backend cache uses).
-func NewState(client *redis.Client) *State {
+func NewState(client *cache.Client) *State {
 	return &State{client: client, now: time.Now}
 }
 
@@ -76,7 +76,7 @@ func claimKey(h Hit) string {
 // Redis outage is not a reason to silently swallow matches.
 func (s *State) Claim(ctx context.Context, h Hit) (bool, error) {
 	window := cooldownWindow(h.CooldownMinutes)
-	ok, err := s.client.SetNX(ctx, claimKey(h), s.now().Unix(), window).Result()
+	ok, err := s.client.SetNX(ctx, s.client.Key(claimKey(h)), s.now().Unix(), window).Result()
 	if err != nil {
 		// Fail open with the error surfaced to the caller for logging.
 		return true, err
@@ -87,7 +87,7 @@ func (s *State) Claim(ctx context.Context, h Hit) (bool, error) {
 // Release drops the claim early (used when dispatch fails so the next
 // hit can retry without waiting out the window). Best-effort.
 func (s *State) Release(ctx context.Context, h Hit) {
-	_ = s.client.Del(ctx, claimKey(h)).Err()
+	_ = s.client.Del(ctx, s.client.Key(claimKey(h))).Err()
 }
 
 // ClaimSuppressionAudit rate-limits the history row written for a muted hit.
@@ -95,7 +95,7 @@ func (s *State) Release(ctx context.Context, h Hit) {
 // different matches still produces at most one audit row per window.
 func (s *State) ClaimSuppressionAudit(ctx context.Context, h Hit, suppressionID uint) (bool, error) {
 	window := cooldownWindow(h.CooldownMinutes)
-	key := fmt.Sprintf("%ssuppressed:%d:%d:%s", keyPrefix, suppressionID, h.RuleID, h.Entity)
+	key := s.client.Key(fmt.Sprintf("%ssuppressed:%d:%d:%s", keyPrefix, suppressionID, h.RuleID, h.Entity))
 	ok, err := s.client.SetNX(ctx, key, s.now().Unix(), window).Result()
 	if err != nil {
 		// Fail open: the caller records the row.

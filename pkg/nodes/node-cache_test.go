@@ -11,7 +11,8 @@ import (
 	"sync"
 	"testing"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
@@ -24,13 +25,13 @@ type fakeRedis struct {
 	vals map[string]string
 }
 
-func newFakeRedisClient(t *testing.T, f *fakeRedis) *redis.Client {
+func newFakeRedisClient(t *testing.T, f *fakeRedis) *cache.Client {
 	t.Helper()
-	c := redis.NewClient(&redis.Options{Addr: "fake", Dialer: func(context.Context, string, string) (net.Conn, error) {
+	c := cache.NewClient(redis.NewClient(&redis.Options{Addr: "fake", Dialer: func(context.Context, string, string) (net.Conn, error) {
 		srv, cli := net.Pipe()
 		go f.serve(srv)
 		return cli, nil
-	}})
+	}}), "")
 	t.Cleanup(func() { _ = c.Close() })
 	return c
 }

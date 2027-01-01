@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"gorm.io/gorm"
 )
 
@@ -20,7 +20,7 @@ type Manager struct {
 }
 
 // NewManager migrates the table. client may be nil, which disables the cache.
-func NewManager(db *gorm.DB, client *redis.Client) (*Manager, error) {
+func NewManager(db *gorm.DB, client *cache.Client) (*Manager, error) {
 	return newManagerWithStore(db, storeFor(client))
 }
 

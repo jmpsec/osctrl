@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -31,9 +31,13 @@ import (
 const (
 	// digestKeyPrefix namespaces digest entries under the alert prefix.
 	digestKeyPrefix = keyPrefix + "digest:"
-	// digestDueKey is the sorted set of entries by deadline, so the
-	// flusher never scans the whole keyspace.
-	digestDueKey = keyPrefix + "digest:due"
+	// digestClusterKeyPrefix replaces it on a cluster: the digest scripts use
+	// two keys at once, and the hash tag keeps them on the same node. Single
+	// nodes keep the plain prefix, so upgrading loses no open window.
+	digestClusterKeyPrefix = keyPrefix + "{digest}:"
+	// digestDueName ends the name of the sorted set of entries by deadline,
+	// so the flusher never scans the whole keyspace.
+	digestDueName = "due"
 	// digestKeyGrace keeps a claimed-but-not-yet-flushed entry around long
 	// enough for a replica that was down through the deadline.
 	digestKeyGrace = 24 * time.Hour
@@ -72,19 +76,29 @@ func digestWindow(minutes int) time.Duration {
 	return time.Duration(minutes) * time.Minute
 }
 
+func (s *State) digestPrefix() string {
+	if s.client.IsCluster() {
+		return s.client.Key(digestClusterKeyPrefix)
+	}
+	return s.client.Key(digestKeyPrefix)
+}
+
+func (s *State) digestDueKey() string { return s.digestPrefix() + digestDueName }
+
 // digestKey names a window by rule + grouping dimension. It mirrors claimKey
 // so grouping also decides which hits share a digest.
-func digestKey(h Hit) string {
+func (s *State) digestKey(h Hit) string {
+	prefix := s.digestPrefix()
 	switch normalizeGroupBy(h.GroupBy) {
 	case GroupByRule:
-		return fmt.Sprintf("%srule:%d", digestKeyPrefix, h.RuleID)
+		return fmt.Sprintf("%srule:%d", prefix, h.RuleID)
 	case GroupByNode:
-		return fmt.Sprintf("%snode:%d:%s", digestKeyPrefix, h.RuleID, h.NodeUUID)
+		return fmt.Sprintf("%snode:%d:%s", prefix, h.RuleID, h.NodeUUID)
 	case GroupByEntity:
-		return fmt.Sprintf("%sentity:%d:%s", digestKeyPrefix, h.RuleID, h.Entity)
+		return fmt.Sprintf("%sentity:%d:%s", prefix, h.RuleID, h.Entity)
 	default:
 		digest := sha256.Sum256([]byte(h.Detail))
-		return fmt.Sprintf("%sdetail:%d:%s:%s", digestKeyPrefix, h.RuleID, h.Entity, hex.EncodeToString(digest[:8]))
+		return fmt.Sprintf("%sdetail:%d:%s:%s", prefix, h.RuleID, h.Entity, hex.EncodeToString(digest[:8]))
 	}
 }
 
@@ -170,7 +184,7 @@ func (s *State) AddDigest(ctx context.Context, h Hit) (bool, error) {
 	}
 	ttl := window + digestKeyGrace
 	res, err := addDigestScript.Run(ctx, s.client,
-		[]string{digestKey(h), digestDueKey},
+		[]string{s.digestKey(h), s.digestDueKey()},
 		string(raw), int64(ttl/time.Millisecond), entry.DueAt).Result()
 	if err != nil {
 		return false, err
@@ -186,7 +200,7 @@ func (s *State) ClaimDueDigests(ctx context.Context, now time.Time, limit int) (
 	if limit <= 0 {
 		limit = digestFlushBatch
 	}
-	keys, err := s.client.ZRangeByScore(ctx, digestDueKey, &redis.ZRangeBy{
+	keys, err := s.client.ZRangeByScore(ctx, s.digestDueKey(), &redis.ZRangeBy{
 		Min: "-inf", Max: strconv.FormatInt(now.Unix(), 10),
 		Offset: 0, Count: int64(limit),
 	}).Result()
@@ -195,7 +209,7 @@ func (s *State) ClaimDueDigests(ctx context.Context, now time.Time, limit int) (
 	}
 	hits := make([]Hit, 0, len(keys))
 	for _, key := range keys {
-		raw, err := claimDigestScript.Run(ctx, s.client, []string{key, digestDueKey}, now.Unix()).Result()
+		raw, err := claimDigestScript.Run(ctx, s.client, []string{key, s.digestDueKey()}, now.Unix()).Result()
 		if err != nil {
 			if errors.Is(err, redis.Nil) {
 				continue
@@ -242,7 +256,7 @@ func (s *State) RequeueDigest(ctx context.Context, h Hit) error {
 	}
 	ttl := digestRetryDelay + digestKeyGrace
 	_, err = requeueDigestScript.Run(ctx, s.client,
-		[]string{digestKey(h), digestDueKey},
+		[]string{s.digestKey(h), s.digestDueKey()},
 		entry.Count, int64(ttl/time.Millisecond), string(raw), entry.DueAt).Result()
 	return err
 }

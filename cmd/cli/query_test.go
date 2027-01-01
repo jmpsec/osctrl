@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/nodes"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/types"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,7 +87,7 @@ func TestDBModeRunInvalidatesQueryDispatchCache(t *testing.T) {
 	require.NoError(t, err)
 	node := nodes.OsqueryNode{UUID: "NODE-1", Hostname: "host-1", Platform: "darwin", Environment: env.Name, EnvironmentID: env.ID, LastSeen: time.Now()}
 	require.NoError(t, r.DB.Create(&node).Error)
-	dispatch := queries.NewQueryDispatchCache(redis.NewClient(&redis.Options{Addr: mr.Addr()}), 0)
+	dispatch := queries.NewQueryDispatchCache(cache.NewClient(redis.NewClient(&redis.Options{Addr: mr.Addr()}), ""), 0)
 
 	for name, args := range map[string][]string{
 		"query": {"query", "run", "-e", env.Name, "-q", "SELECT 1;", "-u", node.UUID},

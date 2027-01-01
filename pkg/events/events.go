@@ -12,7 +12,8 @@ import (
 	"sync/atomic"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 )
 
 var (
@@ -95,7 +96,7 @@ type subscription struct {
 // Bus owns one Redis subscription per API process and bounded subscriber queues.
 // A TLS process constructs a publish-only Bus. Call Close before HTTP draining.
 type Bus struct {
-	client   *redis.Client
+	client   *cache.Client
 	channel  string
 	ctx      context.Context
 	cancel   context.CancelFunc
@@ -111,12 +112,12 @@ type Bus struct {
 	dropped  atomic.Uint64
 }
 
-func New(client *redis.Client, namespace string, consume bool) (*Bus, error) {
+func New(client *cache.Client, namespace string, consume bool) (*Bus, error) {
 	if client == nil || !namespacePattern.MatchString(namespace) {
 		return nil, errors.New("events require Redis and a namespace of 1-64 letters, digits, underscores or hyphens")
 	}
 	ctx, cancel := context.WithCancel(context.Background())
-	b := &Bus{client: client, channel: "osctrl:" + namespace + ":events:v1", ctx: ctx, cancel: cancel, queue: make(chan Hint, 1024), healthy: !consume, subs: make(map[*subscription]struct{})}
+	b := &Bus{client: client, channel: client.Key("osctrl:" + namespace + ":events:v1"), ctx: ctx, cancel: cancel, queue: make(chan Hint, 1024), healthy: !consume, subs: make(map[*subscription]struct{})}
 	b.wg.Add(1)
 	go b.publishLoop()
 	if consume {

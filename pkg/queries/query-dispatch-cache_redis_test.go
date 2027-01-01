@@ -7,18 +7,19 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/nodes"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
-func dispatchRedisClient(t *testing.T) *redis.Client {
+func dispatchRedisClient(t *testing.T) *cache.Client {
 	t.Helper()
 	addr := os.Getenv("OSCTRL_TEST_REDIS_ADDR")
 	if addr == "" {
 		t.Skip("set OSCTRL_TEST_REDIS_ADDR to a disposable Redis instance")
 	}
-	client := redis.NewClient(&redis.Options{Addr: addr})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: addr}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	require.NoError(t, client.Ping(context.Background()).Err())
 	return client

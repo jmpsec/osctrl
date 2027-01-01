@@ -5,7 +5,8 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -270,7 +271,7 @@ func TestSilencedHitDoesNotConsumeCooldown(t *testing.T) {
 
 func TestSuppressionAuditClaimIsRateLimited(t *testing.T) {
 	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: server.Addr()}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	state := NewState(client)
 	state.now = func() time.Time { return time.Unix(1_700_000_000, 0) }

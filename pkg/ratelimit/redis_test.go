@@ -5,15 +5,16 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/config"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
 func newRedisTestLimiter(t *testing.T, burst int) (*Limiter, *miniredis.Miniredis) {
 	t.Helper()
 	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: server.Addr()}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	cfg := config.YAMLConfigurationRateLimit{
 		Burst:      burst,
@@ -26,7 +27,7 @@ func newRedisTestLimiter(t *testing.T, burst int) (*Limiter, *miniredis.Miniredi
 
 func TestRedisAllowIsSharedAcrossInstances(t *testing.T) {
 	first, server := newRedisTestLimiter(t, 2)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: server.Addr()}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	second := NewFromConfigWithRedis(config.YAMLConfigurationRateLimit{
 		Burst: 2, Period: time.Hour, EvictAfter: 2 * time.Hour, RetryAfter: 60,
@@ -67,7 +68,7 @@ func TestRedisExhaustedDoesNotCreateBucket(t *testing.T) {
 
 func TestRedisFailureFallsBackToMemory(t *testing.T) {
 	server := miniredis.RunT(t)
-	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: server.Addr()}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	limiter := NewFromConfigWithRedis(config.YAMLConfigurationRateLimit{
 		Burst: 1, Period: time.Hour, EvictAfter: 2 * time.Hour, RetryAfter: 60,

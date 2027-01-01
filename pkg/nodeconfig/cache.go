@@ -7,7 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -27,12 +28,12 @@ type store interface {
 	setNX(ctx context.Context, key, value string, ttl time.Duration) (bool, error)
 }
 
-type redisStore struct{ client *redis.Client }
+type redisStore struct{ client *cache.Client }
 
 func (r redisStore) get(ctx context.Context, key string) (string, bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, cacheOpBudget)
 	defer cancel()
-	v, err := r.client.Get(ctx, key).Result()
+	v, err := r.client.Get(ctx, r.client.Key(key)).Result()
 	if errors.Is(err, redis.Nil) {
 		return "", false, nil
 	}
@@ -42,17 +43,17 @@ func (r redisStore) get(ctx context.Context, key string) (string, bool, error) {
 func (r redisStore) set(ctx context.Context, key, value string, ttl time.Duration) error {
 	ctx, cancel := context.WithTimeout(ctx, cacheOpBudget)
 	defer cancel()
-	return r.client.Set(ctx, key, value, ttl).Err()
+	return r.client.Set(ctx, r.client.Key(key), value, ttl).Err()
 }
 
 func (r redisStore) setNX(ctx context.Context, key, value string, ttl time.Duration) (bool, error) {
 	ctx, cancel := context.WithTimeout(ctx, cacheOpBudget)
 	defer cancel()
-	return r.client.SetNX(ctx, key, value, ttl).Result()
+	return r.client.SetNX(ctx, r.client.Key(key), value, ttl).Result()
 }
 
 // storeFor returns the Redis store, or nil (cache disabled) for a nil client.
-func storeFor(client *redis.Client) store {
+func storeFor(client *cache.Client) store {
 	if client == nil {
 		return nil
 	}
