@@ -194,6 +194,8 @@ const FIELD_HELP: Record<string, string> = {
   // Redis
   ConnectionString: 'Full Redis connection string. When set, overrides Host/Port/Password.',
   DB: 'Redis database index (0–15).',
+  Cluster: 'Connect to a Redis or Valkey cluster, discovering its nodes from the configured address.',
+  KeyPrefix: 'Prefix for every Redis key and channel. Must be the same on osctrl-tls and osctrl-api.',
   // Debug
   EnableHTTP: 'When true, dumps HTTP requests to the debug file.',
   HTTPFile: 'File path where HTTP debug dumps are written.',

@@ -16,7 +16,7 @@
 # startup when this differs from the version the binary supports: a lower
 # number means fields were added since this file was written, a higher
 # number means the binary is older than this file. See pkg/config/version.go.
-version: 5
+version: 6
 
 # Main HTTP service behavior and shared service-level features.
 service:
@@ -251,6 +251,15 @@ redis:
   db: 0
   # Seconds to keep retrying Redis connection at startup; 0 fails fast.
   connRetry: 10
+  # Connect to a Redis or Valkey cluster. The address above is where the other
+  # nodes are discovered from. Over rediss:// every node's certificate must be
+  # valid for its hostname. A cluster only has database 0.
+  cluster: false
+  # Prefix for every key and channel, used exactly as written, so include any
+  # separator, e.g. "team_a:". Must be the same on osctrl-tls, osctrl-api and
+  # osctrl-cli --db: with different values they stop sharing caches and limits.
+  # Changing it starts from an empty cache; old keys are left behind.
+  keyPrefix: ""
 
 # HTTP request rate limits. Values match the built-in defaults.
 rateLimits:

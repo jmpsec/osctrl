@@ -6,7 +6,7 @@ import (
 	"sync"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/rs/zerolog/log"
 )
 
@@ -56,7 +56,7 @@ type NodeSource interface {
 }
 
 // inactiveState is the persistence surface the watcher needs (Redis
-// set membership). *redis.Client satisfies it via the redisState
+// set membership). *cache.Client satisfies it via the redisState
 // adapter; tests substitute an in-memory map.
 type inactiveState interface {
 	load(ctx context.Context) (map[string]bool, error)
@@ -66,11 +66,11 @@ type inactiveState interface {
 // redisInactiveState adapts a Redis client to the inactiveState
 // interface using a single set key.
 type redisInactiveState struct {
-	client *redis.Client
+	client *cache.Client
 }
 
 func (s *redisInactiveState) load(ctx context.Context) (map[string]bool, error) {
-	members, err := s.client.SMembers(ctx, inactiveStateKey()).Result()
+	members, err := s.client.SMembers(ctx, s.client.Key(inactiveStateKey())).Result()
 	if err != nil {
 		return nil, err
 	}
@@ -83,13 +83,13 @@ func (s *redisInactiveState) load(ctx context.Context) (map[string]bool, error) 
 
 func (s *redisInactiveState) save(ctx context.Context, inactive map[string]bool) error {
 	pipe := s.client.TxPipeline()
-	pipe.Del(ctx, inactiveStateKey())
+	pipe.Del(ctx, s.client.Key(inactiveStateKey()))
 	if len(inactive) > 0 {
 		members := make([]interface{}, 0, len(inactive))
 		for uuid := range inactive {
 			members = append(members, uuid)
 		}
-		pipe.SAdd(ctx, inactiveStateKey(), members...)
+		pipe.SAdd(ctx, s.client.Key(inactiveStateKey()), members...)
 	}
 	_, err := pipe.Exec(ctx)
 	return err
@@ -110,7 +110,7 @@ type InactiveWatcher struct {
 // with no persistence: every sweep re-evaluates transitions from
 // scratch, so inactive nodes re-alert each pass (acceptable only for
 // tests; production always passes the Redis client).
-func NewInactiveWatcher(source NodeSource, store *Store, worker *Worker, client *redis.Client) *InactiveWatcher {
+func NewInactiveWatcher(source NodeSource, store *Store, worker *Worker, client *cache.Client) *InactiveWatcher {
 	w := &InactiveWatcher{source: source, store: store, worker: worker, now: time.Now}
 	if client != nil {
 		w.state = &redisInactiveState{client: client}

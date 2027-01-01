@@ -13,7 +13,8 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -34,16 +35,16 @@ type fakeRedisStore struct {
 	now      time.Duration
 }
 
-func newFakeRedisClient(t *testing.T) *redis.Client {
+func newFakeRedisClient(t *testing.T) *cache.Client {
 	client, _ := newFakeRedis(t)
 	return client
 }
 
-func newFakeRedis(t *testing.T) (*redis.Client, *fakeRedisStore) {
+func newFakeRedis(t *testing.T) (*cache.Client, *fakeRedisStore) {
 	t.Helper()
 	store := &fakeRedisStore{values: make(map[string]string), versions: make(map[string]int), expires: make(map[string]time.Duration)}
 
-	client := redis.NewClient(&redis.Options{
+	client := cache.NewClient(redis.NewClient(&redis.Options{
 		Addr:     "fake-redis",
 		PoolSize: 4,
 		Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -51,7 +52,7 @@ func newFakeRedis(t *testing.T) (*redis.Client, *fakeRedisStore) {
 			go serveFakeRedis(serverConn, store)
 			return clientConn, nil
 		},
-	})
+	}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	return client, store
 }

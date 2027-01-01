@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"gorm.io/gorm"
 )
 
@@ -55,7 +55,7 @@ func (m *FlagsManager) Replica() *FlagsManager {
 }
 
 // NewFlagsManager migrates the tables. client may be nil, which disables the cache.
-func NewFlagsManager(db *gorm.DB, client *redis.Client) (*FlagsManager, error) {
+func NewFlagsManager(db *gorm.DB, client *cache.Client) (*FlagsManager, error) {
 	return newFlagsManagerWithStore(db, storeFor(client))
 }
 

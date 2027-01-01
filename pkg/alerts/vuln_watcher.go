@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -103,7 +104,7 @@ type vulnCursor interface {
 }
 
 type redisVulnCursor struct {
-	client *redis.Client
+	client *cache.Client
 	key    string
 }
 
@@ -112,7 +113,7 @@ func vulnCursorKey() string { return keyPrefix + "vuln:cursor" }
 func vulnEscalationCursorKey() string { return keyPrefix + "vuln:escalation-cursor" }
 
 func (c *redisVulnCursor) load(ctx context.Context) (uint, bool, error) {
-	raw, err := c.client.Get(ctx, c.key).Result()
+	raw, err := c.client.Get(ctx, c.client.Key(c.key)).Result()
 	if errors.Is(err, redis.Nil) {
 		return 0, false, nil
 	}
@@ -139,7 +140,7 @@ func parseVulnCursor(raw string) (uint, bool) {
 }
 
 func (c *redisVulnCursor) save(ctx context.Context, id uint) error {
-	return c.client.Set(ctx, c.key, strconv.FormatUint(uint64(id), 10), vulnCursorTTL).Err()
+	return c.client.Set(ctx, c.client.Key(c.key), strconv.FormatUint(uint64(id), 10), vulnCursorTTL).Err()
 }
 
 // vulnLock lets one osctrl-tls replica sweep per interval: concurrent
@@ -150,7 +151,7 @@ type vulnLock interface {
 }
 
 type redisVulnLock struct {
-	client *redis.Client
+	client *cache.Client
 	token  string // this holder's value, so release never frees another's lock
 }
 
@@ -158,7 +159,7 @@ func vulnLockKey() string { return keyPrefix + "vuln:sweep" }
 
 func (l *redisVulnLock) acquire(ctx context.Context) bool {
 	token := strconv.FormatUint(rand.Uint64(), 36)
-	ok, err := l.client.SetNX(ctx, vulnLockKey(), token, vulnLockTTL).Result()
+	ok, err := l.client.SetNX(ctx, l.client.Key(vulnLockKey()), token, vulnLockTTL).Result()
 	if err != nil {
 		// The cursor needs Redis too; this sweep could not run anyway.
 		log.Warn().Err(err).Msg("alert vulnerability sweep: lock unavailable, skipping")
@@ -174,7 +175,7 @@ func (l *redisVulnLock) acquire(ctx context.Context) bool {
 var releaseScript = redis.NewScript(`if redis.call("get", KEYS[1]) == ARGV[1] then return redis.call("del", KEYS[1]) end return 0`)
 
 func (l *redisVulnLock) release(ctx context.Context) {
-	if err := releaseScript.Run(ctx, l.client, []string{vulnLockKey()}, l.token).Err(); err != nil && !errors.Is(err, redis.Nil) {
+	if err := releaseScript.Run(ctx, l.client, []string{l.client.Key(vulnLockKey())}, l.token).Err(); err != nil && !errors.Is(err, redis.Nil) {
 		log.Warn().Err(err).Msg("alert vulnerability sweep: releasing the lock failed; it expires on its own")
 	}
 }
@@ -200,12 +201,12 @@ func grantVuln(used, n int) int {
 }
 
 type redisVulnBudget struct {
-	client *redis.Client
+	client *cache.Client
 	now    func() time.Time
 }
 
 func (b *redisVulnBudget) take(ctx context.Context, kind string, ruleID, envID uint, n int) (int, bool, error) {
-	key := fmt.Sprintf("%svuln:budget:%s:%d:%d:%d", keyPrefix, kind, ruleID, envID, b.now().Truncate(vulnWindow).Unix())
+	key := b.client.Key(fmt.Sprintf("%svuln:budget:%s:%d:%d:%d", keyPrefix, kind, ruleID, envID, b.now().Truncate(vulnWindow).Unix()))
 	pipe := b.client.TxPipeline()
 	used := pipe.IncrBy(ctx, key, int64(n))
 	pipe.Expire(ctx, key, 2*vulnWindow)
@@ -246,7 +247,7 @@ type VulnWatcher struct {
 }
 
 // NewVulnWatcher builds the watcher over the shared Redis client.
-func NewVulnWatcher(source FindingSource, store *Store, worker *Worker, client *redis.Client) *VulnWatcher {
+func NewVulnWatcher(source FindingSource, store *Store, worker *Worker, client *cache.Client) *VulnWatcher {
 	w := &VulnWatcher{source: source, store: store, worker: worker, settle: true, seen: map[string]uint{}}
 	if client != nil {
 		w.cursor = &redisVulnCursor{client: client, key: vulnCursorKey()}

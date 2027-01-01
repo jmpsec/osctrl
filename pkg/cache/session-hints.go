@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -24,10 +24,10 @@ const (
 // Absence lasts two minutes to cover normal 60-second polling; presence lasts
 // at most five seconds and never beyond the session heartbeat's freshness.
 type SessionHints struct {
-	client *redis.Client
+	client *Client
 }
 
-func NewSessionHints(client *redis.Client) *SessionHints {
+func NewSessionHints(client *Client) *SessionHints {
 	return &SessionHints{client: client}
 }
 
@@ -46,7 +46,7 @@ func (c *SessionHints) Active(ctx context.Context, kind string, envID, nodeID ui
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	key := sessionHintKey(kind, envID, nodeID, nodeUUID)
+	key := c.client.Key(sessionHintKey(kind, envID, nodeID, nodeUUID))
 	value, err := c.client.Get(ctx, key).Bytes()
 	var hint sessionHint
 	if err == nil && json.Unmarshal(value, &hint) == nil && time.Now().Before(hint.Until) {
@@ -95,7 +95,7 @@ func (c *SessionHints) Invalidate(ctx context.Context, kind string, envID, nodeI
 	}
 	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
 	defer cancel()
-	if err := c.client.Del(ctx, sessionHintKey(kind, envID, nodeID, nodeUUID)).Err(); err != nil {
+	if err := c.client.Del(ctx, c.client.Key(sessionHintKey(kind, envID, nodeID, nodeUUID))).Err(); err != nil {
 		log.Debug().Err(err).Msg("session hint invalidation failed")
 	}
 }

@@ -411,6 +411,9 @@ func osctrlAPIService() {
 			break
 		}
 		if err != nil {
+			if errors.Is(err, cache.ErrInvalidConfig) {
+				log.Fatal().Err(err).Msg("Cannot connect to cache")
+			}
 			log.Err(err).Msg("Failed to connect to cache")
 			if flagParams.Redis.ConnRetry == 0 {
 				log.Fatal().Msg("Connection to cache failed and no retry was set")

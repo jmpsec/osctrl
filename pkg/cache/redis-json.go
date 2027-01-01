@@ -7,17 +7,17 @@ import (
 	"strings"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 )
 
 // RedisJSONCache stores typed JSON values in Redis under a fixed key prefix.
 type RedisJSONCache[T any] struct {
-	client *redis.Client
+	client *Client
 	prefix string
 }
 
 // NewRedisJSONCache creates a typed Redis-backed JSON cache.
-func NewRedisJSONCache[T any](client *redis.Client, prefix string) *RedisJSONCache[T] {
+func NewRedisJSONCache[T any](client *Client, prefix string) *RedisJSONCache[T] {
 	return &RedisJSONCache[T]{
 		client: client,
 		prefix: strings.TrimSuffix(prefix, ":"),
@@ -81,8 +81,8 @@ func (c *RedisJSONCache[T]) Delete(ctx context.Context, key string) error {
 }
 
 func (c *RedisJSONCache[T]) cacheKey(key string) string {
-	if c.prefix == "" {
-		return key
+	if c.prefix != "" {
+		key = c.prefix + ":" + key
 	}
-	return c.prefix + ":" + key
+	return c.client.Key(key)
 }

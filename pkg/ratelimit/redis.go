@@ -5,8 +5,8 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/go-redis/redis/v8"
 	"github.com/google/uuid"
+	"github.com/redis/go-redis/v9"
 	"github.com/rs/zerolog/log"
 )
 
@@ -80,7 +80,7 @@ return 0
 const redisAttemptLockTTL = 2 * time.Second
 
 func (l *Limiter) redisKey(key string) string {
-	return l.redisPrefix + key
+	return l.redis.Key(l.redisPrefix + key)
 }
 
 func (l *Limiter) redisAttemptLockKey(key string) string {

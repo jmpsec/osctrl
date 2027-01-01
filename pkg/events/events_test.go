@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 )
 
@@ -111,7 +112,7 @@ func TestConcurrentSubscriptionCleanup(t *testing.T) {
 }
 
 func TestConfigurationAndHintValidation(t *testing.T) {
-	client := redis.NewClient(&redis.Options{Addr: "localhost:1"})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: "localhost:1"}), "")
 	defer client.Close()
 	for _, namespace := range []string{"", "a:b", "a*", "../deployment"} {
 		_, err := New(client, namespace, false)
@@ -191,7 +192,7 @@ func TestRedisFanoutAndNamespaceIsolation(t *testing.T) {
 	if addr == "" {
 		t.Skip("set OSCTRL_TEST_REDIS_ADDR to a disposable Redis instance")
 	}
-	client := redis.NewClient(&redis.Options{Addr: addr})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: addr}), "")
 	t.Cleanup(func() { _ = client.Close() })
 	require.NoError(t, client.Ping(context.Background()).Err())
 	namespace := fmt.Sprintf("events-test-%d", time.Now().UnixNano())
@@ -252,7 +253,7 @@ func TestRedisReconnectResetsExistingStreams(t *testing.T) {
 		t.Skip("set OSCTRL_TEST_REDIS_ADDR to a disposable Redis instance")
 	}
 	name := fmt.Sprintf("events-reconnect-%d", time.Now().UnixNano())
-	client := redis.NewClient(&redis.Options{Addr: addr, OnConnect: func(ctx context.Context, conn *redis.Conn) error { return conn.ClientSetName(ctx, name).Err() }})
+	client := cache.NewClient(redis.NewClient(&redis.Options{Addr: addr, OnConnect: func(ctx context.Context, conn *redis.Conn) error { return conn.ClientSetName(ctx, name).Err() }}), "")
 	defer client.Close()
 	b, err := New(client, name, true)
 	require.NoError(t, err)

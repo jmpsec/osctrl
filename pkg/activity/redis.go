@@ -6,20 +6,21 @@ import (
 	"sort"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/events"
+	"github.com/redis/go-redis/v9"
 )
 
 // RedisStore manages node activity rollups stored as compact Redis day blobs.
 type RedisStore struct {
-	client      *redis.Client
+	client      *cache.Client
 	prefix      string
 	expireAfter time.Duration
 	Events      events.Publisher
 }
 
 // NewRedisStore builds a Redis-backed rollup store for per-node activity tiles.
-func NewRedisStore(client *redis.Client, prefix string, retentionDays int, expireAfter time.Duration) *RedisStore {
+func NewRedisStore(client *cache.Client, prefix string, retentionDays int, expireAfter time.Duration) *RedisStore {
 	if prefix == "" {
 		prefix = DefaultPrefix
 	}
@@ -32,7 +33,7 @@ func NewRedisStore(client *redis.Client, prefix string, retentionDays int, expir
 
 	return &RedisStore{
 		client:      client,
-		prefix:      prefix,
+		prefix:      client.Key(prefix),
 		expireAfter: expireAfter,
 	}
 }

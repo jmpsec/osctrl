@@ -6,7 +6,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/go-redis/redis/v8"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/propagation"
@@ -91,9 +91,9 @@ func TestGormPluginRecordsCreateSpan(t *testing.T) {
 
 func TestRedisHookRecordsCommandSpan(t *testing.T) {
 	exporter := installTestTracer(t)
-	ctx, err := (redisHook{}).BeforeProcess(context.Background(), redis.NewStringCmd(context.Background(), "get", "k"))
-	require.NoError(t, err)
-	require.NoError(t, (redisHook{}).AfterProcess(ctx, nil))
+	next := func(context.Context, redis.Cmder) error { return redis.Nil }
+	err := (redisHook{}).ProcessHook(next)(context.Background(), redis.NewStringCmd(context.Background(), "get", "k"))
+	require.ErrorIs(t, err, redis.Nil)
 
 	spans := exporter.GetSpans()
 	require.Len(t, spans, 1)

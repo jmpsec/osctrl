@@ -14,10 +14,11 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 )
 
-func newTestRedisClient(t *testing.T) (*redis.Client, *fakeRedisStore) {
+func newTestRedisClient(t *testing.T) (*cache.Client, *fakeRedisStore) {
 	t.Helper()
 
 	store := &fakeRedisStore{
@@ -25,7 +26,7 @@ func newTestRedisClient(t *testing.T) (*redis.Client, *fakeRedisStore) {
 		expires: make(map[string]time.Duration),
 		zsets:   make(map[string]map[string]float64),
 	}
-	client := redis.NewClient(&redis.Options{
+	client := cache.NewClient(redis.NewClient(&redis.Options{
 		Addr:     "fake-redis",
 		PoolSize: 1,
 		Dialer: func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -33,7 +34,7 @@ func newTestRedisClient(t *testing.T) (*redis.Client, *fakeRedisStore) {
 			go serveFakeRedis(serverConn, store)
 			return clientConn, nil
 		},
-	})
+	}), "")
 
 	t.Cleanup(func() {
 		_ = client.Close()
@@ -156,7 +157,9 @@ func handleFakeRedisCommand(conn net.Conn, store *fakeRedisStore, args []string)
 		return err
 
 	default:
-		return fmt.Errorf("unsupported command %q", args[0])
+		// Like a real server: the client's optional setup commands may fail.
+		_, err := fmt.Fprintf(conn, "-ERR unknown command %q\r\n", args[0])
+		return err
 	}
 }
 

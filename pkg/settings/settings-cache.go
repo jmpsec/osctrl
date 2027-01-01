@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/backend"
 	"github.com/jmpsec/osctrl/pkg/cache"
 )
@@ -28,7 +27,7 @@ type RedisSettingsCache struct {
 }
 
 // NewRedisSettingsCache creates a Redis-backed cache for settings.GetMap.
-func NewRedisSettingsCache(settings *Settings, client *redis.Client, service string, envID uint, ttl time.Duration) *RedisSettingsCache {
+func NewRedisSettingsCache(settings *Settings, client *cache.Client, service string, envID uint, ttl time.Duration) *RedisSettingsCache {
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}

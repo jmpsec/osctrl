@@ -58,9 +58,9 @@ func TestConfigVersionWarning(t *testing.T) {
 	}
 }
 
-func TestConfigVersionIncludesOsctrldRateLimits(t *testing.T) {
-	const osctrldRateLimitsConfigVersion = 5
-	if ConfigVersion != osctrldRateLimitsConfigVersion {
-		t.Fatalf("ConfigVersion = %d, want %d for rateLimits.osctrldAuth/osctrld/osctrldDownload", ConfigVersion, osctrldRateLimitsConfigVersion)
+func TestConfigVersionIncludesRedisCluster(t *testing.T) {
+	const redisClusterConfigVersion = 6
+	if ConfigVersion != redisClusterConfigVersion {
+		t.Fatalf("ConfigVersion = %d, want %d for redis.cluster/keyPrefix", ConfigVersion, redisClusterConfigVersion)
 	}
 }

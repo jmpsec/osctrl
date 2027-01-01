@@ -9,11 +9,12 @@ import (
 	"os"
 	"testing"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/auditlog"
+	"github.com/jmpsec/osctrl/pkg/cache"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/queries"
 	"github.com/jmpsec/osctrl/pkg/types"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 )
@@ -29,7 +30,7 @@ func TestCreateQueryInvalidatesDispatchAfterCommit(t *testing.T) {
 			db, h, env, node := setupConsoleHandlers(t)
 			h.AuditLog = &auditlog.AuditLogManager{}
 			h.DebugHTTPConfig = &config.YAMLConfigurationDebug{}
-			client := redis.NewClient(&redis.Options{Addr: addr})
+			client := cache.NewClient(redis.NewClient(&redis.Options{Addr: addr}), "")
 			t.Cleanup(func() { _ = client.Close() })
 			h.Queries.Cache = queries.NewQueryDispatchCache(client, 0)
 			h.Queries.Cache.Invalidate(context.Background(), node.ID)

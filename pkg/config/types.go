@@ -324,6 +324,12 @@ type YAMLConfigurationRedis struct {
 	ConnectionString string `yaml:"connectionString" mapstructure:"connectionString"`
 	DB               int    `yaml:"db" mapstructure:"db"`
 	ConnRetry        int    `yaml:"connRetry" mapstructure:"connRetry"`
+	// Cluster connects to a Redis or Valkey cluster, discovering its nodes
+	// from the configured address.
+	Cluster bool `yaml:"cluster" mapstructure:"cluster"`
+	// KeyPrefix is prepended as is to every key and channel. osctrl-tls,
+	// osctrl-api and osctrl-cli --db must use the same one.
+	KeyPrefix string `yaml:"keyPrefix" mapstructure:"keyPrefix"`
 }
 
 // YAMLConfigurationOsquery to hold the osquery configuration values

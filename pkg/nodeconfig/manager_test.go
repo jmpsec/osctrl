@@ -9,7 +9,8 @@ import (
 	"testing"
 	"time"
 
-	redis "github.com/go-redis/redis/v8"
+	"github.com/jmpsec/osctrl/pkg/cache"
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/driver/sqlite"
@@ -228,7 +229,7 @@ func TestRedisStoreLive(t *testing.T) {
 	}
 	opts, err := redis.ParseURL(url)
 	require.NoError(t, err)
-	s := redisStore{client: redis.NewClient(opts)}
+	s := redisStore{client: cache.NewClient(redis.NewClient(opts), "")}
 	ctx := context.Background()
 	key := "osctrl:nodeconfig:test-" + t.Name()
 	t.Cleanup(func() { s.client.Del(ctx, key) })

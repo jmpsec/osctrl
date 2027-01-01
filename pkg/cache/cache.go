@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"strings"
 
-	redis "github.com/go-redis/redis/v8"
 	"github.com/jmpsec/osctrl/pkg/config"
 )
 
@@ -17,21 +16,12 @@ const (
 // RedisManager have access to cached data
 type RedisManager struct {
 	Config *config.YAMLConfigurationRedis
-	Client *redis.Client
+	Client *Client
 }
 
 // GetRedis to get redis client ready
-func (rm *RedisManager) GetRedis() *redis.Client {
-	opt, err := redis.ParseURL(rm.Config.ConnectionString)
-	if err != nil {
-		// use current behavior
-		return redis.NewClient(&redis.Options{
-			Addr:     PrepareAddr(*rm.Config),
-			Password: rm.Config.Password,
-			DB:       rm.Config.DB,
-		})
-	}
-	return redis.NewClient(opt)
+func (rm *RedisManager) GetRedis() (*Client, error) {
+	return connect(*rm.Config)
 }
 
 // Check to verify if connection is open and ready
@@ -53,8 +43,13 @@ func (rm *RedisManager) CheckContext(ctx context.Context) error {
 func CreateRedisManager(cfg config.YAMLConfigurationRedis) (*RedisManager, error) {
 	rm := &RedisManager{}
 	rm.Config = &cfg
-	rm.Client = rm.GetRedis()
+	client, err := rm.GetRedis()
+	if err != nil {
+		return nil, err
+	}
+	rm.Client = client
 	if err := rm.Check(); err != nil {
+		_ = client.Close()
 		return nil, redisConnectionError(cfg, err)
 	}
 	return rm, nil

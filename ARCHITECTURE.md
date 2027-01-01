@@ -58,7 +58,7 @@ Main runtime components:
 - `cmd/*/handlers`: HTTP handlers and service-specific request logic.
 - `pkg/backend`: GORM database bootstrap and DSN handling.
 - `pkg/backup`: copies the database to one file and back, for `osctrl-cli --db backup` and `restore`.
-- `pkg/cache`: Redis bootstrap, typed Redis JSON caching, process-local generic caching, and cache metrics.
+- `pkg/cache`: Redis bootstrap (single node or cluster) and key prefix, typed Redis JSON caching, process-local generic caching, and cache metrics.
 - `pkg/activity`, `pkg/alerts`: Redis-backed node activity and rule-driven alert evaluation/dispatch. Webhook channel URLs and signing secrets are redacted in list responses and the CLI, and shown only with `?reveal=1` or in create/update responses.
 - `pkg/auth`, `pkg/authproviders`, `pkg/mfa`: OIDC/SAML providers, federated-login state, TOTP, WebAuthn, and recovery codes.
 - `pkg/console`, `pkg/fileexplorer`: interactive workflows implemented through distributed queries.
@@ -209,7 +209,8 @@ super-admin access, then coalesce dashboard and node-list refreshes. Enable
 value. Both default to disabled/unset. The equivalent environment variables are
 `SERVICE_EVENTS_ENABLED` and `SERVICE_EVENTS_NAMESPACE`. Namespaces use 1–64
 letters, digits, underscores, or hyphens and isolate deployments sharing Redis,
-including deployments using different Redis database numbers.
+including deployments using different Redis database numbers. `redis.keyPrefix`
+also applies to the channel name.
 
 `pkg/events` publishes bounded, best-effort Redis Pub/Sub invalidation hints and
 fans them out to API subscribers. Each connection is scoped to an environment
@@ -524,7 +525,14 @@ Because uploads go through nginx, the `/api/` location in the frontend configs a
 - When acceleration is disabled, query reads skip session checks entirely. Otherwise, shared console/file-explorer hints cache absence for two minutes and presence for at most five seconds, bounded by the existing 30-second session freshness window. Session mutations invalidate hints after committing; token-checked refills reject obsolete lookups. These hints control polling only, never authorization.
 - Redis failures fall back to SQL. Failed invalidations can delay query discovery by the configured dispatch TTL or session acceleration by two minutes. Direct-database CLI mode has no Redis connection and also relies on dispatch TTL expiry; use API-mode query/carve submission for immediate invalidation. Upgrade all API/TLS replicas before relying on race-safe invalidation; old replicas do not implement the new refill protocol. Longer TTLs trade fewer SQL reads for a larger failure-time staleness window.
 - An optional read replica (`db.read`, `--db-read-*`, `DB_READ_*`; off by default, per service, refused with SQLite) opens a second pool in `pkg/backend` (`DBManager.Read`, the primary itself when disabled). Nothing is routed automatically: a manager's `Replica()` returns a copy on the replica (no caches, publishers or audit recording), and only call sites that tolerate replication lag use it. `osctrl-api` routes the dashboard, node lists, node activity charts, the audit log list, posture node data and vulnerability views; `osctrl-tls` routes the alert rule node scans and the osctrld Prometheus gauges. Authentication, enrollment, node-key lookups, permissions, the osquery and osctrld request paths, and query/carve lifecycle reads stay on the primary, as do pages users land on right after a write (query and carve lists and details, posture checks, node tags). The DB health check pings both pools.
-- Real-engine regression tests are opt-in: `OSCTRL_TEST_POSTGRES_DSN` and `OSCTRL_TEST_MYSQL_DSN` exercise bulk updates using temporary prefixed tables. `OSCTRL_TEST_REDIS_ADDR` exercises query/session cache races against a disposable Redis instance; the optional `OSCTRL_TEST_REDIS_CONTAINER` test restarts that disposable container and requires a fixed host port.
+- Real-engine regression tests are opt-in: `OSCTRL_TEST_POSTGRES_DSN` and `OSCTRL_TEST_MYSQL_DSN` exercise bulk updates using temporary prefixed tables. `OSCTRL_TEST_REDIS_ADDR` exercises query/session cache races against a disposable Redis instance; the optional `OSCTRL_TEST_REDIS_CONTAINER` test restarts that disposable container and requires a fixed host port. `OSCTRL_TEST_REDIS_CLUSTER_URL` runs the `TestKeyPrefix` tests against a disposable cluster with the prefix `deploy-a:`; use a login limited to it.
+
+### Redis cluster and key prefix
+
+- `redis.cluster` (`--redis-cluster`, `REDIS_CLUSTER`) connects to a Redis or Valkey cluster, discovering its nodes from the configured address. It rejects a database other than 0. Over `rediss://`, every node's certificate must be valid for the configured hostname, since nodes are reached by IP. Without the setting, a cluster still answers the startup `PING`, but most commands then fail with `MOVED`.
+- `redis.keyPrefix` (`--redis-key-prefix`, `REDIS_KEY_PREFIX`) is prepended as written to every key and channel. `osctrl-tls`, `osctrl-api` and `osctrl-cli --db` must use the same value. With different ones, key revocations, environment changes and new queries reach the other service only when its cached entries expire, and live updates stop.
+- Code never passes a literal key to a command: it builds the name with `cache.Client.Key`. The `TestKeyPrefix` tests, run by `pkg/cache/cachetest` against a single node and a cluster, fail on a name without the prefix. Scripts and transactions that use several keys need a shared hash tag on a cluster, as alert digests do.
+- A restricted login needs the prefix as key and channel pattern (`~<prefix>*`, `&<prefix>*`) and these commands: `GET SET DEL EXPIRE PEXPIRE EXISTS INCRBY BITFIELD HSET HMGET SADD SMEMBERS ZADD ZREM ZINCRBY ZRANGEBYSCORE ZREVRANGE EVAL EVALSHA WATCH UNWATCH MULTI EXEC DISCARD PUBLISH SUBSCRIBE UNSUBSCRIBE PING`, plus `COMMAND`, `ASKING` and `CLUSTER SLOTS` on a cluster. osctrl falls back to SQL or memory when a cache or rate-limit command is refused, so a missing permission shows up as load or warnings, not as a failed start.
 
 ### operator/API flow
 
