@@ -333,6 +333,165 @@ func TestMatchCPESkipsIrrelevantRangesBeforeVersionCheck(t *testing.T) {
 	assert.Empty(t, unassessed)
 }
 
+// Stored rows with an unbounded range ([{}]) stop matching without a full NVD resync.
+func TestMatchCPEIgnoresStoredUnboundedRanges(t *testing.T) {
+	f := newMatchFixture(t)
+	f.matcher.CPE = true
+	f.node(t, "W1", "windows", "10.0.22631", "10",
+		NodeSoftware{Category: CategoryPrograms, Name: "Microsoft Edge", Version: "159.0.3500.1", Vendor: "Microsoft Corporation"})
+	f.node(t, "M1", "darwin", "15.1", "15",
+		NodeSoftware{Category: CategoryApps, Name: "Safari", Version: "27.3.1", Vendor: "com.apple.Safari"},
+		NodeSoftware{Category: CategoryApps, Name: "Microsoft Edge", Version: "159.0.3500.1", Vendor: "com.microsoft.edgemac"})
+	f.cpe(t, "CVE-2017-0037", SeverityHigh, "microsoft:edge", []cpeRange{{}}, nil)
+	f.cpe(t, "CVE-2016-7153", SeverityMedium, "apple:safari", []cpeRange{{}}, nil)
+
+	require.NoError(t, f.matcher.MatchNode("W1"))
+	require.NoError(t, f.matcher.MatchNode("M1"))
+	assert.Empty(t, f.findings(t, "W1"))
+	assert.Empty(t, f.findings(t, "M1"))
+
+	found := map[findingKey]Finding{}
+	unassessed := map[uint]bool{}
+	pkgs := []NodeSoftware{{ID: 1, Category: CategoryApps, Name: "Safari", Version: "unknown", Vendor: "com.apple.Safari"}}
+	require.NoError(t, f.matcher.matchCPE("M1", 1, "darwin", pkgs, found, unassessed))
+	assert.Empty(t, found)
+	assert.Empty(t, unassessed)
+}
+
+// End-to-end parseNVD -> store -> MatchNode check for unbounded EdgeHTML/Safari/Mail
+// CVEs, multi-OS AND Chrome CVEs, and target_sw iCloud CVEs.
+func TestMatchCPEEndToEndNVDFiltering(t *testing.T) {
+	f := newMatchFixture(t)
+	f.matcher.CPE = true
+	f.node(t, "M1", "darwin", "15.1", "15",
+		NodeSoftware{Category: CategoryApps, Name: "Microsoft Edge", Version: "159.0.3500.1", Vendor: "com.microsoft.edgemac"},
+		NodeSoftware{Category: CategoryApps, Name: "Safari", Version: "27.3.1", Vendor: "com.apple.Safari"},
+		NodeSoftware{Category: CategoryApps, Name: "Mail", Version: "16.0", Vendor: "com.apple.mail"},
+		NodeSoftware{Category: CategoryApps, Name: "Google Chrome", Version: "148.0.7778.215", Vendor: "com.google.Chrome"},
+		NodeSoftware{Category: CategoryApps, Name: "iCloud", Version: "1.0", Vendor: "com.apple.CloudKit.ShareBear"})
+	f.node(t, "M2", "darwin", "15.1", "15",
+		NodeSoftware{Category: CategoryApps, Name: "Google Chrome", Version: "148.0.7778.214", Vendor: "com.google.Chrome"})
+	f.node(t, "W1", "windows", "10.0.22631", "10",
+		NodeSoftware{Category: CategoryPrograms, Name: "Microsoft Edge", Version: "159.0.3500.1", Vendor: "Microsoft Corporation"},
+		NodeSoftware{Category: CategoryPrograms, Name: "Google Chrome", Version: "148.0.7778.215", Vendor: "Google LLC"},
+		NodeSoftware{Category: CategoryPrograms, Name: "iCloud", Version: "7.21", Vendor: "Apple Inc."})
+
+	cves := []nvdCVE{
+		{
+			ID: "CVE-2017-0037", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:microsoft:edge:*:*:*:*:*:*:*:*"}}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_10_1507:-:*:*:*:*:*:*:*"}}},
+				},
+			}},
+		},
+		{
+			ID: "CVE-2016-4604", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:apple:safari:*:*:*:*:*:*:*:*"}}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:apple:iphone_os:*:*:*:*:*:*:*:*", VersionEndIncluding: "9.3.2"}}},
+				},
+			}},
+		},
+		{
+			ID: "CVE-2010-3887", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:apple:mail:*:*:*:*:*:*:*:*"}}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:apple:mac_os_x:*:*:*:*:*:*:*:*"}}},
+				},
+			}},
+		},
+		{
+			ID: "CVE-2026-9998", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{
+				{
+					Operator: "AND",
+					Nodes: []nvdNode{
+						{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.216"}}},
+						{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+					},
+				},
+				{
+					Operator: "AND",
+					Nodes: []nvdNode{
+						{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.215"}}},
+						{Operator: "OR", CPEMatch: []nvdCPEMatch{
+							{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+							{Vulnerable: false, Criteria: "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*"},
+						}},
+					},
+				},
+			},
+		},
+		{
+			ID: "CVE-2026-9977", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.216"}}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:google:android:-:*:*:*:*:*:*:*"}}},
+				},
+			}},
+		},
+		{
+			ID: "CVE-2026-9985", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.216"}}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:google:chrome_os:-:*:*:*:*:*:*:*"}}},
+				},
+			}},
+		},
+		{
+			ID: "CVE-2020-27932", VulnStatus: "Analyzed",
+			Configurations: []nvdConfiguration{{
+				Nodes: []nvdNode{{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:*:*:*:*:*:windows:*:*", VersionEndExcluding: "11.5"},
+				}}},
+			}},
+		},
+	}
+
+	var batch []parsedAdvisory
+	var products []CPEProduct
+	for _, c := range cves {
+		p, prods, err := parseNVD(c)
+		require.NoError(t, err)
+		batch = append(batch, p)
+		products = append(products, prods...)
+	}
+	src := newNVDSource(f.db, DefaultNVDURL, "", fetcher{}, f.clock.now)
+	var res SyncResult
+	require.NoError(t, src.store(batch, products, &res))
+	now := f.clock.now()
+	require.NoError(t, recordSuccess(f.db, sourceNVD, now, res, now))
+
+	require.NoError(t, f.matcher.MatchNode("M1"))
+	require.NoError(t, f.matcher.MatchNode("M2"))
+	require.NoError(t, f.matcher.MatchNode("W1"))
+
+	assert.Empty(t, f.findings(t, "M1"), "macOS Chrome 148.0.7778.215 is patched and unbounded Edge/Safari/Mail do not match")
+
+	m2 := f.findings(t, "M2")
+	require.Len(t, m2, 1)
+	assert.Equal(t, "CVE-2026-9998", m2[0].AdvisoryID)
+	assert.Equal(t, "148.0.7778.215", m2[0].FixedVersion)
+
+	w1 := f.findings(t, "W1")
+	require.Len(t, w1, 2)
+	assert.Equal(t, "CVE-2020-27932", w1[0].AdvisoryID)
+	assert.Equal(t, "11.5", w1[0].FixedVersion)
+	assert.Equal(t, "CVE-2026-9998", w1[1].AdvisoryID)
+	assert.Equal(t, "148.0.7778.216", w1[1].FixedVersion)
+}
+
 // A re-match that sees a raised severity before refreshFlags did records the
 // escalation too.
 func TestMatchRecordsEscalations(t *testing.T) {

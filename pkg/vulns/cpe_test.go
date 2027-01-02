@@ -31,6 +31,7 @@ func TestParseCPE(t *testing.T) {
 		"mac_os_x":  "mac_os_x",
 		"Mac_OS_X":  "mac_os_x",
 		"iphone_os": "iphone_os",
+		"chrome_os": "chrome_os",
 		"wordpress": "",
 		"*":         "",
 	} {
@@ -90,7 +91,29 @@ func TestCPEAffected(t *testing.T) {
 	assert.True(t, hit, "an exact version")
 
 	hit, _, _ = cpeAffected("1.0", []cpeRange{{}}, nil)
-	assert.True(t, hit, "no bound at all means every version")
+	assert.False(t, hit, "an unbounded range matches nothing")
+
+	hit, fixed, err = cpeAffected("2.5", []cpeRange{{StartIncluding: "2.0"}}, nil)
+	require.NoError(t, err)
+	assert.True(t, hit, "an open-ended range with StartIncluding still matches")
+	assert.Empty(t, fixed)
+	hit, _, err = cpeAffected("1.9", []cpeRange{{StartIncluding: "2.0"}}, nil)
+	require.NoError(t, err)
+	assert.False(t, hit)
+
+	hit, _, err = cpeAffected("2.1", []cpeRange{{StartExcluding: "2.0"}}, nil)
+	require.NoError(t, err)
+	assert.True(t, hit, "a single StartExcluding bound still matches")
+	hit, _, err = cpeAffected("2.0", []cpeRange{{StartExcluding: "2.0"}}, nil)
+	require.NoError(t, err)
+	assert.False(t, hit)
+
+	hit, _, err = cpeAffected("3.0", []cpeRange{{EndIncluding: "3.0"}}, nil)
+	require.NoError(t, err)
+	assert.True(t, hit, "a single EndIncluding bound still matches")
+	hit, _, err = cpeAffected("3.1", []cpeRange{{EndIncluding: "3.0"}}, nil)
+	require.NoError(t, err)
+	assert.False(t, hit)
 
 	_, _, err = cpeAffected("unknown", below130, nil)
 	assert.ErrorIs(t, err, ErrUnassessable)
@@ -105,6 +128,9 @@ func TestCPERangesFor(t *testing.T) {
 		{EndExcluding: "3.0", Target: "macos"},
 		{EndExcluding: "4.0", Target: "linux"},
 		{EndExcluding: "5.0", Target: "iphone_os"},
+		{EndExcluding: "6.0", Target: "chrome_os"},
+		{},
+		{Target: "windows"},
 	}
 	assert.Equal(t, []cpeRange{ranges[0], ranges[1]}, cpeRangesFor(ranges, CategoryPrograms, "windows"))
 	assert.Equal(t, []cpeRange{ranges[0], ranges[2]}, cpeRangesFor(ranges, CategoryApps, "darwin"))
@@ -112,7 +138,58 @@ func TestCPERangesFor(t *testing.T) {
 	assert.Equal(t, []cpeRange{ranges[0], ranges[3]}, cpeRangesFor(ranges, CategoryHomebrew, "ubuntu"))
 	assert.Equal(t, []cpeRange{ranges[0], ranges[2], ranges[3]}, cpeRangesFor(ranges, CategoryHomebrew, ""))
 	assert.Equal(t, []cpeRange{ranges[0]}, cpeRangesFor(ranges, CategoryHomebrew, "windows"))
-	assert.Len(t, ranges, 5, "the input is left alone")
+	assert.Len(t, ranges, 8, "the input is left alone")
+}
+
+func TestCPEOSTarget(t *testing.T) {
+	tests := []struct {
+		vendor, product string
+		want            string
+		ok              bool
+	}{
+		{"microsoft", "windows", "windows", true},
+		{"microsoft", "windows_10_1507", "windows", true},
+		{"microsoft", "windows_server_2022", "windows", true},
+		{"apple", "macos", "macos", true},
+		{"apple", "mac_os_x", "macos", true},
+		{"apple", "mac_os_x_server", "macos", true},
+		{"apple", "mac_os", "macos", true},
+		{"apple", "iphone_os", "iphone_os", true},
+		{"apple", "ipados", "iphone_os", true},
+		{"google", "android", "android", true},
+		{"google", "chrome_os", "chrome_os", true},
+		{"linux", "linux_kernel", "linux", true},
+		{"canonical", "ubuntu_linux", "linux", true},
+		{"canonical", "ubuntu_core", "linux", true},
+		{"debian", "debian_linux", "linux", true},
+		{"redhat", "linux", "linux", true},
+		{"redhat", "enterprise_linux_server", "linux", true},
+		{"fedoraproject", "fedora", "linux", true},
+		{"suse", "linux_enterprise_server", "linux", true},
+		{"suse", "suse_linux_enterprise_desktop", "linux", true},
+		{"opensuse", "leap", "linux", true},
+		{"opensuse", "tumbleweed", "linux", true},
+		{"opensuse", "opensuse", "linux", true},
+		{"alpinelinux", "alpine_linux", "linux", true},
+		{"centos", "centos", "linux", true},
+		{"rockylinux", "rocky_linux", "linux", true},
+		{"almalinux", "almalinux", "linux", true},
+		{"oracle", "linux", "linux", true},
+		{"freebsd", "freebsd", "", false},
+		{"cisco", "ios", "", false},
+		{"microsoft", "edge", "", false},
+		{"apple", "safari", "", false},
+		{"redhat", "openshift", "", false},
+	}
+	for _, tt := range tests {
+		got, ok := cpeOSTarget(tt.vendor, tt.product)
+		assert.Equal(t, tt.ok, ok, "%s:%s", tt.vendor, tt.product)
+		assert.Equal(t, tt.want, got, "%s:%s", tt.vendor, tt.product)
+		if ok {
+			_, inTargets := cpeTargets[got]
+			assert.True(t, inTargets, "canonical OS target %q must exist in cpeTargets", got)
+		}
+	}
 }
 
 func TestCPECandidates(t *testing.T) {

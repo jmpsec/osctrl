@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"gorm.io/gorm"
@@ -74,10 +75,14 @@ type nvdMetric struct {
 }
 
 type nvdConfiguration struct {
-	Nodes []nvdNode `json:"nodes"`
+	Operator string    `json:"operator"`
+	Negate   bool      `json:"negate"`
+	Nodes    []nvdNode `json:"nodes"`
 }
 
 type nvdNode struct {
+	Operator string        `json:"operator"`
+	Negate   bool          `json:"negate"`
 	CPEMatch []nvdCPEMatch `json:"cpeMatch"`
 }
 
@@ -289,9 +294,11 @@ func (s *NVDSource) store(batch []parsedAdvisory, products []CPEProduct, res *Sy
 	return s.db.Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(products, 500).Error
 }
 
-// parseNVD converts one CVE. Only application CPEs (part "a") that NVD marks
-// vulnerable are kept. A CVE without any, or a rejected one, leaves no
-// advisory behind: storeAdvisory removes what an earlier version stored.
+// parseNVD converts one CVE. Only bounded or versioned application CPEs
+// (part "a") that NVD marks vulnerable are kept, inheriting OS targets from
+// non-vulnerable OS sibling nodes in AND configurations. A CVE without any,
+// or a rejected one, leaves no advisory behind: storeAdvisory removes what an
+// earlier version stored.
 func parseNVD(c nvdCVE) (parsedAdvisory, []CPEProduct, error) {
 	if c.ID == "" {
 		return parsedAdvisory{}, nil, errors.New("CVE has no id")
@@ -338,7 +345,20 @@ func parseNVD(c nvdCVE) (parsedAdvisory, []CPEProduct, error) {
 	byKey := map[string]*product{}
 	var keys []string
 	var products []CPEProduct
+	getProduct := func(vendor, prod string) *product {
+		key := vendor + ":" + prod
+		pr := byKey[key]
+		if pr == nil {
+			pr = &product{ranges: []cpeRange{}, versions: []string{}}
+			byKey[key] = pr
+			keys = append(keys, key)
+			products = append(products, CPEProduct{Vendor: vendor, Product: prod})
+		}
+		return pr
+	}
+
 	for _, cfg := range c.Configurations {
+		cfgTargets, constrained := nvdConfigTargets(cfg)
 		for _, node := range cfg.Nodes {
 			for _, m := range node.CPEMatch {
 				n, ok := parseCPE(m.Criteria)
@@ -346,30 +366,51 @@ func parseNVD(c nvdCVE) (parsedAdvisory, []CPEProduct, error) {
 					len(n.Vendor) > 128 || len(n.Product) > 128 || len(n.Vendor)+1+len(n.Product) > maxFieldLen {
 					continue
 				}
-				key := n.Vendor + ":" + n.Product
-				pr := byKey[key]
-				if pr == nil {
-					pr = &product{ranges: []cpeRange{}, versions: []string{}}
-					byKey[key] = pr
-					keys = append(keys, key)
-					products = append(products, CPEProduct{Vendor: n.Vendor, Product: n.Product})
-				}
-				if n.Version != "*" && n.Version != "" {
-					if n.Target == "" {
-						pr.versions = append(pr.versions, n.Version)
-					} else if _, ok := dottedVersion(n.Version); ok {
-						// versions carry no target: a one-version range does
-						pr.ranges = append(pr.ranges, cpeRange{StartIncluding: n.Version, EndIncluding: n.Version, Target: n.Target})
-					}
+				targets, ok := effectiveTargets(n.Target, cfgTargets, constrained)
+				if !ok {
 					continue
 				}
-				pr.ranges = append(pr.ranges, cpeRange{
-					StartIncluding: m.VersionStartIncluding, StartExcluding: m.VersionStartExcluding,
-					EndIncluding: m.VersionEndIncluding, EndExcluding: m.VersionEndExcluding, Target: n.Target,
-				})
+
+				var base cpeRange
+				if n.Version != "*" && n.Version != "" {
+					if len(targets) == 0 {
+						pr := getProduct(n.Vendor, n.Product)
+						if !slices.Contains(pr.versions, n.Version) {
+							pr.versions = append(pr.versions, n.Version)
+						}
+						continue
+					}
+					if _, ok := dottedVersion(n.Version); !ok {
+						continue
+					}
+					// versions carry no target: a one-version range does
+					base = cpeRange{StartIncluding: n.Version, EndIncluding: n.Version}
+				} else {
+					base = cpeRange{
+						StartIncluding: m.VersionStartIncluding,
+						StartExcluding: m.VersionStartExcluding,
+						EndIncluding:   m.VersionEndIncluding,
+						EndExcluding:   m.VersionEndExcluding,
+					}
+					if !base.hasBounds() {
+						continue
+					}
+				}
+
+				pr := getProduct(n.Vendor, n.Product)
+				if len(targets) == 0 {
+					pr.ranges = appendCPERange(pr.ranges, base)
+					continue
+				}
+				for _, target := range targets {
+					r := base
+					r.Target = target
+					pr.ranges = appendCPERange(pr.ranges, r)
+				}
 			}
 		}
 	}
+
 	for _, key := range keys {
 		ranges, _ := json.Marshal(byKey[key].ranges)
 		versions, _ := json.Marshal(byKey[key].versions)
@@ -379,6 +420,102 @@ func parseNVD(c nvdCVE) (parsedAdvisory, []CPEProduct, error) {
 		})
 	}
 	return p, products, nil
+}
+
+// nvdConfigTargets returns the operating systems required by non-vulnerable
+// OS sibling nodes in an AND configuration. constrained is false when cfg
+// imposes no OS restriction.
+func nvdConfigTargets(cfg nvdConfiguration) ([]string, bool) {
+	if cfg.Negate || !strings.EqualFold(cfg.Operator, "AND") {
+		return nil, false
+	}
+	var allowed []string
+	constrained := false
+	for _, node := range cfg.Nodes {
+		targets, ok := nvdNodeOSTargets(node)
+		if !ok {
+			continue
+		}
+		if !constrained {
+			allowed = targets
+			constrained = true
+			continue
+		}
+		allowed = slices.DeleteFunc(allowed, func(t string) bool {
+			return !hasTargetFamily(targets, t)
+		})
+	}
+	return allowed, constrained
+}
+
+// nvdNodeOSTargets returns the distinct canonical OS targets of a non-negated
+// OR node whose every cpeMatch is a non-vulnerable OS CPE (part "o") mapping
+// to a known operating system. Any other node returns nil, false.
+func nvdNodeOSTargets(node nvdNode) ([]string, bool) {
+	if node.Negate || len(node.CPEMatch) == 0 {
+		return nil, false
+	}
+	if node.Operator != "" && !strings.EqualFold(node.Operator, "OR") {
+		return nil, false
+	}
+	var targets []string
+	for _, m := range node.CPEMatch {
+		if m.Vulnerable {
+			return nil, false
+		}
+		n, ok := parseCPE(m.Criteria)
+		if !ok || n.Part != "o" {
+			return nil, false
+		}
+		target, ok := cpeOSTarget(n.Vendor, n.Product)
+		if !ok {
+			return nil, false
+		}
+		if !slices.Contains(targets, target) {
+			targets = append(targets, target)
+		}
+	}
+	return targets, true
+}
+
+// effectiveTargets intersects a CPE's own target_sw with its AND
+// configuration's OS targets. ok is false when the constraints conflict.
+// A nil slice with ok true means no OS restriction applies.
+func effectiveTargets(cpeTarget string, cfgTargets []string, constrained bool) ([]string, bool) {
+	if !constrained {
+		if cpeTarget == "" {
+			return nil, true
+		}
+		return []string{cpeTarget}, true
+	}
+	if cpeTarget == "" {
+		return cfgTargets, len(cfgTargets) > 0
+	}
+	if !hasTargetFamily(cfgTargets, cpeTarget) {
+		return nil, false
+	}
+	return []string{cpeTarget}, true
+}
+
+func hasTargetFamily(targets []string, target string) bool {
+	fam := cpeTargets[target]
+	if fam == "" {
+		return false
+	}
+	return slices.ContainsFunc(targets, func(t string) bool {
+		return cpeTargets[t] == fam
+	})
+}
+
+func appendCPERange(ranges []cpeRange, r cpeRange) []cpeRange {
+	if slices.ContainsFunc(ranges, func(existing cpeRange) bool {
+		sameTarget := cpeTargets[existing.Target] == cpeTargets[r.Target]
+		existing.Target = r.Target
+		return existing == r && sameTarget
+	}) {
+		return ranges
+	}
+	return append(ranges, r)
 }
 
 // nvdScore picks a CVSS v3.1, then v3.0, then v4.0 vector, the primary
