@@ -65,7 +65,13 @@ service:
   # trusted reverse proxy that forwards client IPs. Empty (default)
   # prevents header-spoofed enroll-rate-limit bypass and audit-log
   # poisoning.
+  # List every proxy in front of the service: clients behind an unlisted one
+  # share one rate limit, so one client can lock out the others. Each listed
+  # proxy must append to (or set) X-Forwarded-For, or overwrite X-Real-IP, as
+  # the nginx configs in deploy/ do. One that passes both headers through
+  # unchanged lets clients forge their address and avoid the enroll limit.
   # The packaged default trusts only a proxy on this machine (osctrl-web).
+  # Add ::1/128 if that proxy connects over IPv6.
   trustedProxies: "127.0.0.1/32"
   # Path to a MaxMind GeoLite2-Country .mmdb file. Currently consumed by
   # osctrl-api node responses; kept here so the shared service section is
@@ -202,6 +208,9 @@ redis:
   connRetry: 10
 
 # HTTP request rate limits. Values match the built-in defaults.
+# Limits key on the client IP. Behind a reverse proxy or load balancer, set
+# service.trustedProxies to its address, otherwise every client shares the
+# proxy's budgets and one bad client can block them all.
 rateLimits:
   # Unused by osctrl-tls; present so rateLimits has the full shared shape.
   login:
@@ -236,9 +245,6 @@ rateLimits:
     evictAfter: 10m
     retryAfter: 60
     maxBuckets: 0
-  # The osctrld limits key on the client IP. Behind a reverse proxy or load
-  # balancer, set service.trustedProxies to its address, otherwise every
-  # client shares the proxy's budgets and one bad client can block them all.
   # Wrong osctrld secrets per client IP and environment. Only failures are
   # charged; once spent, that IP gets 429 on that environment's osctrld
   # routes (even with the right secret) until the budget refills.

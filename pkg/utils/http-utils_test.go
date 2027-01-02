@@ -212,6 +212,70 @@ func TestSetTrustedProxiesIgnoresInvalid(t *testing.T) {
 	}
 }
 
+// TestGetIPForgedHeaders rotates a forged address (FORGED) from one client
+// behind a trusted proxy, for each way a proxy can handle the forwarding
+// headers. The result must be the same for every forged value.
+func TestGetIPForgedHeaders(t *testing.T) {
+	t.Cleanup(func() { SetTrustedProxies(nil) })
+	SetTrustedProxies([]string{"10.0.0.0/8", "fd00::/8"})
+	const peer = "10.0.0.1"
+	for _, tc := range []struct {
+		name string
+		xff  []string // one entry per header line
+		xrip []string
+		want string
+	}{
+		{"appended on the same line", []string{"FORGED, 198.51.100.7"}, []string{"198.51.100.7"}, "198.51.100.7"},
+		{"appended as a second line", []string{"FORGED", "198.51.100.7"}, nil, "198.51.100.7"},
+		{"appended with a port", []string{"FORGED, 198.51.100.7:5555"}, nil, "198.51.100.7"},
+		{"appended as [v6]:port", []string{"FORGED, [2001:db8::7]:443"}, nil, "2001:db8::7"},
+		{"appended as [v6]", []string{"FORGED, [2001:db8::7]"}, nil, "2001:db8::7"},
+		{"appended as an invalid hop", []string{"FORGED, unknown"}, nil, peer},
+		{"two trusted proxies, inner sets X-Real-IP", []string{"FORGED, 198.51.100.7, 10.0.0.9"}, []string{"10.0.0.9"}, "198.51.100.7"},
+		{"two trusted proxies, outer sets X-Real-IP", []string{"FORGED, 198.51.100.7, 10.0.0.9"}, []string{"198.51.100.7"}, "198.51.100.7"},
+		{"XFF passed through, X-Real-IP set", []string{"FORGED"}, []string{"198.51.100.7"}, peer},
+		{"XFF set, X-Real-IP passed through", []string{"198.51.100.7"}, []string{"FORGED"}, peer},
+		{"XFF set, invalid X-Real-IP passed through", []string{"198.51.100.7"}, []string{"x-FORGED"}, peer},
+		{"client in trusted range, XFF appended", []string{"10.9.9.9, 10.3.3.3"}, nil, "10.3.3.3"},
+		{"client in trusted range, X-Real-IP passed through", []string{"10.3.3.3"}, []string{"FORGED"}, peer},
+		{"only X-Real-IP, set", nil, []string{"198.51.100.7"}, "198.51.100.7"},
+		{"only X-Real-IP, added as a second line", nil, []string{"FORGED", "198.51.100.7"}, peer},
+		{"only X-Real-IP, invalid", nil, []string{"x-FORGED"}, peer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, forged := range []string{"203.0.113.1", "203.0.113.2", "2001:db8:f::1", "[2001:db8:f::2]:1"} {
+				r := httptest.NewRequest(http.MethodPost, "/", nil)
+				r.RemoteAddr = peer + ":1234"
+				for _, v := range tc.xff {
+					r.Header.Add(XForwardedFor, strings.ReplaceAll(v, "FORGED", forged))
+				}
+				for _, v := range tc.xrip {
+					r.Header.Add(XRealIP, strings.ReplaceAll(v, "FORGED", forged))
+				}
+				assert.Equal(t, tc.want, GetIP(r), "forged %s", forged)
+			}
+		})
+	}
+}
+
+// TestGetIPCanonical: every spelling of a forwarded address gives one result.
+func TestGetIPCanonical(t *testing.T) {
+	t.Cleanup(func() { SetTrustedProxies(nil) })
+	SetTrustedProxies([]string{"::1/128"})
+	for in, want := range map[string]string{
+		"2001:0DB8:0:0:0:0:0:1": "2001:db8::1",
+		"[2001:DB8::1]:443":     "2001:db8::1",
+		"::ffff:198.51.100.7":   "198.51.100.7",
+	} {
+		for _, header := range []string{XForwardedFor, XRealIP} {
+			r := httptest.NewRequest(http.MethodPost, "/", nil)
+			r.RemoteAddr = "[::1]:1234"
+			r.Header.Set(header, in)
+			assert.Equal(t, want, GetIP(r), "%s: %s", header, in)
+		}
+	}
+}
+
 // TestDebugHTTPDumpWithBody verifies the bytes-based dump helper used on
 // the per-host-filtered debug path. It must serialize a request whose body
 // has already been read into a []byte, include the body when showBody is

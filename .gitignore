@@ -31,6 +31,7 @@ ignore
 
 # Deployment related files
 osctrl.sh
+deploy/cloud/*
 
 # Temp directory for tests
 tmp

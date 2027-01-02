@@ -265,7 +265,8 @@ type YAMLConfigurationService struct {
 	// TrustedProxies is a comma-separated list of CIDRs whose
 	// X-Real-IP / X-Forwarded-For headers utils.GetIP will honor.
 	// Default empty → forwarding headers are ignored and the
-	// connection's RemoteAddr is used.
+	// connection's RemoteAddr is used. Per-client rate limits key on
+	// the result, so clients behind an unlisted proxy share one limit.
 	TrustedProxies string `yaml:"trustedProxies"`
 	// BasePath is the public URL prefix the SPA and API are served under
 	// (e.g. "/osctrl"). The reverse proxy strips it before forwarding, so
