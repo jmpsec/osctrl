@@ -276,6 +276,443 @@ func TestParseNVDKeepsTheTarget(t *testing.T) {
 	assert.JSONEq(t, `["6.0"]`, p.Affected[0].Versions)
 }
 
+func TestParseNVDDropsUnboundedWildcards(t *testing.T) {
+	t.Run("edgehtml_unbounded_and_ie11_exact", func(t *testing.T) {
+		// Real CVE-2017-0037 shape: unbounded Edge wildcard plus exact IE 11 on Windows.
+		c := nvdCVE{ID: "CVE-2017-0037", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:microsoft:edge:*:*:*:*:*:*:*:*"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_10_1507:-:*:*:*:*:*:*:*"},
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_10_1511:-:*:*:*:*:*:*:*"},
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_10_1607:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:microsoft:internet_explorer:11:-:*:*:*:*:*:*"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_10_1507:-:*:*:*:*:*:*:*"},
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows_server_2016:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+		}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.Equal(t, "microsoft:internet_explorer", p.Affected[0].Package)
+		assert.JSONEq(t, `[{"start_including":"11","end_including":"11","target":"windows"}]`, p.Affected[0].Ranges)
+		assert.JSONEq(t, `[]`, p.Affected[0].Versions)
+		assert.Equal(t, []CPEProduct{{Vendor: "microsoft", Product: "internet_explorer"}}, products)
+	})
+
+	t.Run("unbounded_safari_and_mail_leave_no_affected", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2016-4604", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:apple:safari:*:*:*:*:*:*:*:*"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:iphone_os:*:*:*:*:*:*:*:*", VersionEndIncluding: "9.3.2"},
+					}},
+				},
+			},
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:apple:mail:*:*:*:*:*:*:*:*"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:mac_os_x:*:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+		}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		assert.Empty(t, p.Affected)
+		assert.Empty(t, products)
+	})
+
+	t.Run("non_numeric_targeted_exact_leaves_no_empty_row", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2003", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Nodes: []nvdNode{{CPEMatch: []nvdCPEMatch{
+				{Vulnerable: true, Criteria: "cpe:2.3:a:apple:icloud:beta:*:*:*:*:windows:*:*"},
+			}}},
+		}}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		assert.Empty(t, p.Affected)
+		assert.Empty(t, products)
+	})
+
+	t.Run("single_bound_ranges_are_kept", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2004", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Nodes: []nvdNode{{CPEMatch: []nvdCPEMatch{
+				{Vulnerable: true, Criteria: firefoxCPE, VersionStartIncluding: "130.0"},
+				{Vulnerable: true, Criteria: firefoxCPE, VersionStartExcluding: "131.0"},
+				{Vulnerable: true, Criteria: firefoxCPE, VersionEndIncluding: "129.0"},
+			}}},
+		}}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[
+			{"start_including":"130.0"},
+			{"start_excluding":"131.0"},
+			{"end_including":"129.0"}
+		]`, p.Affected[0].Ranges)
+		assert.Equal(t, []CPEProduct{{Vendor: "mozilla", Product: "firefox"}}, products)
+	})
+}
+
+func TestParseNVDPropagatesANDOperatingSystem(t *testing.T) {
+	t.Run("multi_os_and_different_fixes", func(t *testing.T) {
+		// Real CVE-2026-9998 shape: Chrome fixed in .216 on Windows and .215 on macOS/Linux.
+		c := nvdCVE{ID: "CVE-2026-9998", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.216"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:google:chrome:*:*:*:*:*:*:*:*", VersionEndExcluding: "148.0.7778.215"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+						{Vulnerable: false, Criteria: "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+		}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[
+			{"end_excluding":"148.0.7778.216","target":"windows"},
+			{"end_excluding":"148.0.7778.215","target":"macos"},
+			{"end_excluding":"148.0.7778.215","target":"linux"}
+		]`, p.Affected[0].Ranges)
+		assert.JSONEq(t, `[]`, p.Affected[0].Versions)
+	})
+
+	t.Run("os_node_before_app_node_and_deduplication", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2005", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:mac_os_x:10.15:*:*:*:*:*:*:*"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionEndExcluding: "2.0"},
+					}},
+				},
+			},
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:mac_os_x:*:*", VersionEndExcluding: "2.0"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+		}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0","target":"macos"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("exact_version_under_and_multi_os", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2006", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:1.5:*:*:*:*:*:*:*"},
+					{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:beta:*:*:*:*:*:*:*"},
+				}},
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:canonical:ubuntu_linux:22.04:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:debian:debian_linux:12.0:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[
+			{"start_including":"1.5","end_including":"1.5","target":"linux"},
+			{"start_including":"1.5","end_including":"1.5","target":"macos"}
+		]`, p.Affected[0].Ranges)
+		assert.JSONEq(t, `[]`, p.Affected[0].Versions)
+	})
+	t.Run("distinct_bounds_with_same_target_family_are_kept", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2007", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionStartIncluding: "1.0", VersionEndExcluding: "1.5"},
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionStartIncluding: "1.0", VersionEndExcluding: "1.8"},
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionStartIncluding: "1.0", VersionEndIncluding: "1.9"},
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionStartExcluding: "2.0", VersionEndIncluding: "2.5"},
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionStartExcluding: "2.1", VersionEndIncluding: "2.5"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+			{
+				Nodes: []nvdNode{{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:mac_os_x:*:*", VersionStartIncluding: "1.0", VersionEndExcluding: "1.5"},
+				}}},
+			},
+		}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[
+			{"start_including":"1.0","end_excluding":"1.5","target":"macos"},
+			{"start_including":"1.0","end_excluding":"1.8","target":"macos"},
+			{"start_including":"1.0","end_including":"1.9","target":"macos"},
+			{"start_excluding":"2.0","end_including":"2.5","target":"macos"},
+			{"start_excluding":"2.1","end_including":"2.5","target":"macos"}
+		]`, p.Affected[0].Ranges)
+	})
+}
+
+func TestParseNVDANDSafetyEdges(t *testing.T) {
+	appNode := nvdNode{Operator: "OR", CPEMatch: []nvdCPEMatch{
+		{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:*:*:*", VersionEndExcluding: "2.0"},
+	}}
+
+	t.Run("negated_configuration_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2010", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Negate:   true,
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("negated_os_sibling_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2011", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", Negate: true, CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("or_configuration_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2012", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "OR",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("mixed_known_and_unknown_os_stays_unrestricted", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2013", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:freebsd:freebsd:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("mixed_os_and_non_os_in_one_node_stays_unrestricted", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2014", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:h:dell:latitude:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("separate_hardware_sibling_still_applies_os_sibling", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2015", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:h:dell:latitude:-:*:*:*:*:*:*:*"}}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0","target":"windows"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("target_sw_intersects_and_os", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2016", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{
+			{
+				Operator: "AND",
+				Nodes: []nvdNode{
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:tool:*:*:*:*:*:mac_os_x:*:*", VersionEndExcluding: "2.0"},
+						{Vulnerable: true, Criteria: "cpe:2.3:a:acme:conflict:*:*:*:*:*:windows:*:*", VersionEndExcluding: "2.0"},
+					}},
+					{Operator: "OR", CPEMatch: []nvdCPEMatch{
+						{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+						{Vulnerable: false, Criteria: "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*"},
+					}},
+				},
+			},
+		}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.Equal(t, "acme:tool", p.Affected[0].Package)
+		assert.JSONEq(t, `[{"end_excluding":"2.0","target":"mac_os_x"}]`, p.Affected[0].Ranges)
+		assert.Equal(t, []CPEProduct{{Vendor: "acme", Product: "tool"}}, products)
+	})
+
+	t.Run("contradictory_and_os_siblings_emit_nothing", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2017", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"}}},
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"}}},
+			},
+		}}}
+		p, products, err := parseNVD(c)
+		require.NoError(t, err)
+		assert.Empty(t, p.Affected)
+		assert.Empty(t, products)
+	})
+
+	t.Run("and_operator_on_sibling_node_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2018", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "AND", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("empty_sibling_node_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2019", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR"},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("vulnerable_os_sibling_does_not_restrict", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2020", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: true, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0"}]`, p.Affected[0].Ranges)
+	})
+
+	t.Run("overlapping_and_os_siblings_intersect", func(t *testing.T) {
+		c := nvdCVE{ID: "CVE-2026-2021", VulnStatus: "Analyzed", Configurations: []nvdConfiguration{{
+			Operator: "AND",
+			Nodes: []nvdNode{
+				appNode,
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:microsoft:windows:-:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:apple:macos:-:*:*:*:*:*:*:*"},
+				}},
+				{Operator: "OR", CPEMatch: []nvdCPEMatch{
+					{Vulnerable: false, Criteria: "cpe:2.3:o:apple:mac_os_x:10.15:*:*:*:*:*:*:*"},
+					{Vulnerable: false, Criteria: "cpe:2.3:o:linux:linux_kernel:-:*:*:*:*:*:*:*"},
+				}},
+			},
+		}}}
+		p, _, err := parseNVD(c)
+		require.NoError(t, err)
+		require.Len(t, p.Affected, 1)
+		assert.JSONEq(t, `[{"end_excluding":"2.0","target":"macos"}]`, p.Affected[0].Ranges)
+	})
+}
+
 // A short or empty answer must not pass for a complete sync: the cursor would
 // move past CVEs that were never read.
 func TestNVDIncompleteAnswersFailTheSync(t *testing.T) {

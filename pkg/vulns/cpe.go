@@ -32,6 +32,62 @@ var cpeTargets = map[string]string{
 	"android":   "android",
 	"iphone_os": "ios",
 	"ipados":    "ios",
+	"chrome_os": "chromeos",
+}
+
+// cpeLinuxOS lists exact vendor and product pairs for Linux OS CPEs (part "o").
+var cpeLinuxOS = map[[2]string]bool{
+	{"linux", "linux_kernel"}:       true,
+	{"debian", "debian_linux"}:      true,
+	{"fedoraproject", "fedora"}:     true,
+	{"alpinelinux", "alpine_linux"}: true,
+	{"centos", "centos"}:            true,
+	{"rockylinux", "rocky_linux"}:   true,
+	{"almalinux", "almalinux"}:      true,
+	{"oracle", "linux"}:             true,
+	{"opensuse", "leap"}:            true,
+	{"opensuse", "tumbleweed"}:      true,
+	{"opensuse", "opensuse"}:        true,
+}
+
+// cpeOSTarget maps an operating system CPE (part "o") to its canonical
+// cpeTargets key. Unknown operating systems return "", false so callers stay
+// fail-safe and do not narrow away an unrecognized platform.
+func cpeOSTarget(vendor, product string) (string, bool) {
+	switch vendor {
+	case "microsoft":
+		if product == "windows" || strings.HasPrefix(product, "windows_") {
+			return "windows", true
+		}
+	case "apple":
+		switch product {
+		case "macos", "mac_os_x", "mac_os_x_server", "mac_os":
+			return "macos", true
+		case "iphone_os", "ipados":
+			return "iphone_os", true
+		}
+	case "google":
+		switch product {
+		case "android", "chrome_os":
+			return product, true
+		}
+	case "canonical":
+		if strings.HasPrefix(product, "ubuntu") {
+			return "linux", true
+		}
+	case "redhat":
+		if product == "linux" || strings.HasPrefix(product, "enterprise_linux") {
+			return "linux", true
+		}
+	case "suse":
+		if strings.HasPrefix(product, "linux_enterprise") || strings.HasPrefix(product, "suse_linux") {
+			return "linux", true
+		}
+	}
+	if cpeLinuxOS[[2]string{vendor, product}] {
+		return "linux", true
+	}
+	return "", false
 }
 
 // cpeName is the part of a CPE 2.3 name matching uses.
@@ -80,8 +136,8 @@ func parseCPE(s string) (cpeName, bool) {
 }
 
 // cpeRange is one NVD cpeMatch version window, stored as NVD states it: OSV
-// range events cannot express versionStartExcluding. No bound at all means
-// every version.
+// range events cannot express versionStartExcluding. A range without any
+// version bound matches nothing.
 type cpeRange struct {
 	StartIncluding string `json:"start_including,omitempty"`
 	StartExcluding string `json:"start_excluding,omitempty"`
@@ -90,9 +146,18 @@ type cpeRange struct {
 	Target         string `json:"target,omitempty"` // a cpeTargets key
 }
 
-// cpeRangesFor drops ranges that target another operating system.
+func (r cpeRange) hasBounds() bool {
+	return r.StartIncluding != "" || r.StartExcluding != "" ||
+		r.EndIncluding != "" || r.EndExcluding != ""
+}
+
+// cpeRangesFor drops unbounded ranges and ranges that target another
+// operating system.
 func cpeRangesFor(ranges []cpeRange, category, platform string) []cpeRange {
 	return slices.DeleteFunc(slices.Clone(ranges), func(r cpeRange) bool {
+		if !r.hasBounds() {
+			return true
+		}
 		return r.Target != "" && !cpeTargetMatches(r.Target, category, platform)
 	})
 }
@@ -147,6 +212,9 @@ func cpeAffected(version string, ranges []cpeRange, versions []string) (bool, st
 }
 
 func (r cpeRange) contains(v []string) (bool, error) {
+	if !r.hasBounds() {
+		return false, nil
+	}
 	bounds := []struct {
 		raw string
 		ok  func(c int) bool
