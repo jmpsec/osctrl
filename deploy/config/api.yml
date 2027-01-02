@@ -82,7 +82,13 @@ service:
   # bypass and audit-log poisoning. Set to your edge proxy's CIDR(s)
   # when osctrl-api sits behind a trusted reverse proxy (e.g.
   # `10.0.0.0/8` or `192.0.2.1/32,2001:db8::/64`).
+  # List every proxy in front of the service: clients behind an unlisted one
+  # share one rate limit, so one client can lock out the others. Each listed
+  # proxy must append to (or set) X-Forwarded-For, or overwrite X-Real-IP, as
+  # the nginx configs in deploy/ do. One that passes both headers through
+  # unchanged lets clients forge their address and avoid the login limit.
   # The packaged default trusts only a proxy on this machine (osctrl-web).
+  # Add ::1/128 if that proxy connects over IPv6.
   trustedProxies: "127.0.0.1/32"
   # Public URL prefix the SPA and API are served under (e.g. "/osctrl"), when
   # osctrl shares a hostname behind a reverse proxy. The proxy must strip the
@@ -262,8 +268,11 @@ redis:
   keyPrefix: ""
 
 # HTTP request rate limits. Values match the built-in defaults.
+# Limits key on the client IP. Behind a reverse proxy or load balancer, set
+# service.trustedProxies, otherwise every client shares one limit.
 rateLimits:
-  # Password and SSO login initiation attempts per client IP.
+  # Password, MFA and SSO login initiation attempts per client IP; for IPv6,
+  # per /64 network.
   login:
     # Tokens available immediately.
     burst: 10

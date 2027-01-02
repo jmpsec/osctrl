@@ -8,6 +8,7 @@ package ratelimit
 
 import (
 	"net/http"
+	"net/netip"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -260,22 +261,30 @@ func (l *Limiter) HTTPMiddleware(keyFn func(*http.Request) string, onReject func
 	}
 }
 
-// KeyByIP is a convenience keyFn for IP-based rate limiting. Returns
-// the direct connection peer's IP via utils.RemoteIP, NEVER the value
-// from X-Forwarded-For or X-Real-IP.
+// KeyByIP is a keyFn for per-client rate limiting. It returns utils.GetIP:
+// the TCP peer, or the forwarded client when the peer is a configured trusted
+// proxy. Without trusted proxies, clients behind a proxy share its budget.
 //
-// Why not utils.GetIP: when --trusted-proxies is configured GetIP
-// walks the X-Forwarded-For chain right-to-left and returns the
-// first untrusted hop. Most edge proxies (nginx default, ELB,
-// Cloudflare) *append* to X-Forwarded-For rather than replacing it,
-// so an attacker who sets X-Forwarded-For: 1.2.3.4 in their request
-// gets that value echoed back as the right-most-untrusted hop.
-// Rotating header values then cycles bucket keys and defeats the
-// rate limit.
-//
-// Keying on the TCP peer the trusted proxy itself terminates against
-// closes the bypass: that address is determined by the proxy's
-// network position and is unspoofable from the client side.
+// A client cannot change its key with forged forwarding headers as long as
+// every trusted proxy sets or appends to X-Forwarded-For, or overwrites
+// X-Real-IP; see utils.GetIP.
 func KeyByIP(r *http.Request) string {
-	return utils.RemoteIP(r)
+	return utils.GetIP(r)
+}
+
+// KeyByNetwork is KeyByIP with IPv6 addresses grouped by /64. One client
+// usually controls a whole /64, so keying on the full address would give it
+// a new budget per address. Use it where the limit stops guessing.
+func KeyByNetwork(r *http.Request) string {
+	key := utils.GetIP(r)
+	addr, err := netip.ParseAddr(key)
+	if err != nil {
+		return key
+	}
+	if addr = addr.Unmap(); addr.Is4() {
+		return addr.String()
+	}
+	// ponytail: a larger allocation (/48) still yields many keys; widen the
+	// prefix if that is abused.
+	return netip.PrefixFrom(addr.WithZone(""), 64).Masked().String()
 }

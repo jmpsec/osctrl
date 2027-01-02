@@ -271,7 +271,7 @@ func initServiceFlags(params *ServiceParameters) []cli.Flag {
 		&cli.StringFlag{
 			Name:        "trusted-proxies",
 			Value:       "",
-			Usage:       "Comma-separated CIDR list whose X-Real-IP / X-Forwarded-For headers will be honored. Empty (default) ignores forwarding headers and uses RemoteAddr verbatim — prevents header-spoofed rate-limit bypass and audit-log poisoning.",
+			Usage:       "Comma-separated CIDR list whose X-Real-IP / X-Forwarded-For headers will be honored. Empty (default) ignores forwarding headers and uses RemoteAddr verbatim — prevents header-spoofed rate-limit bypass and audit-log poisoning. List every proxy in front of the service, or clients behind it share one rate limit; each must append to X-Forwarded-For or overwrite X-Real-IP.",
 			Sources:     cli.EnvVars("SERVICE_TRUSTED_PROXIES"),
 			Destination: &params.Service.TrustedProxies,
 		},

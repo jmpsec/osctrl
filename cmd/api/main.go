@@ -1077,12 +1077,14 @@ func registerRoutes(muxAPI *http.ServeMux, handlersApi *handlers.HandlersApi, fl
 
 	// ///////////////////////// UNAUTHENTICATED
 	// Login is the only password-acceptance surface on the API. By default
-	// it is capped to 10 attempts per IP per minute and 429s the rest.
+	// it is capped to 10 attempts per client per minute and 429s the rest.
+	// A client is an IPv4 address or an IPv6 /64: one IPv6 host can use any
+	// address in its /64, so a per-address cap would not stop guessing.
 	// Rejections are audit-logged inside the LoginHandler / RateLimit
 	// middleware so SoC tooling sees the spray.
 	//
 	loginLimiter := newRateLimiter(flagParams.RateLimits.Login)
-	loginRateLimit := loginLimiter.HTTPMiddleware(ratelimit.KeyByIP, func(r *http.Request, key string) {
+	loginRateLimit := loginLimiter.HTTPMiddleware(ratelimit.KeyByNetwork, func(r *http.Request, key string) {
 		handlersApi.AuditLog.FailedLogin("", utils.GetIP(r), "rate limit exceeded")
 	})
 	muxAPI.Handle("POST "+_apiPath(apiLoginPath)+"/{env}", loginRateLimit(http.HandlerFunc(handlersApi.LoginHandler)))

@@ -3,8 +3,10 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -14,10 +16,12 @@ import (
 
 	"github.com/jmpsec/osctrl/cmd/api/handlers"
 	"github.com/jmpsec/osctrl/pkg/alerts"
+	"github.com/jmpsec/osctrl/pkg/auditlog"
 	"github.com/jmpsec/osctrl/pkg/config"
 	"github.com/jmpsec/osctrl/pkg/environments"
 	"github.com/jmpsec/osctrl/pkg/events"
 	"github.com/jmpsec/osctrl/pkg/users"
+	"github.com/jmpsec/osctrl/pkg/utils"
 )
 
 const routeTestSecret = "route-test-secret-at-least-thirty-two-bytes"
@@ -63,6 +67,40 @@ func serveRoute(mux http.Handler, method, path string) *httptest.ResponseRecorde
 	w := httptest.NewRecorder()
 	mux.ServeHTTP(w, r)
 	return w
+}
+
+// Behind a trusted proxy the login and pre-auth routes limit each client
+// separately: one client spending its budget does not lock out the others.
+// Login counts an IPv6 /64 as one client; pre-auth keys on the full address.
+func TestRateLimitsPerClientBehindProxy(t *testing.T) {
+	utils.SetTrustedProxies([]string{"10.0.0.0/8"})
+	t.Cleanup(func() { utils.SetTrustedProxies(nil) })
+	// Rejected logins are audited; a disabled manager writes nothing.
+	mux := newRouteTestMux(t, &handlers.HandlersApi{AuditLog: &auditlog.AuditLogManager{}}, nil)
+	limited := func(method, path, client string, n int) bool {
+		r := httptest.NewRequest(method, path, strings.NewReader("not json"))
+		r.RemoteAddr = "10.0.0.1:1234"
+		r.Header.Set("X-Forwarded-For", fmt.Sprintf("203.0.113.%d, %s", n, client))
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code == http.StatusTooManyRequests
+	}
+	const login, methods = "/api/v1/login", "/api/v1/auth/methods"
+	limits := config.DefaultRateLimits()
+	for i := 0; i < limits.Login.Burst; i++ {
+		require.False(t, limited(http.MethodPost, login, "198.51.100.7", i))
+		require.False(t, limited(http.MethodPost, login, fmt.Sprintf("2001:db8:0:1::%x", i+1), i))
+	}
+	require.True(t, limited(http.MethodPost, login, "198.51.100.7", 200), "forged hop must not renew the budget")
+	require.True(t, limited(http.MethodPost, login, "2001:db8:0:1::ffff", 200), "another address of a spent /64")
+	require.False(t, limited(http.MethodPost, login, "198.51.100.8", 200), "another client")
+	require.False(t, limited(http.MethodPost, login, "2001:db8:0:2::1", 200), "another /64")
+
+	for i := 0; i < limits.PreAuth.Burst; i++ {
+		require.False(t, limited(http.MethodGet, methods, "2001:db8:0:1::1", i))
+	}
+	require.True(t, limited(http.MethodGet, methods, "2001:db8:0:1::1", 200))
+	require.False(t, limited(http.MethodGet, methods, "2001:db8:0:1::2", 200), "pre-auth keys on the full address")
 }
 
 // Regression for #1099: a methodless /api/v1/mcp pattern conflicts with

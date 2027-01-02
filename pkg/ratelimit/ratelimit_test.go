@@ -1,13 +1,16 @@
 package ratelimit
 
 import (
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jmpsec/osctrl/pkg/config"
+	"github.com/jmpsec/osctrl/pkg/utils"
 )
 
 // TestAllowBurst verifies a Limiter allows up to `burst` calls in a single
@@ -130,12 +133,9 @@ func TestBucketCapOverflow(t *testing.T) {
 	}
 }
 
-// TestKeyByIPIgnoresForwardingHeaders is the regression for the
-// pentest finding: rotating X-Forwarded-For / X-Real-IP must NOT
-// produce different rate-limit keys. The key always derives from the
-// TCP peer (RemoteAddr) so an attacker behind an edge proxy that
-// appends rather than replaces the XFF chain cannot rotate buckets
-// per request to defeat the limiter.
+// TestKeyByIPIgnoresForwardingHeaders: without trusted proxies, rotating
+// X-Forwarded-For / X-Real-IP must not produce different rate-limit keys.
+// The key is the TCP peer.
 func TestKeyByIPIgnoresForwardingHeaders(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -201,6 +201,69 @@ func TestMiddlewareXFFRotationDoesNotBypass(t *testing.T) {
 	}
 	if called != 2 {
 		t.Fatalf("inner handler called %d times, want 2 (only the burst)", called)
+	}
+}
+
+// Behind a trusted proxy each client has its own budget, and a client cannot
+// get a new one by rotating a forged hop.
+func TestMiddlewareTrustedProxy(t *testing.T) {
+	utils.SetTrustedProxies([]string{"10.0.0.0/8"})
+	t.Cleanup(func() { utils.SetTrustedProxies(nil) })
+	for name, keyFn := range map[string]func(*http.Request) string{"KeyByIP": KeyByIP, "KeyByNetwork": KeyByNetwork} {
+		t.Run(name, func(t *testing.T) {
+			h := New(2, time.Hour, 2*time.Hour).HTTPMiddleware(keyFn, nil)(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			do := func(xff ...string) int {
+				r := httptest.NewRequest(http.MethodPost, "/login", nil)
+				r.RemoteAddr = "10.0.0.1:1234"
+				r.Header["X-Forwarded-For"] = xff
+				w := httptest.NewRecorder()
+				h.ServeHTTP(w, r)
+				return w.Code
+			}
+			for i := 0; i < 6; i++ {
+				want := http.StatusOK
+				if i >= 2 {
+					want = http.StatusTooManyRequests
+				}
+				forged := "203.0.113." + strconv.Itoa(i)
+				xff := []string{forged + ", 198.51.100.7"}
+				if i%2 == 1 {
+					xff = []string{forged, "198.51.100.7"}
+				}
+				if got := do(xff...); got != want {
+					t.Fatalf("request %d: got %d want %d", i+1, got, want)
+				}
+			}
+			if got := do("198.51.100.8"); got != http.StatusOK {
+				t.Fatalf("another client behind the same proxy got %d", got)
+			}
+		})
+	}
+}
+
+// KeyByNetwork groups IPv6 by /64, with and without a proxy; IPv4 and
+// IPv4-mapped addresses stay separate.
+func TestKeyByNetwork(t *testing.T) {
+	t.Cleanup(func() { utils.SetTrustedProxies(nil) })
+	for in, want := range map[string]string{
+		"198.51.100.7":           "198.51.100.7",
+		"::ffff:198.51.100.7":    "198.51.100.7",
+		"2001:db8:0:1::1":        "2001:db8:0:1::/64",
+		"2001:db8:0:1:ffff::abc": "2001:db8:0:1::/64",
+		"2001:db8:0:2::1":        "2001:db8:0:2::/64",
+	} {
+		utils.SetTrustedProxies(nil)
+		r := httptest.NewRequest(http.MethodPost, "/login", nil)
+		r.RemoteAddr = net.JoinHostPort(in, "1234")
+		if got := KeyByNetwork(r); got != want {
+			t.Errorf("direct %s: got %q want %q", in, got, want)
+		}
+		utils.SetTrustedProxies([]string{"::1/128"})
+		r.RemoteAddr = "[::1]:1234"
+		r.Header.Set("X-Forwarded-For", in)
+		if got := KeyByNetwork(r); got != want {
+			t.Errorf("proxied %s: got %q want %q", in, got, want)
+		}
 	}
 }
 

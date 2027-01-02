@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httputil"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
@@ -212,24 +213,12 @@ func SetTrustedProxies(cidrs []string) {
 	trustedProxiesMu.Unlock()
 }
 
-// isFromTrustedProxy reports whether the connecting peer (host portion
-// of r.RemoteAddr) sits inside any configured trusted-proxy CIDR.
-func isFromTrustedProxy(r *http.Request) bool {
+// isTrustedProxy reports whether ip sits inside any configured
+// trusted-proxy CIDR.
+func isTrustedProxy(ip net.IP) bool {
 	trustedProxiesMu.RLock()
-	tps := trustedProxies
-	trustedProxiesMu.RUnlock()
-	if len(tps) == 0 {
-		return false
-	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	ip := net.ParseIP(host)
-	if ip == nil {
-		return false
-	}
-	for _, n := range tps {
+	defer trustedProxiesMu.RUnlock()
+	for _, n := range trustedProxies {
 		if n.Contains(ip) {
 			return true
 		}
@@ -248,71 +237,75 @@ func remoteIP(r *http.Request) string {
 	return host
 }
 
-// RemoteIP returns the direct connection peer's IP, ignoring every
-// forwarding header. Unlike GetIP, this never trusts X-Forwarded-For
-// or X-Real-IP even when --trusted-proxies is configured.
-//
-// Use RemoteIP for any key that an attacker could weaponize by
-// rotating header values — chiefly rate-limit bucket keys. A typical
-// edge proxy (nginx, ELB, Cloudflare with default settings) appends
-// to X-Forwarded-For rather than replacing it, so when GetIP walks
-// right-to-left looking for the first untrusted hop it lands on an
-// attacker-controlled value. RemoteIP defeats that bypass by keying
-// on the TCP peer the trusted proxy itself terminates against, which
-// the attacker cannot influence.
-//
-// Use GetIP for audit-log fields and anything where the operator
-// wants to see the "real" client IP even though it transits a proxy.
-// The trade-off is documented: audit accuracy vs. rate-limit
-// authenticity.
-func RemoteIP(r *http.Request) string {
-	return remoteIP(r)
+// parseHop parses one forwarding-header address: an IP, optionally with a
+// port (Azure Application Gateway appends ip:port) and with IPv6 optionally
+// in brackets. It returns nil for anything else.
+func parseHop(s string) net.IP {
+	s = strings.TrimSpace(s)
+	// Not net.SplitHostPort: it accepts any text as the port.
+	if ap, err := netip.ParseAddrPort(s); err == nil {
+		s = ap.Addr().String()
+	} else if strings.HasPrefix(s, "[") && strings.HasSuffix(s, "]") {
+		s = s[1 : len(s)-1]
+	}
+	return net.ParseIP(s)
 }
 
-// GetIP returns the client IP for r. When trusted-proxies are configured
-// AND r.RemoteAddr's IP is inside one of them, the right-most untrusted
-// hop from X-Forwarded-For (or X-Real-IP) is used (per RFC 7239 §5.2 the
-// right-most-untrusted is the IP the trusted edge actually saw connect).
-// Otherwise the forwarding headers are ignored and the connection's
-// RemoteAddr IP is returned.
+// GetIP returns the client IP for r, for rate-limit keys and audit logs.
+//
+// Forwarding headers count only when the connecting peer is a configured
+// trusted proxy; otherwise the result is the peer's own address. Behind a
+// trusted proxy it is the right-most X-Forwarded-For hop that is not a
+// trusted proxy: the address the trusted edge saw connect. Proxies append to
+// that header, so anything a client forges sits further left and is never
+// reached. Without X-Forwarded-For, X-Real-IP is used.
+//
+// A client can still reach us with a forged header that its proxy passed
+// through. Whenever the headers are malformed or contradict each other, GetIP
+// returns the proxy's address, so a forger gets the proxy's shared rate limit
+// instead of a new one. It cannot detect a proxy that sets neither header and
+// passes both through: such a proxy must not be listed as trusted.
 func GetIP(r *http.Request) string {
-	if !isFromTrustedProxy(r) {
-		// Default safe path: never trust forwarding headers.
-		return remoteIP(r)
+	peer := remoteIP(r)
+	if ip := net.ParseIP(peer); ip == nil || !isTrustedProxy(ip) {
+		return peer
 	}
-	// Trusted-proxy path. Prefer X-Forwarded-For (a comma-list of hops:
-	// `client, proxy1, proxy2`). Walk right-to-left and return the
-	// first IP that's NOT itself inside a trusted-proxy CIDR.
-	if xff := r.Header.Get(XForwardedFor); xff != "" {
-		hops := strings.Split(xff, ",")
-		trustedProxiesMu.RLock()
-		tps := trustedProxies
-		trustedProxiesMu.RUnlock()
-		for i := len(hops) - 1; i >= 0; i-- {
-			hop := strings.TrimSpace(hops[i])
-			ip := net.ParseIP(hop)
-			if ip == nil {
-				continue
-			}
-			isProxy := false
-			for _, n := range tps {
-				if n.Contains(ip) {
-					isProxy = true
-					break
-				}
-			}
-			if !isProxy {
-				return hop
-			}
+	// Join every header line: some proxies (HAProxy) add their own line after
+	// the client's. Two X-Real-IP lines then fail to parse, as they should.
+	xff := strings.Join(r.Header.Values(XForwardedFor), ",")
+	realIP := strings.Join(r.Header.Values(XRealIP), ",")
+	realAddr := parseHop(realIP)
+	if xff == "" {
+		if realAddr == nil {
+			return peer
+		}
+		return realAddr.String()
+	}
+	hops := strings.Split(xff, ",")
+	// X-Real-IP, when present, must name one of the hops walked. If not, one
+	// of the two headers came from the client.
+	realSeen := realIP == ""
+	var client net.IP
+	for i := len(hops) - 1; i >= 0; i-- {
+		ip := parseHop(hops[i])
+		if ip == nil {
+			return peer
+		}
+		realSeen = realSeen || ip.Equal(realAddr)
+		if !isTrustedProxy(ip) {
+			client = ip
+			break
+		}
+		// Every hop so far is trusted: keep the right-most, the only one
+		// the peer itself vouches for.
+		if client == nil {
+			client = ip
 		}
 	}
-	// Fall back to X-Real-IP (set by single-hop edges like nginx with
-	// `proxy_set_header X-Real-IP $remote_addr;`).
-	if rip := strings.TrimSpace(r.Header.Get(XRealIP)); rip != "" {
-		return rip
+	if !realSeen {
+		return peer
 	}
-	// Last resort: the trusted proxy's own address.
-	return remoteIP(r)
+	return client.String()
 }
 
 // HTTPResponse - Helper to send HTTP response
