@@ -6,7 +6,7 @@ import { ArrowRight, FileSearch, Monitor } from 'lucide-react';
 import { listNodes } from '$/api/nodes';
 import { listQueries } from '$/api/queries';
 import type { DistributedQuery, OsqueryNode } from '$/api/types';
-import { PlatformIcon, type PlatformId } from '$/components/data/PlatformIcon';
+import { HostPlatformIcon } from '$/components/data/PlatformIcon';
 import { StatusPip, type PipVariant } from '$/components/data/StatusPip';
 import { formatRelative } from '$/lib/time';
 
@@ -26,15 +26,6 @@ interface SideNavPreviewProps {
 
 const PANEL_HEIGHT = 440;
 const PANEL_GUTTER = 8;
-
-function platformId(value: string): PlatformId {
-  const normalized = value.toLowerCase();
-  if (normalized.includes('darwin') || normalized.includes('mac')) return 'darwin';
-  if (normalized.includes('windows')) return 'windows';
-  if (normalized.includes('freebsd') || normalized.includes('free bsd')) return 'freebsd';
-  if (normalized.includes('linux')) return 'linux';
-  return 'all';
-}
 
 function uniqueNodes(nodes: OsqueryNode[]): OsqueryNode[] {
   return [...new Map(nodes.map((node) => [node.uuid, node])).values()];
@@ -112,7 +103,7 @@ function NodeRow({ node, env, attention }: { node: OsqueryNode; env: string; att
       className="group mx-2 flex items-center gap-2.5 rounded-md px-2 py-2 hover:bg-[color:var(--bg-2)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-[color:var(--accent)]"
     >
       <span className="flex size-7 shrink-0 items-center justify-center rounded-md border border-[color:var(--border)] bg-[color:var(--bg-0)]">
-        <PlatformIcon platform={platformId(node.platform)} />
+        <HostPlatformIcon platform={node.platform} />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[13px] font-medium text-[color:var(--text-1)]">

@@ -18,6 +18,7 @@ import { formatRelative, formatBytes } from '$/lib/time';
 import { useFleetUpdates } from '$/lib/live-updates';
 import { isNodeActive, useInactiveHours } from '$/lib/node-status';
 import { cn } from '$/lib/cn';
+import { HostPlatformIcon } from '$/components/data/PlatformIcon';
 import { StatusBadge } from '$/components/data/StatusBadge';
 import { SkeletonRow } from '$/components/data/Skeleton';
 import { EmptyState } from '$/components/data/EmptyState';
@@ -39,57 +40,6 @@ import { appPath } from '$/lib/base-path'
 
 const TAG_TYPE_REGULAR = 6; // mirrors pkg/tags.TagTypeTag
 const PAGE_SIZE_OPTIONS = [25, 50, 100, 200] as const;
-
-// ---------------------------------------------------------------------------
-// Platform display helpers
-// ---------------------------------------------------------------------------
-const PLATFORM_LABEL: Record<NodePlatform, string> = {
-  linux: 'Linux',
-  darwin: 'macOS',
-  windows: 'Windows',
-  other: 'Other',
-};
-
-/** Maps node.platform (free string) → bucket key used by stats.platform_counts. */
-function platformBucket(p: string): NodePlatform {
-  const v = (p || '').toLowerCase();
-  if (v === 'linux' || v === 'ubuntu' || v === 'debian' || v === 'centos' || v === 'rhel' || v === 'fedora' || v === 'arch') return 'linux';
-  if (v === 'darwin' || v === 'macos' || v === 'osx') return 'darwin';
-  if (v === 'windows' || v === 'win32' || v === 'win64') return 'windows';
-  return 'other';
-}
-
-function PlatformIcon({ bucket, className }: { bucket: NodePlatform; className?: string }) {
-  // Hand-drawn simple glyphs; one path each so the SVG stays trivially small.
-  const cls = cn('w-3.5 h-3.5 flex-shrink-0', className);
-  if (bucket === 'linux') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden>
-        <path d="M12 2c-2.5 0-3.5 2-3.5 4.5 0 1.5.6 2.7 1.5 3.5-1.4 1.3-2.5 3-2.5 5 0 3 2 4.5 2 6 0 .5-.4 1-1 1h-1c-.3 0-.5.2-.5.5s.2.5.5.5h11c.3 0 .5-.2.5-.5s-.2-.5-.5-.5h-1c-.6 0-1-.5-1-1 0-1.5 2-3 2-6 0-2-1.1-3.7-2.5-5 .9-.8 1.5-2 1.5-3.5C15.5 4 14.5 2 12 2zm-1.5 4c.5 0 1 .4 1 1s-.5 1-1 1-1-.4-1-1 .5-1 1-1zm3 0c.5 0 1 .4 1 1s-.5 1-1 1-1-.4-1-1 .5-1 1-1z" />
-      </svg>
-    );
-  }
-  if (bucket === 'darwin') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden>
-        <path d="M17.05 20.28c-.98.95-2.05.86-3.08.36-1.09-.5-2.08-.53-3.2 0-1.39.66-2.13.49-3.0-.36C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.79 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09M12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25" />
-      </svg>
-    );
-  }
-  if (bucket === 'windows') {
-    return (
-      <svg viewBox="0 0 24 24" fill="currentColor" className={cls} aria-hidden>
-        <path d="M3 5l8-1v8H3V5zm9-1.1l9-1.3v10.4h-9V3.9zM3 13h8v6.1l-8-1.1V13zm9 0h9v9.4l-9-1.3V13z" />
-      </svg>
-    );
-  }
-  return (
-    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" className={cls} aria-hidden>
-      <circle cx="12" cy="12" r="9" />
-      <path d="M12 8v4M12 16h.01" />
-    </svg>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // QuickFilters chip row
@@ -200,10 +150,9 @@ interface SystemCellProps {
 }
 
 function SystemCell({ platform, platformVersion, osqueryVersion }: SystemCellProps) {
-  const bucket = platformBucket(platform);
   return (
     <div className="flex items-center gap-2 min-w-0">
-      <PlatformIcon bucket={bucket} className="text-[color:var(--text-2)]" />
+      <HostPlatformIcon platform={platform} color="var(--text-2)" />
       <div className="flex flex-col gap-0.5 min-w-0 leading-tight">
         <span className="text-[12px] text-[color:var(--text-1)] truncate">
           <span className="text-[color:var(--text-2)]">{platform}</span>
